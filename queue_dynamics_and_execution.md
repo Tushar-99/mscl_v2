@@ -135,7 +135,35 @@ The event kernel orders arrivals by (arrival_ts, random tie key) (`matching_engi
 * a strategy cancel arriving after a marketable order that hits the strategy order gets `TOO_LATE`;
 * a strategy order aimed at a quote that has already moved may rest at a worse position, become marketable, or be
   rejected as post-only;
-* simultaneous arrivals have no systematic winner [zhou2026queuing].
+* simultaneous arrivals have no systematic winner [zhou2026queuing]. Kernel test K-8 measures this: in 4,000
+  identical races the first strategy won 48.6 %.
+
+### 5.5 Channels and packets (implemented in Stage 6 increment 2; AS-26)
+
+Each strategy has three **FIFO channels**:
+* **order entry**, which carries new orders, replaces, cancels, modifies and mass cancels;
+* **execution reports**;
+* **market data**.
+
+Rules:
+* **Monotone arrival:** arrival = max(send time + latency draw, previous arrival on the channel). Real order entry
+  (OUCH / FIX) runs over TCP sessions, and the ITCH feed is a sequenced MoldUDP64 stream, so none of the three
+  reorders messages.
+  * Without this rule, independent draws would let a cancel with a short latency overtake the order it cancels, or
+    let feed messages arrive out of sequence.
+  * The cancel layer L_c still matters, because a cancel can be delayed by the order queued ahead of it on its own
+    session.
+* **One draw per packet:** all market-data messages produced by one inbound message share one feed-latency draw, and
+  all reports of that message share one ack draw. A packet is never split, so a strategy never sees half of a sweep.
+* **Computation delay:** one draw per callback. All actions taken in the same callback leave at the same time.
+* **Built-in profiles** (`configs/latency/*.json`): every layer is a shifted lognormal. All values are AS-10
+  assumptions placed at the middle of the §5.3 ranges.
+
+  | Profile | Minimum | Median | 99th percentile |
+  |---|---|---|---|
+  | `colo_fast` | 3 µs | 10 µs | 100 µs |
+  | `colo_typical` | 20 µs | 100 µs | 1 ms |
+  | `remote` | 0.5 ms | 2 ms | 40 ms |
 
 ## 6. Exact-queue replay: the model-free execution reference (mode M1, X-08)
 

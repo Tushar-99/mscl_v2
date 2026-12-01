@@ -55,6 +55,10 @@ class Context:
 * `LocalBookView` exposes the subscribed level of detail: `best()`, `levels(n)` and `orders_at(price)` (MBO only;
   anonymous IDs in queue order, as published). It is updated only by delivered messages, so it lags the true book by
   the feed latency.
+  * "Queue order" is the order in which orders appeared on the feed. It is the strategy's *estimate* of priority:
+    ELO class and hidden orders are invisible on the feed, as they are to a real participant.
+  * Implemented as `mscl_md::LocalBook`. Kernel test K-6 checks after every delivered packet that it equals the
+    publisher's book after the same feed batch.
 * `OpenOrders` reflects acknowledged state. Between submit and ack an order is `PENDING_NEW`; after a cancel request
   it is `PENDING_CANCEL`. Fills can arrive in any of these states (races, §5).
 
@@ -98,9 +102,19 @@ data subscriptions.
 | `Reject` | cl_ord_id, reason (`matching_engine_specification.md` §3.2) |
 | `Fill` | order_id, trade_id, price, qty, leaves_qty, liquidity {ADD, REMOVE, HIDDEN_ADD}, fee, engine_ts |
 | `CancelAck` | order_id, cancelled_qty |
-| `CancelReject` | order_id, reason {TOO_LATE, UNKNOWN, PENDING} |
+| `CancelReject` | cl_ord_id, reason {TOO_LATE, UNKNOWN, INVALID_QTY}; for a refused replace, also the replacement's cl_ord_id (it was never created; like FIX `CxlRejResponseTo`) |
 | `ReplaceAck` | old_id, new_id (new priority) |
 | `Expired` | order_id, leaves_qty (IOC / FOK / market remainder) |
+
+**Identifiers (implemented, Stage 6 increment 2).**
+* A strategy names its orders with client order ids (`cl_ord_id`), allocated by `Context`.
+* The kernel assigns the exchange order id when the message reaches the engine, from one global counter shared by
+  all participants, as Nasdaq does with order reference numbers. The `Ack` reports it.
+* The exchange id is the id that appears on the MBO feed, so a strategy can find its own orders there, and the ids
+  of other orders reveal nothing about their owners.
+* A replace creates a new exchange id (new priority).
+* `PENDING` as a cancel-reject reason is not used. Order entry is a FIFO session, so a cancel always reaches the
+  engine after the order it cancels (`queue_dynamics_and_execution.md` §5.5).
 
 Race outcomes the strategy must handle:
 * a fill after it sent a cancel;

@@ -1,0 +1,9 @@
+{
+  "name": "colo_typical",
+  "note": "AS-10 assumption, queue_dynamics_and_execution.md 5.3: institutional algorithm at a co-located broker, median 100 us (range 50-200 us), p99 = 10x median.",
+  "entry":  {"kind": "lognormal", "min_ns": 20000, "median_ns": 100000, "p99_ns": 1000000},
+  "cancel": {"kind": "lognormal", "min_ns": 20000, "median_ns": 100000, "p99_ns": 1000000},
+  "ack":    {"kind": "lognormal", "min_ns": 20000, "median_ns": 100000, "p99_ns": 1000000},
+  "feed":   {"kind": "lognormal", "min_ns": 20000, "median_ns": 100000, "p99_ns": 1000000},
+  "compute": {"kind": "constant", "ns": 0}
+}

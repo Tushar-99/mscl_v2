@@ -39,6 +39,8 @@ question 7: **what limitations remain between simulation results and live-market
 | AS-23 | One instrument per simulation; no cross-impact or cross-asset signals | MOD | Scope (brief §1) | — | Strategies using cross-asset signals cannot be evaluated |
 | AS-24 | The background does not adapt across days to a recurring strategy (no learning or crowding response) | MOD | Calibrated stationary population | Multi-strategy crowding test (I-07) | Alpha decay and adverse reaction to a known strategy understated |
 | AS-25 | EV-01…EV-09 come from one day and four stocks; they motivate design, not parameters | EMP (limited) | `analysis/empirical_evidence.md` | Re-measured in Stage 9 | Design choices may need revisiting |
+| AS-26 | Each strategy's order-entry, report and feed channels are FIFO. All messages of one engine batch share one latency draw per channel (one packet) | MOD | OUCH / FIX over TCP; MoldUDP64 sequenced feeds | Kernel tests K-5, FIFO stress (`reports/stage6_increment2.md`) | A cancel can be delayed by the order ahead of it on the same session. Packet-level draws remove intra-packet dispersion |
+| AS-27 | One exchange clock for all participants. No clock skew, packet loss, gap recovery or gateway throttling (stress scenarios ST-11 / ST-12 add load-dependent latency only) | MOD | Scope; GAP-7 | — | Infrastructure failures and timestamp errors are not represented |
 
 ## 2. Limitations of the data on hand (from `data_requirements.md` §4)
 

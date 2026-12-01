@@ -1,0 +1,1071 @@
+//! Discrete-event kernel (`software_architecture.md` §3, `simulator_architecture.md` §4).
+//!
+//! **Event loop.** One simulation = one engine, one market-data publisher, any number of agents (strategies),
+//! background components and scripted sources, ordered by a single priority queue. Single-threaded, no wall clock.
+//!
+//! **Total order.** Every kernel event has the key (time, tie, source, n):
+//! * *arrivals at the engine* get a random tie key from the TIE stream, addressed by (source, the source's message
+//!   index). Same-nanosecond arrivals from different sources are ordered randomly but reproducibly (AS-04), and
+//!   adding a source does not change any other source's keys;
+//! * consecutive same-nanosecond messages of one source keep their tie key, so one source's messages are never
+//!   reordered (FIFO channel);
+//! * deliveries, timers and snapshot ticks use tie 0, so at equal time they precede arrivals. They are causally
+//!   independent of the engine at that instant; the rule only fixes a deterministic order.
+//!
+//! **Channels.** Each agent has three FIFO channels, like an OUCH / FIX session and a sequenced multicast feed:
+//! * order entry: arrival = max(decision + compute + entry-or-cancel latency, previous arrival). A cancel can never
+//!   overtake the order it cancels;
+//! * execution reports: delivery = max(engine time + ack latency, previous delivery);
+//! * market data: delivery = max(engine time + feed latency, previous delivery). One latency draw per engine batch
+//!   (one packet), so a packet is never split.
+//!
+//! **Identity.** Exchange order ids come from one global counter, assigned when a message reaches the engine
+//! (Nasdaq-style order reference numbers). Agents use client order ids; the kernel maps them. Ids therefore carry no
+//! information about owners, which is required by the information firewall (`strategy_interface.md` §4).
+//!
+//! **Firewall.** Agents get a `Ctx`: local time, their `LocalBook` (built only from messages delivered to them),
+//! their own RNG stream and the action methods. Background components get `BgView`, which reads the engine's book
+//! directly (AS-05); that type is never exposed to strategies or to the Python bindings.
+
+pub mod latency;
+pub mod rng;
+pub mod testkit;
+
+use latency::{Latency, LatencyProfile, ACK, CANCEL, COMPUTE, ENTRY, FEED};
+use mscl_book::Book;
+use mscl_core::*;
+use mscl_engine::Engine;
+pub use mscl_md::{Batch, LocalBook, MdMsg, PublicBook, Publisher, Subscription};
+use mscl_profile::Profile;
+use rng::{streams, Key, Stream};
+use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, VecDeque};
+use std::rc::Rc;
+
+/// Client order id, chosen by the agent's `Ctx` (unique per agent).
+pub type ClOrdId = u64;
+
+/// Source ids (ordering keys and tie-key sub-streams). Agents use their owner id (1, 2, …).
+pub const BG_SRC_BASE: u32 = 1 << 20;
+pub const SCRIPT_SRC_BASE: u32 = 1 << 21;
+const SNAP_SRC: u32 = u32::MAX - 1;
+const DELIVERY_SRC: u32 = u32::MAX;
+/// Window of the venue message rate used by load-dependent latency (eq. 14).
+pub const RATE_WINDOW_NS: TsNs = 100_000_000;
+/// Background STP groups must be at or above this value; agents' STP group is their owner id.
+pub const BG_STP_BASE: u32 = 1 << 31;
+
+// ===================================================================================================== agent API
+
+/// What a strategy asks for when it submits an order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OrderSpec {
+    pub side: Side,
+    pub ord_type: OrdType,
+    pub price: Option<Price>,
+    pub qty: Qty,
+    pub display: Option<Qty>,
+    pub tif: Tif,
+    pub post_only: bool,
+    pub non_displayed: bool,
+    /// Self-trade prevention against the agent's own orders.
+    pub stp: bool,
+}
+
+impl OrderSpec {
+    pub fn limit(side: Side, price: Price, qty: Qty) -> Self {
+        OrderSpec {
+            side,
+            ord_type: OrdType::Limit,
+            price: Some(price),
+            qty,
+            display: None,
+            tif: Tif::Day,
+            post_only: false,
+            non_displayed: false,
+            stp: false,
+        }
+    }
+    pub fn market(side: Side, qty: Qty) -> Self {
+        OrderSpec { ord_type: OrdType::Market, price: None, tif: Tif::Ioc, ..Self::limit(side, 0, qty) }
+    }
+    pub fn ioc(mut self) -> Self {
+        self.tif = Tif::Ioc;
+        self
+    }
+    pub fn fok(mut self) -> Self {
+        self.tif = Tif::Fok;
+        self
+    }
+    pub fn post_only(mut self) -> Self {
+        self.post_only = true;
+        self
+    }
+    pub fn hidden(mut self) -> Self {
+        self.non_displayed = true;
+        self
+    }
+    pub fn reserve(mut self, display: Qty) -> Self {
+        self.display = Some(display);
+        self
+    }
+    pub fn stp(mut self) -> Self {
+        self.stp = true;
+        self
+    }
+}
+
+/// An agent's request, as sent on its order-entry channel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "a")]
+pub enum Action {
+    New {
+        cl: ClOrdId,
+        spec: OrderSpec,
+    },
+    Cancel {
+        cl: ClOrdId,
+    },
+    ModifyQtyDown {
+        cl: ClOrdId,
+        qty: Qty,
+    },
+    /// Cancel/replace. Uses the entry latency (it carries a new order).
+    Replace {
+        cl: ClOrdId,
+        new_cl: ClOrdId,
+        price: Price,
+        qty: Qty,
+    },
+    MassCancel {
+        side: Option<Side>,
+    },
+}
+
+impl Action {
+    /// Cancel-type messages use the cancel latency layer.
+    pub fn is_cancel_type(&self) -> bool {
+        matches!(self, Action::Cancel { .. } | Action::ModifyQtyDown { .. } | Action::MassCancel { .. })
+    }
+}
+
+/// An execution report in client terms.
+///
+/// For a replace: `Reject{cl: new_cl}` means the replacement was refused and the old order is still live;
+/// `CancelReject{cl: old cl, new_cl: Some(new_cl)}` means the old order was unknown or already finished, so the
+/// replacement was never created (like FIX `CxlRejResponseTo = replace`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "r")]
+pub enum Report {
+    Ack {
+        cl: ClOrdId,
+        id: OrderId,
+    },
+    Reject {
+        cl: ClOrdId,
+        reason: RejectReason,
+    },
+    Fill {
+        cl: ClOrdId,
+        id: OrderId,
+        trade: TradeId,
+        price: Price,
+        qty: Qty,
+        leaves: Qty,
+        liq: Liquidity,
+    },
+    CancelAck {
+        cl: ClOrdId,
+        id: OrderId,
+        qty: Qty,
+    },
+    CancelReject {
+        cl: ClOrdId,
+        reason: CancelRejectReason,
+        /// Set when the rejected request was a replace: the client id of the replacement that was not created.
+        #[serde(default)]
+        new_cl: Option<ClOrdId>,
+    },
+    ReplaceAck {
+        cl: ClOrdId,
+        new_cl: ClOrdId,
+        new_id: OrderId,
+    },
+    Expired {
+        cl: ClOrdId,
+        id: OrderId,
+        qty: Qty,
+        reason: ExpireReason,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExecReport {
+    /// Engine time of the event (the agent receives it later, after the ack latency).
+    pub engine_ts: TsNs,
+    pub seq: Seq,
+    pub r: Report,
+}
+
+enum Cmd {
+    Act(Action),
+    Timer { at: TsNs, tag: u64 },
+}
+
+/// The only handle a strategy holds.
+pub struct Ctx<'a> {
+    now: TsNs,
+    owner: OwnerId,
+    book: &'a LocalBook,
+    rng: &'a mut Stream,
+    next_cl: &'a mut ClOrdId,
+    out: &'a mut Vec<Cmd>,
+}
+
+impl Ctx<'_> {
+    /// Local time: the exchange time at which the current callback's message was delivered.
+    pub fn now(&self) -> TsNs {
+        self.now
+    }
+    pub fn owner(&self) -> OwnerId {
+        self.owner
+    }
+    /// The market as known from delivered messages only.
+    pub fn book(&self) -> &LocalBook {
+        self.book
+    }
+    /// The strategy's own stream (`STRATEGY_BASE + owner`).
+    pub fn rng(&mut self) -> &mut Stream {
+        self.rng
+    }
+    fn cl(&mut self) -> ClOrdId {
+        *self.next_cl += 1;
+        *self.next_cl
+    }
+    pub fn submit(&mut self, spec: OrderSpec) -> ClOrdId {
+        let cl = self.cl();
+        self.out.push(Cmd::Act(Action::New { cl, spec }));
+        cl
+    }
+    pub fn cancel(&mut self, cl: ClOrdId) {
+        self.out.push(Cmd::Act(Action::Cancel { cl }));
+    }
+    pub fn modify_qty_down(&mut self, cl: ClOrdId, qty: Qty) {
+        self.out.push(Cmd::Act(Action::ModifyQtyDown { cl, qty }));
+    }
+    /// Returns the client id of the replacement order.
+    pub fn replace(&mut self, cl: ClOrdId, price: Price, qty: Qty) -> ClOrdId {
+        let new_cl = self.cl();
+        self.out.push(Cmd::Act(Action::Replace { cl, new_cl, price, qty }));
+        new_cl
+    }
+    pub fn mass_cancel(&mut self, side: Option<Side>) {
+        self.out.push(Cmd::Act(Action::MassCancel { side }));
+    }
+    /// Local timer `delay_ns` from now (no network latency).
+    pub fn set_timer(&mut self, delay_ns: TsNs, tag: u64) {
+        self.out.push(Cmd::Timer { at: self.now + delay_ns.max(0), tag });
+    }
+}
+
+/// A strategy (Rust side; the Python protocol of `strategy_interface.md` §2 maps onto it).
+pub trait Agent {
+    fn on_start(&mut self, _cx: &mut Ctx) {}
+    /// One market-data message; the local book already includes it.
+    fn on_md(&mut self, _cx: &mut Ctx, _m: &MdMsg) {}
+    /// If true, a delivered packet is applied to the local book as a whole and `on_md_batch` is called once
+    /// (fewer callbacks, e.g. for Python strategies).
+    fn batch_callbacks(&self) -> bool {
+        false
+    }
+    fn on_md_batch(&mut self, _cx: &mut Ctx, _ms: &[MdMsg]) {}
+    fn on_report(&mut self, _cx: &mut Ctx, _r: &ExecReport) {}
+    fn on_timer(&mut self, _cx: &mut Ctx, _tag: u64) {}
+    fn on_end(&mut self, _cx: &mut Ctx) {}
+}
+
+#[derive(Clone, Debug)]
+pub struct AgentCfg {
+    pub latency: LatencyProfile,
+    pub sub: Subscription,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct AgentStats {
+    pub actions: u64,
+    pub reports: u64,
+    pub md_packets: u64,
+    pub md_msgs: u64,
+    pub timers: u64,
+}
+
+struct Slot {
+    agent: Box<dyn Agent>,
+    owner: OwnerId,
+    sub: Subscription,
+    lat: [Latency; 5],
+    lat_n: [u64; 5],
+    entry_last: Option<(TsNs, u64)>,
+    ack_last: TsNs,
+    feed_last: TsNs,
+    n_msgs: u64,
+    n_timers: u64,
+    rng: Stream,
+    next_cl: ClOrdId,
+    id_of: FxHashMap<ClOrdId, OrderId>,
+    cl_of: FxHashMap<OrderId, ClOrdId>,
+    book: LocalBook,
+    now: TsNs,
+    out: Vec<Cmd>,
+    stats: AgentStats,
+}
+
+impl Slot {
+    fn draw(&mut self, key: &Key, layer: usize, rate: f64) -> TsNs {
+        let (stream, sub) = match layer {
+            ENTRY => (streams::LAT_ENTRY, 2 * self.owner as u64),
+            CANCEL => (streams::LAT_ENTRY, 2 * self.owner as u64 + 1),
+            ACK => (streams::LAT_ACK, self.owner as u64),
+            FEED => (streams::LAT_FEED, self.owner as u64),
+            _ => (streams::LAT_COMPUTE, self.owner as u64),
+        };
+        let b = key.block(stream, sub, self.lat_n[layer]);
+        self.lat_n[layer] += 1;
+        self.lat[layer].sample(b, rate).max(0)
+    }
+    fn cl_for(&self, id: OrderId, fallback: Option<ClOrdId>) -> ClOrdId {
+        self.cl_of.get(&id).copied().or(fallback).unwrap_or(0)
+    }
+}
+
+// ===================================================================================================== background
+
+/// What a background component may read: the true book (AS-05). Never handed to strategies.
+pub struct BgView<'a> {
+    pub now: TsNs,
+    pub book: &'a Book,
+    pub session: SessionState,
+    pub profile: &'a Profile,
+}
+
+/// Allocates exchange order ids from the kernel's global sequence (for orders that arrive now).
+pub struct IdAlloc<'a> {
+    next: &'a mut OrderId,
+}
+
+impl IdAlloc<'_> {
+    pub fn next_id(&mut self) -> OrderId {
+        let id = *self.next;
+        *self.next += 1;
+        id
+    }
+}
+
+/// A background population component (Stage 7 implements the calibrated ones; `testkit` has a test stand-in).
+pub trait Background {
+    /// Next time this component wants to act, given the current state. Called after every engine batch; returning
+    /// the same time as before keeps the pending wake-up (no new draw).
+    fn next_wake(&mut self, now: TsNs, v: &BgView) -> Option<TsNs>;
+    /// The wake-up time arrived. Messages pushed to `out` reach the engine now, in order.
+    fn wake(&mut self, t: TsNs, v: &BgView, ids: &mut IdAlloc, out: &mut Vec<Inbound>);
+    /// Every engine batch, public and private events (background owners see their reports here).
+    fn on_events(&mut self, _evs: &[Envelope]) {}
+}
+
+struct BgSlot {
+    comp: Box<dyn Background>,
+    gen: u64,
+    scheduled: Option<TsNs>,
+    n: u64,
+}
+
+struct Script {
+    msgs: Vec<TimedInbound>,
+    pos: usize,
+    last: Option<(TsNs, u64)>,
+}
+
+// ===================================================================================================== recorder
+
+/// What a delivery carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum DeliveryKind {
+    Md { batch_id: u64 },
+    Snapshot { batch_id: u64 },
+    Reports,
+}
+
+/// Observer of everything that happens (event logs, hashes, test checks). Sees the engine's ground truth.
+pub trait Recorder {
+    /// Does the recorder need the market-data feed even when no agent subscribes?
+    fn wants_md(&self) -> bool {
+        false
+    }
+    fn arrival(&mut self, _t: TsNs, _src: u32, _msg: &Inbound) {}
+    fn engine(&mut self, _evs: &[Envelope]) {}
+    fn md_batch(&mut self, _b: &Batch, _book: &PublicBook) {}
+    fn delivery(&mut self, _owner: OwnerId, _t: TsNs, _engine_ts: TsNs, _kind: DeliveryKind, _n_msgs: usize) {}
+    fn action(&mut self, _owner: OwnerId, _t_local: TsNs, _t_sent: TsNs, _t_arrive: TsNs, _a: &Action) {}
+}
+
+/// SHA-256 over a canonical JSON line per record (T-13).
+#[derive(Default)]
+pub struct HashRecorder {
+    h: sha2::Sha256,
+    pub records: u64,
+}
+
+impl HashRecorder {
+    fn line<T: Serialize>(&mut self, tag: &str, v: &T) {
+        use sha2::Digest;
+        self.h.update(tag.as_bytes());
+        self.h.update(serde_json::to_vec(v).expect("serialisable"));
+        self.h.update(b"\n");
+        self.records += 1;
+    }
+    pub fn hex(&self) -> String {
+        use sha2::Digest;
+        self.h.clone().finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+impl Recorder for HashRecorder {
+    fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
+        self.line("A", &(t, src, msg));
+    }
+    fn engine(&mut self, evs: &[Envelope]) {
+        for e in evs {
+            self.line("E", e);
+        }
+    }
+    fn delivery(&mut self, owner: OwnerId, t: TsNs, engine_ts: TsNs, kind: DeliveryKind, n: usize) {
+        self.line("D", &(owner, t, engine_ts, kind, n));
+    }
+    fn action(&mut self, owner: OwnerId, t_local: TsNs, t_sent: TsNs, t_arrive: TsNs, a: &Action) {
+        self.line("S", &(owner, t_local, t_sent, t_arrive, a));
+    }
+}
+
+// ===================================================================================================== kernel
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EvKey {
+    pub t: TsNs,
+    pub tie: u64,
+    pub src: u32,
+    pub n: u64,
+}
+
+/// The agent request behind the message being processed.
+#[derive(Clone, Copy)]
+struct Pending {
+    agent: usize,
+    cl: ClOrdId,
+    replace_cl: Option<ClOrdId>,
+}
+
+enum Delivery {
+    Md { batch_id: u64, engine_ts: TsNs, msgs: Rc<[MdMsg]>, snapshot: bool },
+    Reports { engine_ts: TsNs, reps: Vec<ExecReport> },
+}
+
+enum Ev {
+    Arrive { agent: usize, action: Action },
+    Deliver { agent: usize, d: Delivery },
+    Timer { agent: usize, tag: u64 },
+    BgWake { comp: usize, gen: u64 },
+    Script { s: usize },
+    Snap { agent: usize, depth: u16, every: TsNs },
+}
+
+struct Item {
+    key: EvKey,
+    ev: Ev,
+}
+
+impl PartialEq for Item {
+    fn eq(&self, o: &Self) -> bool {
+        self.key == o.key
+    }
+}
+impl Eq for Item {}
+impl PartialOrd for Item {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Item {
+    /// Reversed: `BinaryHeap` is a max-heap and the kernel pops the smallest key.
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.key.cmp(&self.key)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SimConfig {
+    pub seed: u64,
+    pub run: u64,
+    /// Kernel clock at start (ns since the session date's midnight).
+    pub start_ns: TsNs,
+    /// First exchange order id the kernel assigns (scripted sources use ids below it).
+    pub first_order_id: OrderId,
+}
+
+impl Default for SimConfig {
+    fn default() -> Self {
+        SimConfig { seed: 0, run: 0, start_ns: 0, first_order_id: 1 }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct KernelStats {
+    pub events: u64,
+    pub arrivals: u64,
+    pub md_deliveries: u64,
+    pub report_deliveries: u64,
+    pub timers: u64,
+    pub bg_wakes: u64,
+    pub stale_wakes: u64,
+    pub max_queue: usize,
+}
+
+pub struct Sim {
+    engine: Engine,
+    publisher: Publisher,
+    publish: bool,
+    key: Key,
+    q: BinaryHeap<Item>,
+    now: TsNs,
+    started: bool,
+    agents: Vec<Slot>,
+    bgs: Vec<BgSlot>,
+    scripts: Vec<Script>,
+    next_order_id: OrderId,
+    rate: VecDeque<TsNs>,
+    need_rate: bool,
+    evbuf: Vec<Envelope>,
+    recorder: Option<Box<dyn Recorder>>,
+    n_delivery: u64,
+    n_snap: u64,
+    pub stats: KernelStats,
+}
+
+impl Sim {
+    pub fn new(profile: Profile, cfg: SimConfig) -> Self {
+        assert!(cfg.first_order_id > 0 && cfg.first_order_id < SEED_ID_BASE);
+        Sim {
+            engine: Engine::new(profile),
+            publisher: Publisher::new(),
+            publish: false,
+            key: Key::new(cfg.seed, cfg.run),
+            q: BinaryHeap::new(),
+            now: cfg.start_ns,
+            started: false,
+            agents: Vec::new(),
+            bgs: Vec::new(),
+            scripts: Vec::new(),
+            next_order_id: cfg.first_order_id,
+            rate: VecDeque::new(),
+            need_rate: false,
+            evbuf: Vec::with_capacity(64),
+            recorder: None,
+            n_delivery: 0,
+            n_snap: 0,
+            stats: KernelStats::default(),
+        }
+    }
+
+    pub fn key(&self) -> Key {
+        self.key
+    }
+    pub fn now(&self) -> TsNs {
+        self.now
+    }
+    /// Privileged (tests, recorders, background calibration code). Not exported to strategies.
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+    pub fn publisher(&self) -> &Publisher {
+        &self.publisher
+    }
+    pub fn agent_stats(&self, owner: OwnerId) -> &AgentStats {
+        &self.agents[owner as usize - 1].stats
+    }
+    pub fn queue_len(&self) -> usize {
+        self.q.len()
+    }
+
+    /// Add a strategy; returns its owner id (1, 2, …).
+    pub fn add_agent(&mut self, agent: Box<dyn Agent>, cfg: AgentCfg) -> OwnerId {
+        assert!(!self.started, "agents must be added before start");
+        let owner = self.agents.len() as OwnerId + 1;
+        let lat = cfg.latency.build().expect("valid latency profile");
+        self.need_rate |= lat.iter().any(Latency::uses_load);
+        self.publisher.register(&cfg.sub);
+        self.publish = true;
+        self.agents.push(Slot {
+            agent,
+            owner,
+            sub: cfg.sub,
+            lat,
+            lat_n: [0; 5],
+            entry_last: None,
+            ack_last: TsNs::MIN,
+            feed_last: TsNs::MIN,
+            n_msgs: 0,
+            n_timers: 0,
+            rng: self.key.stream(streams::STRATEGY_BASE + owner as u64, 0),
+            next_cl: 0,
+            id_of: FxHashMap::default(),
+            cl_of: FxHashMap::default(),
+            book: LocalBook::new(cfg.sub),
+            now: self.now,
+            out: Vec::new(),
+            stats: AgentStats::default(),
+        });
+        owner
+    }
+
+    pub fn add_background(&mut self, comp: Box<dyn Background>) -> usize {
+        assert!(!self.started, "background components must be added before start");
+        self.bgs.push(BgSlot { comp, gen: 0, scheduled: None, n: 0 });
+        self.bgs.len() - 1
+    }
+
+    /// Exogenous messages at fixed times (session schedule, LULD bands, test traffic). Owners and ids are used as
+    /// given; ids must stay below `SimConfig::first_order_id`.
+    pub fn add_script(&mut self, msgs: Vec<TimedInbound>) {
+        assert!(!self.started, "scripts must be added before start");
+        assert!(msgs.windows(2).all(|w| w[0].ts <= w[1].ts), "script times must be non-decreasing");
+        self.scripts.push(Script { msgs, pos: 0, last: None });
+    }
+
+    pub fn set_recorder(&mut self, r: Box<dyn Recorder>) {
+        self.publish |= r.wants_md();
+        self.recorder = Some(r);
+    }
+    pub fn take_recorder(&mut self) -> Option<Box<dyn Recorder>> {
+        self.recorder.take()
+    }
+
+    fn push(&mut self, key: EvKey, ev: Ev) {
+        debug_assert!(key.t >= self.now, "event scheduled in the past");
+        self.q.push(Item { key, ev });
+        self.stats.max_queue = self.stats.max_queue.max(self.q.len());
+    }
+
+    fn tie(&self, src: u32, n: u64) -> u64 {
+        self.key.block(streams::TIE, src as u64, n)[0] | 1
+    }
+
+    fn rate_per_s(&self) -> f64 {
+        self.rate.len() as f64 * (1e9 / RATE_WINDOW_NS as f64)
+    }
+
+    /// Call `on_start` on every agent and schedule the first events.
+    pub fn start(&mut self) {
+        assert!(!self.started);
+        self.started = true;
+        for s in 0..self.scripts.len() {
+            self.schedule_script(s);
+        }
+        for i in 0..self.agents.len() {
+            if let Subscription::Snapshot { depth, every_ns } = self.agents[i].sub {
+                assert!(every_ns > 0, "snapshot interval must be positive");
+                self.n_snap += 1;
+                let key = EvKey { t: self.now + every_ns, tie: 0, src: SNAP_SRC, n: self.n_snap };
+                self.push(key, Ev::Snap { agent: i, depth, every: every_ns });
+            }
+            self.call(i, |a, cx| a.on_start(cx));
+        }
+        self.reschedule_bg();
+    }
+
+    /// Call `on_end` on every agent (at the current kernel time).
+    pub fn finish(&mut self) {
+        for i in 0..self.agents.len() {
+            self.agents[i].now = self.now;
+            self.call(i, |a, cx| a.on_end(cx));
+        }
+    }
+
+    pub fn peek_time(&self) -> Option<TsNs> {
+        self.q.peek().map(|it| it.key.t)
+    }
+
+    /// Process every event with time <= `t_end`.
+    pub fn run_until(&mut self, t_end: TsNs) {
+        if !self.started {
+            self.start();
+        }
+        while self.peek_time().is_some_and(|t| t <= t_end) {
+            self.step();
+        }
+        self.now = self.now.max(t_end);
+    }
+
+    /// Process one kernel event; returns its key, or None when the queue is empty.
+    pub fn step(&mut self) -> Option<EvKey> {
+        if !self.started {
+            self.start();
+        }
+        let Item { key, ev } = self.q.pop()?;
+        self.now = key.t;
+        self.stats.events += 1;
+        match ev {
+            Ev::Arrive { agent, action } => self.on_agent_arrival(agent, action),
+            Ev::Deliver { agent, d } => self.on_delivery(agent, d),
+            Ev::Timer { agent, tag } => {
+                self.stats.timers += 1;
+                self.agents[agent].stats.timers += 1;
+                self.agents[agent].now = key.t;
+                self.call(agent, |a, cx| a.on_timer(cx, tag));
+            }
+            Ev::BgWake { comp, gen } => self.on_bg_wake(comp, gen),
+            Ev::Script { s } => {
+                let m = self.scripts[s].msgs[self.scripts[s].pos].msg.clone();
+                self.scripts[s].pos += 1;
+                self.process_inbound(SCRIPT_SRC_BASE + s as u32, m, None);
+                self.schedule_script(s);
+            }
+            Ev::Snap { agent, depth, every } => {
+                let snap = self.publisher.snapshot(depth);
+                let batch_id = self.publisher.batches();
+                let msgs: Rc<[MdMsg]> = Rc::from(vec![snap]);
+                self.schedule_md(agent, batch_id, msgs, true);
+                self.n_snap += 1;
+                let k = EvKey { t: key.t + every, tie: 0, src: SNAP_SRC, n: self.n_snap };
+                self.push(k, Ev::Snap { agent, depth, every });
+            }
+        }
+        Some(key)
+    }
+
+    fn schedule_script(&mut self, s: usize) {
+        let sc = &self.scripts[s];
+        let Some(m) = sc.msgs.get(sc.pos) else { return };
+        let (t, n) = (m.ts.max(self.now), sc.pos as u64);
+        let src = SCRIPT_SRC_BASE + s as u32;
+        let tie = match sc.last {
+            Some((lt, ltie)) if lt == t => ltie,
+            _ => self.tie(src, n),
+        };
+        self.scripts[s].last = Some((t, tie));
+        self.push(EvKey { t, tie, src, n }, Ev::Script { s });
+    }
+
+    // ------------------------------------------------------------------------------------------- agents
+
+    /// Run one agent callback, then turn its commands into scheduled events.
+    fn call<F: FnOnce(&mut dyn Agent, &mut Ctx)>(&mut self, i: usize, f: F) {
+        {
+            let Slot { agent, owner, book, rng, next_cl, out, now, .. } = &mut self.agents[i];
+            let mut cx = Ctx { now: *now, owner: *owner, book, rng, next_cl, out };
+            f(agent.as_mut(), &mut cx);
+        }
+        self.flush(i);
+    }
+
+    fn flush(&mut self, i: usize) {
+        if self.agents[i].out.is_empty() {
+            return;
+        }
+        let cmds = std::mem::take(&mut self.agents[i].out);
+        let rate = if self.need_rate { self.rate_per_s() } else { 0.0 };
+        let key = self.key;
+        let now = self.agents[i].now;
+        let mut t_sent = None;
+        for c in &cmds {
+            match c {
+                Cmd::Timer { at, tag } => {
+                    let sl = &mut self.agents[i];
+                    sl.n_timers += 1;
+                    let k = EvKey { t: *at, tie: 0, src: sl.owner, n: sl.n_timers };
+                    let tag = *tag;
+                    self.push(k, Ev::Timer { agent: i, tag });
+                }
+                Cmd::Act(a) => {
+                    // one computation delay per callback: every action of the callback leaves at the same time
+                    let sent = *t_sent.get_or_insert_with(|| now + self.agents[i].draw(&key, COMPUTE, rate));
+                    let layer = if a.is_cancel_type() { CANCEL } else { ENTRY };
+                    let sl = &mut self.agents[i];
+                    let mut arr = sent + sl.draw(&key, layer, rate);
+                    let n = sl.n_msgs;
+                    sl.n_msgs += 1;
+                    let tie = match sl.entry_last {
+                        Some((lt, ltie)) if arr <= lt => {
+                            arr = lt;
+                            ltie
+                        }
+                        _ => self.key.block(streams::TIE, sl.owner as u64, n)[0] | 1,
+                    };
+                    let sl = &mut self.agents[i];
+                    sl.entry_last = Some((arr, tie));
+                    sl.stats.actions += 1;
+                    let owner = sl.owner;
+                    if let Some(r) = self.recorder.as_mut() {
+                        r.action(owner, now, sent, arr, a);
+                    }
+                    self.push(EvKey { t: arr, tie, src: owner, n }, Ev::Arrive { agent: i, action: a.clone() });
+                }
+            }
+        }
+        let mut cmds = cmds;
+        cmds.clear();
+        self.agents[i].out = cmds;
+    }
+
+    fn alloc_id(&mut self) -> OrderId {
+        let id = self.next_order_id;
+        self.next_order_id += 1;
+        assert!(id < SEED_ID_BASE, "order id space exhausted");
+        id
+    }
+
+    fn on_agent_arrival(&mut self, i: usize, a: Action) {
+        let owner = self.agents[i].owner;
+        let (msg, pending, replace_cl) = match a {
+            Action::New { cl, spec } => {
+                let id = self.alloc_id();
+                let sl = &mut self.agents[i];
+                sl.id_of.insert(cl, id);
+                sl.cl_of.insert(id, cl);
+                let o = NewOrder {
+                    id,
+                    owner,
+                    side: spec.side,
+                    ord_type: spec.ord_type,
+                    price: spec.price,
+                    qty: spec.qty,
+                    display: spec.display,
+                    tif: spec.tif,
+                    post_only: spec.post_only,
+                    non_displayed: spec.non_displayed,
+                    elo: false,
+                    stp: spec.stp.then_some(owner),
+                };
+                (Inbound::New(o), Some(cl), None)
+            }
+            Action::Cancel { cl } => {
+                let id = self.agents[i].id_of.get(&cl).copied().unwrap_or(0);
+                (Inbound::Cancel { owner, id }, Some(cl), None)
+            }
+            Action::ModifyQtyDown { cl, qty } => {
+                let id = self.agents[i].id_of.get(&cl).copied().unwrap_or(0);
+                (Inbound::ModifyQtyDown { owner, id, qty }, Some(cl), None)
+            }
+            Action::Replace { cl, new_cl, price, qty } => {
+                let id = self.agents[i].id_of.get(&cl).copied().unwrap_or(0);
+                let new_id = self.alloc_id();
+                let sl = &mut self.agents[i];
+                sl.id_of.insert(new_cl, new_id);
+                sl.cl_of.insert(new_id, new_cl);
+                (Inbound::Replace { owner, id, new_id, price, qty }, Some(cl), Some(new_cl))
+            }
+            Action::MassCancel { side } => (Inbound::MassCancel { owner, side }, None, None),
+        };
+        self.process_inbound(owner, msg, pending.map(|cl| Pending { agent: i, cl, replace_cl }));
+    }
+
+    fn on_delivery(&mut self, i: usize, d: Delivery) {
+        self.agents[i].now = self.now;
+        let owner = self.agents[i].owner;
+        match d {
+            Delivery::Reports { engine_ts, reps } => {
+                self.stats.report_deliveries += 1;
+                if let Some(r) = self.recorder.as_mut() {
+                    r.delivery(owner, self.now, engine_ts, DeliveryKind::Reports, reps.len());
+                }
+                self.agents[i].stats.reports += reps.len() as u64;
+                for rep in &reps {
+                    self.call(i, |a, cx| a.on_report(cx, rep));
+                }
+            }
+            Delivery::Md { batch_id, engine_ts, msgs, snapshot } => {
+                self.stats.md_deliveries += 1;
+                if let Some(r) = self.recorder.as_mut() {
+                    let kind =
+                        if snapshot { DeliveryKind::Snapshot { batch_id } } else { DeliveryKind::Md { batch_id } };
+                    r.delivery(owner, self.now, engine_ts, kind, msgs.len());
+                }
+                let sl = &mut self.agents[i];
+                sl.stats.md_packets += 1;
+                sl.stats.md_msgs += msgs.len() as u64;
+                sl.book.feed_seq = batch_id;
+                if sl.agent.batch_callbacks() {
+                    for m in msgs.iter() {
+                        sl.book.apply(m);
+                    }
+                    self.call(i, |a, cx| a.on_md_batch(cx, &msgs));
+                } else {
+                    for m in msgs.iter() {
+                        self.agents[i].book.apply(m);
+                        self.call(i, |a, cx| a.on_md(cx, m));
+                    }
+                }
+            }
+        }
+    }
+
+    fn schedule_md(&mut self, i: usize, batch_id: u64, msgs: Rc<[MdMsg]>, snapshot: bool) {
+        let rate = if self.need_rate { self.rate_per_s() } else { 0.0 };
+        let key = self.key;
+        let engine_ts = self.now;
+        let sl = &mut self.agents[i];
+        let t = (engine_ts + sl.draw(&key, FEED, rate)).max(sl.feed_last);
+        sl.feed_last = t;
+        self.n_delivery += 1;
+        let k = EvKey { t, tie: 0, src: DELIVERY_SRC, n: self.n_delivery };
+        self.push(k, Ev::Deliver { agent: i, d: Delivery::Md { batch_id, engine_ts, msgs, snapshot } });
+    }
+
+    // ------------------------------------------------------------------------------------------- engine
+
+    /// One inbound message reaches the engine now. `pending`: the agent request it came from, used to answer
+    /// cancels of unknown client ids and to name the replacement in a refused replace.
+    fn process_inbound(&mut self, src: u32, msg: Inbound, pending: Option<Pending>) {
+        let t = self.now;
+        self.stats.arrivals += 1;
+        if let Some(r) = self.recorder.as_mut() {
+            r.arrival(t, src, &msg);
+        }
+        if self.need_rate {
+            self.rate.push_back(t);
+            while self.rate.front().is_some_and(|&x| x <= t - RATE_WINDOW_NS) {
+                self.rate.pop_front();
+            }
+        }
+        self.evbuf.clear();
+        let evs = self.engine.process(t, &msg);
+        self.evbuf.extend_from_slice(evs);
+        if let Some(r) = self.recorder.as_mut() {
+            r.engine(&self.evbuf);
+        }
+        let batch = if self.publish { self.publisher.publish(t, &self.evbuf) } else { None };
+        for b in self.bgs.iter_mut() {
+            b.comp.on_events(&self.evbuf);
+        }
+        self.route_reports(pending);
+        if let Some(b) = batch {
+            if let Some(r) = self.recorder.as_mut() {
+                r.md_batch(&b, self.publisher.book());
+            }
+            for i in 0..self.agents.len() {
+                if let Some(msgs) = b.for_sub(&self.agents[i].sub) {
+                    self.schedule_md(i, b.id, msgs, false);
+                }
+            }
+        }
+        self.reschedule_bg();
+    }
+
+    fn route_reports(&mut self, pending: Option<Pending>) {
+        let mut per: Vec<(usize, Vec<ExecReport>)> = Vec::new();
+        for e in &self.evbuf {
+            let owner = match e.ev {
+                Event::Ack { owner, .. }
+                | Event::Reject { owner, .. }
+                | Event::Fill { owner, .. }
+                | Event::CancelAck { owner, .. }
+                | Event::CancelReject { owner, .. }
+                | Event::ReplaceAck { owner, .. }
+                | Event::Expired { owner, .. } => owner,
+                _ => continue,
+            };
+            if owner == BACKGROUND_OWNER || owner as usize > self.agents.len() {
+                continue;
+            }
+            let i = owner as usize - 1;
+            let sl = &self.agents[i];
+            let req = pending.filter(|p| p.agent == i);
+            let fb = req.map(|p| p.cl);
+            let r = match e.ev {
+                Event::Ack { id, .. } => Report::Ack { cl: sl.cl_for(id, None), id },
+                Event::Reject { id, reason, .. } => Report::Reject { cl: sl.cl_for(id, fb), reason },
+                Event::Fill { id, trade, price, qty, leaves, liq, .. } => {
+                    Report::Fill { cl: sl.cl_for(id, None), id, trade, price, qty, leaves, liq }
+                }
+                Event::CancelAck { id, qty, .. } => Report::CancelAck { cl: sl.cl_for(id, None), id, qty },
+                Event::CancelReject { id, reason, .. } => {
+                    let cl = if id == 0 { fb.unwrap_or(0) } else { sl.cl_for(id, fb) };
+                    Report::CancelReject { cl, reason, new_cl: req.and_then(|p| p.replace_cl) }
+                }
+                Event::ReplaceAck { id, new_id, .. } => {
+                    Report::ReplaceAck { cl: sl.cl_for(id, None), new_cl: sl.cl_for(new_id, None), new_id }
+                }
+                Event::Expired { id, qty, reason, .. } => Report::Expired { cl: sl.cl_for(id, None), id, qty, reason },
+                _ => unreachable!(),
+            };
+            let rep = ExecReport { engine_ts: e.ts, seq: e.seq, r };
+            match per.iter_mut().find(|(a, _)| *a == i) {
+                Some((_, v)) => v.push(rep),
+                None => per.push((i, vec![rep])),
+            }
+        }
+        let rate = if self.need_rate { self.rate_per_s() } else { 0.0 };
+        let key = self.key;
+        for (i, reps) in per {
+            let sl = &mut self.agents[i];
+            let t = (self.now + sl.draw(&key, ACK, rate)).max(sl.ack_last);
+            sl.ack_last = t;
+            self.n_delivery += 1;
+            let k = EvKey { t, tie: 0, src: DELIVERY_SRC, n: self.n_delivery };
+            let engine_ts = self.now;
+            self.push(k, Ev::Deliver { agent: i, d: Delivery::Reports { engine_ts, reps } });
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- background
+
+    fn reschedule_bg(&mut self) {
+        for j in 0..self.bgs.len() {
+            let v = BgView {
+                now: self.now,
+                book: self.engine.book(),
+                session: self.engine.session(),
+                profile: self.engine.profile(),
+            };
+            let b = &mut self.bgs[j];
+            let nw = b.comp.next_wake(self.now, &v).map(|t| t.max(self.now));
+            if nw == b.scheduled {
+                continue;
+            }
+            b.gen += 1;
+            b.scheduled = nw;
+            if let Some(t) = nw {
+                let (gen, n) = (b.gen, b.n);
+                b.n += 1;
+                let src = BG_SRC_BASE + j as u32;
+                let tie = self.tie(src, n);
+                self.push(EvKey { t, tie, src, n }, Ev::BgWake { comp: j, gen });
+            }
+        }
+    }
+
+    fn on_bg_wake(&mut self, j: usize, gen: u64) {
+        if self.bgs[j].gen != gen {
+            self.stats.stale_wakes += 1;
+            return;
+        }
+        self.stats.bg_wakes += 1;
+        self.bgs[j].scheduled = None;
+        let mut out = Vec::new();
+        {
+            let v = BgView {
+                now: self.now,
+                book: self.engine.book(),
+                session: self.engine.session(),
+                profile: self.engine.profile(),
+            };
+            let mut ids = IdAlloc { next: &mut self.next_order_id };
+            self.bgs[j].comp.wake(self.now, &v, &mut ids, &mut out);
+        }
+        assert!(self.next_order_id < SEED_ID_BASE, "order id space exhausted");
+        for m in out {
+            self.process_inbound(BG_SRC_BASE + j as u32, m, None);
+        }
+        self.reschedule_bg();
+    }
+}

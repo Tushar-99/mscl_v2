@@ -1,0 +1,4 @@
+n89.cluster.iitmandi.ac.in
+Model name:          Intel(R) Xeon(R) CPU           E5620  @ 2.40GHz
+avx2_flags=0
+{"arrivals_per_s":52279.514729092974,"bg_rate":20000.0,"engine":{"events":2184830,"inbound":789199,"rejects":133,"replay_anomalies":0,"seed_orders":0,"seeded_qty":0,"trades":244746},"hash":"7586707066496c08e896f7c53e77a5377578524df6650679cd945b50bc9653d8","kernel":{"arrivals":789199,"bg_wakes":599734,"events":4001649,"max_queue":457,"md_deliveries":2818747,"report_deliveries":255906,"stale_wakes":0,"timers":119944},"kernel_events_per_s":265084.3042580644,"latency":"colo_typical","n_agents":4,"records":6256001,"resting_end":15,"seconds":30,"seed":2026,"sim_seconds_per_wall_second":1.987313012146226,"sub":"Mbo","wall_s":15.095759861}

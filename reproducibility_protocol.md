@@ -39,23 +39,39 @@ run logs, explicit deviations) and closes its gaps:
 
 ## 3. Randomness and determinism (DR-16)
 
-* **Generators.** Counter-based generators (Philox-4x32-10 or PCG64-DXSM streams) keyed by
-  `(master_seed, run_id, stream_id)`.
+* **Generator (implemented, Stage 6 increment 2).** Philox4x64-10 [salmon2011parallel], a member of the family
+  DR-16 named. It was chosen over Philox-4x32 and PCG64 because NumPy implements exactly this generator, so the
+  kernel has an independent known-answer oracle and Python code can reproduce any kernel draw.
+  * **Key** = (master_seed, run_id). **Counter** = (n, 0, stream_id, sub_id), where n is the block index.
+  * **NumPy equivalent:** `numpy.random.Philox(key=seed | run << 64, counter=((sub << 192) | (stream << 128) | n) - 1)`.
+    NumPy increments the counter before each block. `python/tests/rng_crosscheck.py` checks it word for word.
+  * **Addressable draws.** One Philox block per latency draw, per background wake-up (marks) and per tie key. A draw
+    therefore depends only on (seed, run, stream, sub, index), never on how many draws other components made.
+  * **Portable floating point.** log, exp and cos come from the pure-Rust `libm` crate, not the C library, so glibc
+    and musl builds produce identical logs. The C library differs in the last bits: up to 6.7 × 10⁻¹⁶ in a
+    Box–Muller normal.
 * **Fixed stream registry:**
 
-  | stream_id | Purpose |
-  |---|---|
-  | 1 | L-A arrivals |
-  | 2 | L-A marks |
-  | 3 | cancels |
-  | 4 | L-B |
-  | 5 | L-C |
-  | 6 | tie keys |
-  | 7–9 | latency layers |
-  | 100 + k | strategy k |
+  | stream_id | Purpose | sub_id |
+  |---|---|---|
+  | 1 | L-A arrivals | component |
+  | 2 | L-A marks (one block per wake-up) | component |
+  | 3 | cancels | component |
+  | 4 | L-B | component |
+  | 5 | L-C | component |
+  | 6 | tie keys (one block per message, counter = the source's message index) | source id |
+  | 7 | order-entry latency | 2·owner (new / replace), 2·owner + 1 (cancel / modify / mass cancel) |
+  | 8 | execution-report (ack) latency | owner |
+  | 9 | market-data feed latency | owner |
+  | 10 | strategy computation delay (added in Stage 6) | owner |
+  | 100 + k | strategy k's own stream (`Ctx::rng`) | 0 |
 
 * **Common random numbers.** The background draws are independent of strategy actions, which makes CRN pairs valid
   (Experiment 6).
+  * **Rule for Stage 7 flow components:** draw candidate times from a bound that does not depend on the state, and
+    take the marks of wake-up k from block k. Then only the state-dependent acceptance and mapping differ between
+    the arms of a pair.
+  * **Test.** Kernel test K-3 checks this with the test background (`reports/stage6_increment2.md`).
 * **Determinism target: bitwise** for the engine and simulation on the same build, across machines (integer engine;
   floating point only in intensity evaluation, compiled without fast-math, with a fixed reduction order). T-13
   checks SHA-256 equality of event logs.

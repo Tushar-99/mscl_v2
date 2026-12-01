@@ -125,6 +125,16 @@ on NewOrder o at arrival (ts, seq):
     participants are therefore ordered randomly but reproducibly.
   * Neither strategies nor the background flow get a systematic edge in exact-time ties. Queue order of
     near-simultaneous orders is genuinely uncertain [zhou2026queuing].
+  * **As implemented** (Stage 6 increment 2, `crates/mscl-kernel`):
+    * the key is (time, tie, source, n);
+    * the tie key of a source's n-th message is block n of the tie stream for that source, so adding a source
+      changes no other source's keys;
+    * consecutive same-nanosecond messages of one source reuse its tie key, so they keep their send order (FIFO
+      session);
+    * deliveries to strategies, timers and snapshot ticks use tie 0 and precede arrivals at equal time. They are
+      causally independent of the engine at that instant, and the rule only fixes a deterministic order;
+    * scripted sources (session schedule, test streams) keep their given order. Kernel test K-4 shows that a script
+      passed through the kernel reproduces the direct engine output exactly.
 * **Engine sequence.** The engine assigns `seq` at processing. All outbound messages caused by one inbound message
   share its `ts` and get consecutive `seq` values. This mirrors the same-timestamp bursts in ITCH (EV-03).
 * **RNG.** Counter-based streams keyed by (master seed, run id, stream id) (DR-16):
@@ -230,7 +240,7 @@ T-18 and T-19 need the Stage 8 accounting and strategy layer.
 | §2 dense price ladder + bitset | `BTreeMap<Price, Level>` per side | Measured 2.8–10.5 M msg/s per core, already 3–10× above P-01. The ladder stays an optional optimisation if Stage 7 deep-book benchmarks need it |
 | §3.3 public `Replace{old_id, new_id, price, qty}` | `MdDelete(old)` followed by the new order's public events (`MdExecute`… / `MdAdd(new)`) | Same information, LOBSTER / ITCH-compatible (a `U` becomes delete + add in LOBSTER) |
 | §4 reserve refresh with a new id (profile flag) | Refresh keeps the order id. The refreshed tranche goes to the tail of its displayed class with a new entry; the hidden remainder is reachable only through refreshes; public `MdAdd` with the same id | Nasdaq refresh semantics unverified (AS-17, T-M1); one consistent rule until verified |
-| §3.1 `NewOrder` with a client order id | Order ids are assigned by the sender (kernel or strategy adapter) and validated for uniqueness | The kernel (next increment) will map client order ids to engine ids |
+| §3.1 `NewOrder` with a client order id | The engine takes the order id from the message and checks it is unique. The kernel (increment 2) assigns these exchange ids from one global counter at arrival and maps them to and from strategies' client order ids | Public ids must not reveal owners (firewall); Nasdaq also assigns order reference numbers itself |
 | §6 engine starts CLOSED | Starts in continuous trading unless `start_open: false` | Convenience for replay and tests; the kernel sends `Open` explicitly |
 | §6 orders during a halt | Rejected (`Session`); cancels and modify-downs accepted | As specified ([SIM] until auctions exist) |
 | Replace inheritance | The new order inherits class, STP group and display tranche; post-only is not inherited | Simplest consistent rule; documented in the event contract |

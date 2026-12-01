@@ -74,6 +74,16 @@ loop:
 * **Strategy callbacks.** Python strategies run inside the kernel loop through PyO3. The GIL is held only during the
   callback. Rust strategies are called directly.
 * **Clock.** i64 nanoseconds since the session date's midnight (exchange time).
+* **Implemented** (Stage 6 increment 2: `crates/mscl-kernel`, `crates/mscl-md`; `reports/stage6_increment2.md`).
+  * **Events:** arrival, delivery, timer, background wake-up, scripted message, snapshot tick.
+  * **Background interface:** `next_wake` / `wake` / `on_events`. A wake-up is re-queried after every engine batch,
+    and stale wake-ups are dropped by a generation counter. This covers both thinning with state-dependent bounds
+    and state-independent candidate streams.
+  * **Order keys and channels:** the total order key, the FIFO channels, packet-level latency draws and
+    kernel-assigned exchange ids are described in `matching_engine_specification.md` §5 and
+    `queue_dynamics_and_execution.md` §5.5.
+  * **`ScheduledCancel` and `Session`** are not separate kernel events. Planned cancels are background wake-ups, and
+    session commands are scripted messages.
 
 ## 4. Interfaces between components
 

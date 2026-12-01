@@ -1,7 +1,7 @@
 # Validation checklist
 
 This is the gate-by-gate checklist referenced by the requirements (V-xx) and the roadmap (gates G1…G10). An item is ticked only
-with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated after Stage 6 increment 1):
+with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated after Stage 6 increment 2):
 * ✓ = done;
 * ◐ = partial;
 * ☐ = open.
@@ -54,12 +54,12 @@ with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated afte
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| V-ENG-1 | T-1…T-19 pass in CI | ◐ | T-1…T-17 pass (`cargo test`); T-18 / T-19 need the Stage 8 strategy API; CI not yet set up |
+| V-ENG-1 | T-1…T-19 pass in CI | ◐ | T-1…T-17 pass (`cargo test`); kernel K-1…K-12 pass, and K-6 covers the core of T-19 (every subscriber view = publisher view after the same feed batch); T-18 and the T-19 perturbation audit need the Stage 8 strategy API; CI not yet set up |
 | V-ENG-2 | Fuzzing: 10⁸ events, zero invariant violations | ✓ | 10⁸ messages, shadow model per message (`runs/stage6/fuzz_1e8.log`) |
 | V-ENG-3 | Differential test vs Python reference engine: identical outputs | ◐ | 1.9 × 10⁶ messages / 4.46 × 10⁶ events identical; 3/3 mutations detected. Target 10⁷ in CI-nightly |
 | V-ENG-4 | Replay conformance RC-1 on 23 ITCH days × 20 symbols: zero unexplained mismatches | ✓ | 530 stock-days (23 days × 25 symbols), 915.6 M messages, 0 mismatches; RC-2 = EV-07 exactly |
-| V-ENG-5 | Determinism T-13 across machines | ✓ | Same SHA-256 on the login node and n89 (different CPU, libc and build target) |
-| V-ENG-6 | Throughput ≥ 1 M msg/s/core (replay) | ✓ | Replay 5.4–10.5 M msg/s (login node), 1.7–9.5 M (n65); matching 2.8–4.2 M |
+| V-ENG-5 | Determinism T-13 across machines | ✓ | Engine: same SHA-256 on the login node and n89. Full simulation (kernel, latency draws, 4 strategies): 6.26 M records, same SHA-256 on the login node (glibc and musl) and n89 (`reports/stage6_increment2.md` K-9b) |
+| V-ENG-6 | Throughput ≥ 1 M msg/s/core (replay) | ✓ | Replay 5.4–10.5 M msg/s (login node), 1.7–9.5 M (n65); matching 2.8–4.2 M. Kernel with test traffic: 2.33 M arrivals/s without strategies, 0.32 M with 4 MBO strategies (P-01 full-simulation target 100–300 k met; test books are thin) |
 
 ## V-CAL: calibration (G7, G9)
 
@@ -116,8 +116,9 @@ with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated afte
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| V-REPRO-1 | `mscl_v2` under git with CI | ◐ | `git init` done 1 Dec 2026, nothing committed yet; CI open |
+| V-REPRO-1 | `mscl_v2` under git with CI | ◐ | Under git (first commit `0cf7064`, 1 Dec 2026); CI open |
 | V-REPRO-2 | Locked environments (uv.lock, Cargo.lock, rust-toolchain) | ◐ | `rust-toolchain.toml` (1.100.1) + `Cargo.lock`; Python lock open |
+| V-REPRO-6 | Counter-based RNG reproducible outside the simulator; common random numbers hold | ✓ | Philox4x64-10 words identical to NumPy (`python/tests/rng_crosscheck.py`); K-3 background draws unchanged by strategies |
 | V-REPRO-3 | Run manifests for every result | ☐ | |
 | V-REPRO-4 | Data manifest with hashes | ☐ | |
 | V-REPRO-5 | Analysis probes reproducible from commands in `analysis/empirical_evidence.md` | ✓ | |

@@ -117,7 +117,14 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
   * tests: conformance, 10⁸-message fuzz, differential (identical on 1.9 M messages), cross-machine determinism;
   * replay conformance with 0 mismatches over 530 real stock-days (915.6 M messages);
   * throughput: 5–10 M msg/s replay, 3–4 M msg/s matching, per core.
-* **Next:** event kernel with latency, market-data publisher, Arrow I/O, Python bindings, converter task T-D1;
+* **Stage 6 increment 2** (`reports/stage6_increment2.md`):
+  * event kernel (`crates/mscl-kernel`): keyed Philox RNG streams (identical to NumPy), latency layers and profiles,
+    FIFO order-entry, report and feed channels, anonymous exchange ids, strategy and background interfaces;
+  * market-data publisher (`crates/mscl-md`): MBO, MBP-N, L1 and snapshot feeds; subscriber books built only from
+    delivered messages;
+  * tests K-1…K-12 and a 32-seed soak (92 M kernel events, 0 violations); full simulation bitwise identical across
+    machines.
+* **Next:** Python bindings, Arrow I/O and run manifests, replay source in the kernel with converter task T-D1;
   then Stages 7–10.
 * **Decisions for the user** (`implementation_roadmap.md`):
   1. data acquisition for calibrated claims (G4);
@@ -129,9 +136,11 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
 
 ```bash
 cd mscl_v2 && export PATH=$HOME/.cargo/bin:$PATH     # Rust 1.100.1, pinned in rust-toolchain.toml
-cargo test --release                                  # conformance, fuzz, determinism
+cargo test --release                                  # conformance, fuzz, determinism, kernel K-1…K-12
 cargo build --release -p mscl-tools
 python3 python/tests/diff_engines.py                  # Rust engine vs Python reference engine
+/home/s24124/mscl_lob/.venv/bin/python python/tests/rng_crosscheck.py   # kernel RNG vs NumPy
+./target/release/mscl-sim 2026 30 20000 4 mbo colo_typical             # simulation with test traffic: hash, throughput
 ./target/release/replay-check /home/s24124/mscl_lob/data/lobster_src/AMD_2025-12-08_lob10.npz
 ```
 

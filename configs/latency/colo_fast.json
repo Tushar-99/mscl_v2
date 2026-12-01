@@ -1,0 +1,9 @@
+{
+  "name": "colo_fast",
+  "note": "AS-10 assumption, queue_dynamics_and_execution.md 5.3: co-located HFT, median 10 us (range 5-20 us), p99 = 10x median. Bounds: races decided in 5-10 us among the fastest firms [aquilina2022quantifying]. Study purposes only; never representative of a non-co-located deployment (S-03).",
+  "entry":  {"kind": "lognormal", "min_ns": 3000, "median_ns": 10000, "p99_ns": 100000},
+  "cancel": {"kind": "lognormal", "min_ns": 3000, "median_ns": 10000, "p99_ns": 100000},
+  "ack":    {"kind": "lognormal", "min_ns": 3000, "median_ns": 10000, "p99_ns": 100000},
+  "feed":   {"kind": "lognormal", "min_ns": 3000, "median_ns": 10000, "p99_ns": 100000},
+  "compute": {"kind": "constant", "ns": 0}
+}

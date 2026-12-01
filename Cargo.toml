@@ -5,6 +5,8 @@ members = [
     "crates/mscl-profile",
     "crates/mscl-book",
     "crates/mscl-engine",
+    "crates/mscl-md",
+    "crates/mscl-kernel",
     "crates/mscl-tools",
 ]
 
@@ -19,6 +21,9 @@ mscl-core = { path = "crates/mscl-core" }
 mscl-profile = { path = "crates/mscl-profile" }
 mscl-book = { path = "crates/mscl-book" }
 mscl-engine = { path = "crates/mscl-engine" }
+mscl-md = { path = "crates/mscl-md" }
+mscl-kernel = { path = "crates/mscl-kernel" }
+libm = "0.2.16"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 rustc-hash = "2.1.3"

@@ -1,6 +1,6 @@
 [package]
 name = "mscl-tools"
-description = "Command-line tools: JSONL runner, stream generator, replay conformance checker, benchmarks"
+description = "Command-line tools: JSONL runner, stream generator, replay conformance checker, simulation runner, benchmarks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ mscl-core.workspace = true
 mscl-profile.workspace = true
 mscl-book.workspace = true
 mscl-engine.workspace = true
+mscl-kernel.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
@@ -31,3 +32,11 @@ path = "src/bin/mscl_gen.rs"
 [[bin]]
 name = "bench-engine"
 path = "src/bin/bench_engine.rs"
+
+[[bin]]
+name = "mscl-sim"
+path = "src/bin/mscl_sim.rs"
+
+[[bin]]
+name = "rng-dump"
+path = "src/bin/rng_dump.rs"

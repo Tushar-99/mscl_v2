@@ -1,0 +1,9 @@
+{
+  "name": "remote",
+  "note": "AS-10 assumption, queue_dynamics_and_execution.md 5.3: cloud / remote strategy, median 2 ms (range 1-5 ms), p99 = 20x median.",
+  "entry":  {"kind": "lognormal", "min_ns": 500000, "median_ns": 2000000, "p99_ns": 40000000},
+  "cancel": {"kind": "lognormal", "min_ns": 500000, "median_ns": 2000000, "p99_ns": 40000000},
+  "ack":    {"kind": "lognormal", "min_ns": 500000, "median_ns": 2000000, "p99_ns": 40000000},
+  "feed":   {"kind": "lognormal", "min_ns": 500000, "median_ns": 2000000, "p99_ns": 40000000},
+  "compute": {"kind": "constant", "ns": 0}
+}
