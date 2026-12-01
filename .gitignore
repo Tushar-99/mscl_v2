@@ -1,0 +1,14 @@
+/target/
+/data/
+# run outputs: keep small summaries (JSON/JSONL/MD), never bulk event logs
+/runs/**/*.arrow
+/runs/**/*.parquet
+/runs/**/events_*
+/logs/
+__pycache__/
+*.pyc
+.venv/
+*.npz
+*.bin
+.env
+*credentials*

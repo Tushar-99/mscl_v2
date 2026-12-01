@@ -1,0 +1,138 @@
+# Reproducibility protocol
+
+This covers requirements P-03…P-05 and SC-17. It keeps what worked in `mscl_lob` (SHA-256-frozen pre-registrations,
+run logs, explicit deviations) and closes its gaps:
+* R-3: no version control;
+* R-5: distributional, not bitwise, reproducibility;
+* AUD-22: no tests.
+
+## 1. Code
+
+* **Repository.** `mscl_v2` becomes a git repository before Stage 6 code is written. Its `.gitignore` excludes
+  `data/`, `runs/`, `logs/` and any credentials.
+* **No commit of secrets or licensed data.** The home directory is itself a git work tree with nothing committed.
+  `mscl_v2` gets its own nested repository, so nothing outside it is ever staged.
+* **Branches.** `main` holds released versions; feature branches go through CI. Tags `v2.<stage>.<n>` mark
+  stage-gate releases.
+* **CI.** On every push:
+  * Rust unit tests;
+  * T-1…T-19;
+  * differential tests against the Python reference engine (reduced size);
+  * determinism test T-13 on two runner images;
+  * lint;
+  * documentation link check.
+* **Pinned toolchains.**
+  * Rust: `rust-toolchain.toml`, `Cargo.lock`.
+  * Python: `uv` with `uv.lock`. The interpreter is the cluster's `/usr/bin/python3` 3.12, which works on the login
+    and compute nodes (memory note).
+  * Numeric libraries pinned.
+
+## 2. Data
+
+* **Raw data are read-only** at their source (`/wd/users/s24124/BRACE/data/...` on n65; `mscl_lob/data/lobster_src`
+  locally). v2 never writes there.
+* **Data manifest** (`data/manifest.yaml`). For each raw file: path, size, SHA-256 (or MD5 if supplied by the
+  vendor), source URL, download date, licence note. For each derived event table: input hashes, converter commit,
+  integrity report hash.
+* **Licensing.** Redistribution terms of the Nasdaq sample files, IEX HIST and any purchased data are recorded
+  before anything is shared. Derived per-event data are treated as licensed data (`mscl_lob` R-2).
+
+## 3. Randomness and determinism (DR-16)
+
+* **Generators.** Counter-based generators (Philox-4x32-10 or PCG64-DXSM streams) keyed by
+  `(master_seed, run_id, stream_id)`.
+* **Fixed stream registry:**
+
+  | stream_id | Purpose |
+  |---|---|
+  | 1 | L-A arrivals |
+  | 2 | L-A marks |
+  | 3 | cancels |
+  | 4 | L-B |
+  | 5 | L-C |
+  | 6 | tie keys |
+  | 7–9 | latency layers |
+  | 100 + k | strategy k |
+
+* **Common random numbers.** The background draws are independent of strategy actions, which makes CRN pairs valid
+  (Experiment 6).
+* **Determinism target: bitwise** for the engine and simulation on the same build, across machines (integer engine;
+  floating point only in intensity evaluation, compiled without fast-math, with a fixed reduction order). T-13
+  checks SHA-256 equality of event logs.
+* **Parallelism.** Never inside one simulation. Independent simulations are distributed by (run_id) keys, so results
+  do not depend on scheduling.
+
+## 4. Run manifest (written with every result)
+
+```yaml
+run_id: <uuid>
+created: <ISO time>
+code: {commit: <sha>, dirty: false, engine_build: <hash>}
+env: {python: 3.12.x, uv_lock: <sha256>, rust: <toolchain>, host: <hostname>, cpu: <model>}
+profile: {name: nasdaq_equity, version: 2025-12-08, file_sha256: <…>}
+parameters: {set: <frozen set id>, sha256: <…>, draw: <k>}
+data: {manifest_sha256: <…>, stock: AMD, date: 2025-12-10, block: confirmation}
+mode: M4
+seeds: {master: <…>, streams: default}
+strategy: {id: <…>, manifest_sha256: <…>, latency_profile: <…>, fees: <…>}
+benchmark_version: <…>
+outputs: {event_log: <path, sha256>, metrics: <path, sha256>}
+preregistration: <doc path, sha256>   # if confirmatory
+deviations: []
+```
+
+## 5. Pre-registration
+
+* **Before any confirmatory run** (Experiments 2–11 on confirmation data), freeze the following as a markdown file
+  with a SHA-256 written next to it (as in `mscl_lob/docs/*_preregistration.md`):
+  * the frozen simulator version;
+  * the parameter-set hashes;
+  * the data blocks;
+  * the metric list and benchmark version;
+  * R2R settings;
+  * the pass rules;
+  * the test families and their feasibility (`statistical_fidelity.md` §5);
+  * seeds and draws.
+* **After the run.** Results are reported against the frozen plan. Deviations are logged with reasons. Anything
+  decided afterwards is labelled exploratory.
+* **Confirmation days are used once per frozen version.** A new version needs new confirmation data, or an explicit
+  "re-use" label (`mscl_lob` lesson: §6.16 "held-out days used twice").
+
+## 6. Storage layout
+
+```
+mscl_v2/
+  analysis/            exploratory probes (EV-xx), with their outputs
+  data/<venue>/...     derived event tables (gitignored), manifest.yaml (committed)
+  params/<set_id>/     frozen parameter sets + calibration records (committed if small; else hashed + archived)
+  runs/<run_id>/       manifests, metrics (committed summaries), event logs (archived, not committed)
+  prereg/              pre-registration documents + .sha256
+  reports/             benchmark and strategy reports
+```
+
+* **Event logs.** Arrow IPC with zstd compression. Large logs live on n65 `/wd` (no home-quota pressure; the DGX
+  `/home` soft quota of 200 GiB with a 7-day grace was breached once before, memory note).
+
+## 7. Cluster execution
+
+* **CPU arrays** on n65 for estimation and simulation (`computational_requirements.md`):
+  * cap concurrent tasks at ~20 (shared 300-CPU / 50-job quota with the user's other projects);
+  * use `NUMBA_CACHE_DIR` per task;
+  * pin long jobs to AVX2 nodes;
+  * never `scancel --state=PENDING` an array (it cancels the whole array);
+  * use `ssh -n` inside loops.
+
+  These are lessons recorded in the memory notes.
+* **GPU (DGX)** only for optional learned components and the deep baselines. One job per QOS. Release allocations
+  when done.
+* **Recovery.** Every task writes its manifest first and its outputs atomically (temp + rename), so interrupted
+  arrays resume by skipping completed run_ids.
+
+## 8. Independent replication
+
+* **Two engines.** The Python reference engine replays any event log and recomputes every trade and book state
+  (slow but independent).
+* **Reproduction recipe.** A reviewer can reproduce any reported number from the run manifest, the frozen parameters
+  and the data manifest. The `reports/` README lists the commands.
+* **Results that cannot be reproduced bitwise** (e.g. GPU-based baselines) are labelled "distributional
+  reproducibility", with the number of seeds used.

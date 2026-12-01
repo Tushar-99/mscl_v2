@@ -1,0 +1,20 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling memchr v2.8.3
+   Compiling serde_json v1.0.154
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.229
+   Compiling serde v1.0.229
+   Compiling mscl-core v0.1.0 (/home/s24124/mscl_v2/crates/mscl-core)
+   Compiling mscl-profile v0.1.0 (/home/s24124/mscl_v2/crates/mscl-profile)
+   Compiling mscl-book v0.1.0 (/home/s24124/mscl_v2/crates/mscl-book)
+   Compiling mscl-engine v0.1.0 (/home/s24124/mscl_v2/crates/mscl-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 16.82s
+     Running tests/fuzz.rs (target/release/build/mscl-engine/8bcc9f409cd16c6d/out/fuzz-8bcc9f409cd16c6d)
+
+running 1 test
+t15_long_fuzz: 100000000 messages in 19 s, all checks passed
+test t15_long_fuzz ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 18.76s
+

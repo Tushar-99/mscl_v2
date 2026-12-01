@@ -1,0 +1,6 @@
+# Pinned toolchain (reproducibility_protocol.md §1). Generic x86-64 target: binaries run on every n65 node,
+# including pre-AVX2 ones (no target-cpu=native).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

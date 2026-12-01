@@ -1,0 +1,11 @@
+[package]
+name = "mscl-book"
+description = "Market-by-order limit order book with priority classes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mscl-core.workspace = true
+rustc-hash.workspace = true

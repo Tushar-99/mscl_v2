@@ -1,0 +1,430 @@
+[
+ {
+  "file": "AMD_2025-12-08_lob10.npz",
+  "n_rows_window": 2680465,
+  "type_counts": {
+   "1": 1324593,
+   "2": 5145,
+   "3": 1298521,
+   "4": 32149,
+   "5": 20057
+  },
+  "cancel_to_trade": 24.9715741485653,
+  "order_to_trade": 25.372428456499254,
+  "hidden_exec_volume_share": 0.3369186355896126,
+  "share_same_timestamp_as_previous": 0.3583441678962419,
+  "spread_ticks_quantiles": {
+   "0.1": 4.0,
+   "0.5": 7.0,
+   "0.9": 11.0,
+   "0.99": 14.0
+  },
+  "spread_share_1tick": 0.0063798631953784135,
+  "median_mid_usd": 220.15,
+  "add_size_quantiles": {
+   "0.1": 14.0,
+   "0.5": 100.0,
+   "0.9": 100.0,
+   "0.99": 200.0
+  },
+  "add_share_round_lot": 0.8215338598346813,
+  "add_share_odd_lot": 0.1644263558693123,
+  "fifo": {
+   "exec_head_of_known_queue": 32081,
+   "exec_not_head": 48,
+   "exec_unknown_order": 20,
+   "share_fifo_consistent": 0.9985060225964082
+  },
+  "cancel_without_fill_lifetime_s_quantiles": {
+   "0.1": 3.0164002964738756e-05,
+   "0.25": 0.00014400449981621932,
+   "0.5": 0.002357657500397181,
+   "0.75": 0.33663815450199763,
+   "0.9": 2.455747629504187
+  },
+  "cancel_without_fill_share_within": {
+   "1ms": 0.46370931073122384,
+   "10ms": 0.5635067795539074,
+   "100ms": 0.6661981013858126,
+   "1s": 0.8339452425981329,
+   "10s": 0.959118449912067
+  },
+  "orders_submitted_window": 1301051,
+  "share_orders_any_fill": 0.019424296203607697,
+  "share_orders_full_fill": 0.01871640696636796,
+  "join_best_by_queue_ahead_quintile": [
+   {
+    "q_ahead_shares": [
+     1.0,
+     17.0
+    ],
+    "n": 16885,
+    "p_any_fill": 0.06952916790050341,
+    "p_full_fill": 0.06485045898726681,
+    "median_time_to_first_fill_s": 0.4285735584999202
+   },
+   {
+    "q_ahead_shares": [
+     17.0,
+     50.0
+    ],
+    "n": 16508,
+    "p_any_fill": 0.06614974557790163,
+    "p_full_fill": 0.06348437121395686,
+    "median_time_to_first_fill_s": 0.44871522749963333
+   },
+   {
+    "q_ahead_shares": [
+     50.0,
+     100.0
+    ],
+    "n": 12909,
+    "p_any_fill": 0.06561313812069099,
+    "p_full_fill": 0.06274692075296305,
+    "median_time_to_first_fill_s": 0.518390293000266
+   },
+   {
+    "q_ahead_shares": [
+     100.0,
+     141.0
+    ],
+    "n": 21465,
+    "p_any_fill": 0.08944793850454227,
+    "p_full_fill": 0.08534824132308409,
+    "median_time_to_first_fill_s": 0.7538932479983487
+   },
+   {
+    "q_ahead_shares": [
+     141.0,
+     16600.0
+    ],
+    "n": 17087,
+    "p_any_fill": 0.12102768186340493,
+    "p_full_fill": 0.11804295663369813,
+    "median_time_to_first_fill_s": 0.921650819502247
+   }
+  ],
+  "join_best_n": 84854
+ },
+ {
+  "file": "INTC_2025-12-08_lob10.npz",
+  "n_rows_window": 1498284,
+  "type_counts": {
+   "1": 736114,
+   "2": 1496,
+   "3": 698030,
+   "4": 45686,
+   "5": 16958
+  },
+  "cancel_to_trade": 11.166687950960986,
+  "order_to_trade": 11.750750271374752,
+  "hidden_exec_volume_share": 0.19375389262852294,
+  "share_same_timestamp_as_previous": 0.1773215224883934,
+  "spread_ticks_quantiles": {
+   "0.1": 1.0,
+   "0.5": 1.0,
+   "0.9": 2.0,
+   "0.99": 2.0
+  },
+  "spread_share_1tick": 0.820350480950207,
+  "median_mid_usd": 40.155,
+  "add_size_quantiles": {
+   "0.1": 50.0,
+   "0.5": 100.0,
+   "0.9": 400.0,
+   "0.99": 1300.0
+  },
+  "add_share_round_lot": 0.7431525551748778,
+  "add_share_odd_lot": 0.12984266024012586,
+  "fifo": {
+   "exec_head_of_known_queue": 42004,
+   "exec_not_head": 3658,
+   "exec_unknown_order": 24,
+   "share_fifo_consistent": 0.9198896237571723
+  },
+  "cancel_without_fill_lifetime_s_quantiles": {
+   "0.1": 7.37329974072054e-05,
+   "0.25": 0.0005622682492685271,
+   "0.5": 0.047924637499818346,
+   "0.75": 1.3019026485035283,
+   "0.9": 8.585885317297652
+  },
+  "cancel_without_fill_share_within": {
+   "1ms": 0.2934479199905709,
+   "10ms": 0.4066963913539681,
+   "100ms": 0.5434917595922486,
+   "1s": 0.7248008532192641,
+   "10s": 0.9098212206669943
+  },
+  "orders_submitted_window": 729091,
+  "share_orders_any_fill": 0.05166570428108425,
+  "share_orders_full_fill": 0.04836570469255552,
+  "join_best_by_queue_ahead_quintile": [
+   {
+    "q_ahead_shares": [
+     1.0,
+     414.0
+    ],
+    "n": 69402,
+    "p_any_fill": 0.1384974496412207,
+    "p_full_fill": 0.12796461197083658,
+    "median_time_to_first_fill_s": 0.22260005150019424
+   },
+   {
+    "q_ahead_shares": [
+     414.0,
+     816.0
+    ],
+    "n": 69340,
+    "p_any_fill": 0.09473608306893568,
+    "p_full_fill": 0.08991923853475628,
+    "median_time_to_first_fill_s": 0.8951532639985089
+   },
+   {
+    "q_ahead_shares": [
+     816.0,
+     1331.0
+    ],
+    "n": 69442,
+    "p_any_fill": 0.06755277785778059,
+    "p_full_fill": 0.063851847585035,
+    "median_time_to_first_fill_s": 0.637787356004992
+   },
+   {
+    "q_ahead_shares": [
+     1331.0,
+     2130.0
+    ],
+    "n": 69395,
+    "p_any_fill": 0.04856257655450681,
+    "p_full_fill": 0.045406729591469124,
+    "median_time_to_first_fill_s": 0.2115295330004301
+   },
+   {
+    "q_ahead_shares": [
+     2130.0,
+     114345.0
+    ],
+    "n": 69477,
+    "p_any_fill": 0.03461577212602732,
+    "p_full_fill": 0.03201059343379824,
+    "median_time_to_first_fill_s": 0.0963645660012844
+   }
+  ],
+  "join_best_n": 347056
+ },
+ {
+  "file": "NVDA_2025-12-08_lob10.npz",
+  "n_rows_window": 8422838,
+  "type_counts": {
+   "1": 4158492,
+   "2": 2379,
+   "3": 3908663,
+   "4": 291644,
+   "5": 61660
+  },
+  "cancel_to_trade": 11.069905803500667,
+  "order_to_trade": 11.77029413762652,
+  "hidden_exec_volume_share": 0.19991209142699023,
+  "share_same_timestamp_as_previous": 0.20574098658908077,
+  "spread_ticks_quantiles": {
+   "0.1": 1.0,
+   "0.5": 1.0,
+   "0.9": 2.0,
+   "0.99": 3.0
+  },
+  "spread_share_1tick": 0.7909328186057953,
+  "median_mid_usd": 184.295,
+  "add_size_quantiles": {
+   "0.1": 10.0,
+   "0.5": 65.0,
+   "0.9": 100.0,
+   "0.99": 300.0
+  },
+  "add_share_round_lot": 0.4757080210807187,
+  "add_share_odd_lot": 0.5168880930875904,
+  "fifo": {
+   "exec_head_of_known_queue": 280373,
+   "exec_not_head": 10909,
+   "exec_unknown_order": 362,
+   "share_fifo_consistent": 0.9625483208711832
+  },
+  "cancel_without_fill_lifetime_s_quantiles": {
+   "0.1": 5.6400000175926834e-05,
+   "0.25": 0.0004237829998601228,
+   "0.5": 0.012979252998775337,
+   "0.75": 0.17621663125282794,
+   "0.9": 1.0378847001033176
+  },
+  "cancel_without_fill_share_within": {
+   "1ms": 0.3280884778217367,
+   "10ms": 0.4756348037692493,
+   "100ms": 0.6801322945487435,
+   "1s": 0.8974108624517788,
+   "10s": 0.9711990483914127
+  },
+  "orders_submitted_window": 4099642,
+  "share_orders_any_fill": 0.061438779288533,
+  "share_orders_full_fill": 0.05781358469837122,
+  "join_best_by_queue_ahead_quintile": [
+   {
+    "q_ahead_shares": [
+     1.0,
+     60.0
+    ],
+    "n": 314095,
+    "p_any_fill": 0.14637609640395421,
+    "p_full_fill": 0.13686941848803705,
+    "median_time_to_first_fill_s": 0.01505019050455303
+   },
+   {
+    "q_ahead_shares": [
+     60.0,
+     120.0
+    ],
+    "n": 330442,
+    "p_any_fill": 0.11788453041683564,
+    "p_full_fill": 0.11092112988058418,
+    "median_time_to_first_fill_s": 0.04633518749687937
+   },
+   {
+    "q_ahead_shares": [
+     120.0,
+     185.0
+    ],
+    "n": 335182,
+    "p_any_fill": 0.09694733010722532,
+    "p_full_fill": 0.09252883508064276,
+    "median_time_to_first_fill_s": 0.08428222999646096
+   },
+   {
+    "q_ahead_shares": [
+     185.0,
+     286.0
+    ],
+    "n": 328719,
+    "p_any_fill": 0.09236764531408286,
+    "p_full_fill": 0.08806914112053152,
+    "median_time_to_first_fill_s": 0.12609956500091357
+   },
+   {
+    "q_ahead_shares": [
+     286.0,
+     104631.0
+    ],
+    "n": 328127,
+    "p_any_fill": 0.06889710386527167,
+    "p_full_fill": 0.06533750651424601,
+    "median_time_to_first_fill_s": 0.13806823000049917
+   }
+  ],
+  "join_best_n": 1636565
+ },
+ {
+  "file": "MSFT_2025-12-08_lob10.npz",
+  "n_rows_window": 1405975,
+  "type_counts": {
+   "1": 685806,
+   "2": 361,
+   "3": 651536,
+   "4": 42631,
+   "5": 25641
+  },
+  "cancel_to_trade": 9.54852648230607,
+  "order_to_trade": 10.04520154675416,
+  "hidden_exec_volume_share": 0.3540649020072567,
+  "share_same_timestamp_as_previous": 0.30593573854442646,
+  "spread_ticks_quantiles": {
+   "0.1": 2.0,
+   "0.5": 5.0,
+   "0.9": 8.0,
+   "0.99": 11.0
+  },
+  "spread_share_1tick": 0.019657533028681163,
+  "median_mid_usd": 490.41,
+  "add_size_quantiles": {
+   "0.1": 10.0,
+   "0.5": 40.0,
+   "0.9": 100.0,
+   "0.99": 120.0
+  },
+  "add_share_round_lot": 0.28341542652003626,
+  "add_share_odd_lot": 0.705969326602567,
+  "fifo": {
+   "exec_head_of_known_queue": 42302,
+   "exec_not_head": 320,
+   "exec_unknown_order": 9,
+   "share_fifo_consistent": 0.9924921402092816
+  },
+  "cancel_without_fill_lifetime_s_quantiles": {
+   "0.1": 9.60776029387489e-05,
+   "0.25": 0.0007299250009964453,
+   "0.5": 0.07809843450013432,
+   "0.75": 0.9959145084976626,
+   "0.9": 5.330026171798822
+  },
+  "cancel_without_fill_share_within": {
+   "1ms": 0.27272629300390744,
+   "10ms": 0.3760172677642741,
+   "100ms": 0.5243805559062343,
+   "1s": 0.7508536889523874,
+   "10s": 0.9310521081267493
+  },
+  "orders_submitted_window": 669577,
+  "share_orders_any_fill": 0.0498807456050611,
+  "share_orders_full_fill": 0.047748055862133855,
+  "join_best_by_queue_ahead_quintile": [
+   {
+    "q_ahead_shares": [
+     1.0,
+     25.0
+    ],
+    "n": 19049,
+    "p_any_fill": 0.14273715155651215,
+    "p_full_fill": 0.12977059163210666,
+    "median_time_to_first_fill_s": 0.12641965199873084
+   },
+   {
+    "q_ahead_shares": [
+     25.0,
+     40.0
+    ],
+    "n": 11012,
+    "p_any_fill": 0.109698510715583,
+    "p_full_fill": 0.10134398837631675,
+    "median_time_to_first_fill_s": 0.6023984220009879
+   },
+   {
+    "q_ahead_shares": [
+     40.0,
+     58.0
+    ],
+    "n": 34433,
+    "p_any_fill": 0.13530624691429732,
+    "p_full_fill": 0.1292945720674934,
+    "median_time_to_first_fill_s": 0.8706354199966881
+   },
+   {
+    "q_ahead_shares": [
+     58.0,
+     93.0
+    ],
+    "n": 21892,
+    "p_any_fill": 0.16243376575918145,
+    "p_full_fill": 0.15763749314818198,
+    "median_time_to_first_fill_s": 1.2901758855005028
+   },
+   {
+    "q_ahead_shares": [
+     93.0,
+     26066.0
+    ],
+    "n": 21790,
+    "p_any_fill": 0.18237723726480037,
+    "p_full_fill": 0.17673244607618174,
+    "median_time_to_first_fill_s": 0.9361304600024596
+   }
+  ],
+  "join_best_n": 108176
+ }
+]

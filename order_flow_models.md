@@ -1,0 +1,223 @@
+# Order-flow models
+
+This is the Stage 3 deliverable: the background order-flow engine (layer L-A of DR-13).
+* Mathematical details: `mathematical_models.md`.
+* Estimation: `parameter_estimation.md`.
+* Literature basis: `literature_survey.md` §2.
+
+**Selection principle.** The model is chosen among a nested ladder of candidates (§5) by held-out likelihood and
+closed-loop benchmark performance, preferring the simplest adequate one. It is not chosen for mathematical
+sophistication.
+
+---
+
+## 1. What the order-flow engine must generate
+
+At order level, on the real tick grid (DR-01, DR-02), with the empirical motivation for each:
+
+| Component | Content | Motivation |
+|---|---|---|
+| Limit-order arrivals | Side, price (offset from the same-side best, in ticks; negative = inside the spread), size (integer shares), priority class (displayed, ELO, non-displayed) | EV-01 (adds ≈ half of all messages); EV-04 (small-tick placement inside wide spreads); EV-05 (discrete sizes) |
+| Cancellations | Which order is cancelled, full or partial | EV-08 (fleeting orders); DR-05 |
+| Replacements | Cancel + new with a new id (loses priority) or quantity-down (keeps priority) | ITCH `U` / `X` semantics |
+| Marketable orders | Side, size, limit price (how far the order may walk), type (market / marketable limit / IOC) | Price formation; sweeps |
+| Hidden interest | Non-displayed orders, at the touch or the midpoint | EV-02 (19–35 % of executed volume) |
+| Dependence | Reaction to the book state; clustering; reaction to past signed trades | §2 |
+
+## 2. The primary model (candidate M4)
+
+### 2.1 Event types
+
+The minimal set of event types is
+
+  e ∈ {ADD, CANCEL, MKT, HADD} × {bid, ask},
+
+* **ADD:** displayed limit add.
+* **CANCEL:** full or partial cancel, or the cancel leg of a replace.
+* **MKT:** marketable order.
+* **HADD:** non-displayed add.
+
+Replacements are modelled as a CANCEL followed within the same nanosecond by an ADD, with a calibrated replace
+probability and price-change distribution. This keeps the type set small while reproducing ITCH `U` bursts (EV-03).
+
+### 2.2 Intensity of the arrival processes (ADD, MKT, HADD)
+
+```
+λ_e(t) = s_e(τ(t)) · exp( θ_eᵀ M_t ) · [ μ_e(x_t) + Σ_{e'} Σ_{t_j < t, e_j = e'} φ_{e e'}(t − t_j) ]
+```
+
+| Term | Meaning |
+|---|---|
+| τ(t) | Time of day |
+| s_e | Intraday seasonality (normalised to mean 1 over the session; a periodic spline or 5-min piecewise constant) |
+| x_t | Discretised book state (§3) |
+| μ_e(x) | Queue-reactive baseline [huang2015simulating; wu2019queue] |
+| φ_{ee'} | Hawkes excitation kernels: sum of exponentials over a log-spaced decay grid (0.5 ms … 100 s), extending `mscl_lob/hawkes.py` [bacry2015hawkes; morariupatrichi2022state] |
+| M_t | Signed-flow memory (§2.4) |
+
+The baseline–excitation split is regularised (`parameter_estimation.md` §4) because it is poorly identified
+(`mscl_lob` AUD-11).
+
+### 2.3 Cancellations (DR-05)
+
+Two candidate formulations; Experiments 2 and 5 select between them.
+
+* **C1. Cox-type per-order hazard, sampled in two stages.**
+  * The hazard of order i is
+    ```
+    h_i(t) = h_0(a_i) · exp(βᵀ z_i(t))
+    ```
+    where a_i is the age, and z_i holds: relative queue position, distance from the best in ticks, level size,
+    imbalance, spread, and time since the last trade at the order's price.
+  * The level-aggregate intensity is Σ_i h_i. Which order is cancelled is drawn with probability ∝ h_i.
+  * Fleeting orders (EV-08) appear as a large h_0 at small ages.
+* **C2. Competing risks.**
+  * At birth each order draws a *planned lifetime* from a conditional lifetime distribution F(· | placement state).
+    This is a mixture of a fleeting component (sub-ms to ms) and a patient component. The planned cancel is
+    scheduled in the event kernel.
+  * Independently, a *reactive* hazard h_i^R(t) = exp(β_Rᵀ z_i(t)) cancels orders when the state turns against
+    them (e.g. a price move away, or the queue ahead depleting while the opposite side thins).
+  * The cancel time is the minimum of the two.
+  * C2 is cheaper to simulate and separates "planned" from "reactive" behaviour.
+* **Shared rules.**
+  * Partial cancels are a mark (fraction cancelled) on the cancel event.
+  * The order-selection model decides whether cancellations happen ahead of or behind a strategy order. This is what
+    moves its queue position (`queue_dynamics_and_execution.md` §3).
+
+### 2.4 Signed-flow memory and emergent impact (DR-08)
+
+```
+M_t = Σ_{j: MKT, t_j < t} ε_j · (v_j / v̄)^ζ · K(t − t_j),     K(u) = (1 + u/τ_0)^(−β)
+```
+
+* **Meaning.** ε_j = ±1 is the aggressor side, v_j the executed size, v̄ the median marketable size. The vector
+  M_t uses a small number of (τ_0, β) pairs (e.g. 2–3 time scales).
+* **Effect.** M_t enters every intensity through θ_e. For example, after buy pressure:
+  * ask-side ADD may fall and ask-side CANCEL rise (liquidity withdrawal on the side being consumed);
+  * bid-side ADD may rise (following);
+  * buy MKT may rise (herding or splitting) or fall (exhaustion).
+  The signs are **estimated**, not imposed.
+* **Precedent.** This is the mechanism of Noble, Rosenbaum & Souilmi [noble2026bridging], generalised to all event
+  types and small-tick books.
+* **Why impact emerges.** The strategy's marketable orders enter M_t exactly like any other market order (anonymity,
+  AS-06). Its impact is therefore the market's estimated average reaction to flow of that size in that state. It is
+  never a target. Liquidity consumption (mechanical) and state reaction (through μ_e(x)) add to it.
+
+### 2.5 Marks
+
+| Mark | Model | Notes |
+|---|---|---|
+| Price offset δ of ADD | Categorical over δ ∈ {−(s−1), …, −1, 0, 1, …, D}, conditional on (spread s, side, imbalance bin, queue-at-best bin); smoothed with a hierarchical prior across stocks of the same tick regime; tail beyond D by a power law [zovko2002power] | Small-tick names need many in-spread offsets (EV-04) |
+| Size v | Discrete distribution with mass points (1, 10, 40, 50, 100, 200, 500, …) plus a smooth part; conditional on (event type, δ, queue bin, spread) [bodor2024novel] | EV-05 |
+| Class | P(ELO-displayed / displayed / non-displayed \| e, δ, v) | DR-18, DR-21 |
+| MKT size and limit | Size conditional on the opposite queue sizes (sweep propensity); limit = best ± k ticks with k from data (k = 0 for most) | Sweeps drive large moves |
+| HADD placement | At the touch, the midpoint (for spreads ≥ 2 ticks), or one level inside; with a lifetime law as C2 | Calibrated to hidden executions (§4) |
+| Replace | Probability, price change Δ (ticks), size change | ITCH `U` statistics |
+
+## 3. Book state x_t
+
+The state is discretised per stock, with bins chosen from training-day quantiles and the same bin edges in every
+simulation:
+
+| Variable | Bins (initial proposal) | Regime |
+|---|---|---|
+| Spread (ticks) | 1, 2, 3, 4–5, 6–9, ≥ 10 | Both (large-tick mostly 1–2) |
+| Displayed queue at the best, each side | 6 quantile bins of shares | Both |
+| Displayed queue at the 2nd–4th levels, each side | 3–4 bins (large-tick) | Large-tick [noble2026bridging] |
+| Depth within k ticks of the best, each side | 4 bins (small-tick, k = 5) | Small-tick |
+| L1 imbalance | 5 bins | Both |
+| Last best-price change: direction, age | {up, down} × {< 10 ms, < 1 s, ≥ 1 s} | Both |
+
+**Functional form.**
+* Low-dimensional cells are estimated non-parametrically (QR tables, occupation-time MLE).
+* For the full state, a log-linear (Cox-type) form with main effects and selected pairwise interactions is used
+  [toke2017modelling], fitted by penalised likelihood. The choice is part of the M1–M4 ablation.
+
+## 4. Hidden liquidity (DR-18)
+
+* **What is observable.** Hidden executions only (LOBSTER type 5): their time, price, size and side (EV-02).
+* **Calibration targets.** The hidden-add rate and placement are calibrated so that the simulated distribution of
+  hidden executions matches the data:
+  * the share of aggressive volume executed hidden, by state;
+  * the price relative to the touch (touch vs midpoint);
+  * the size;
+  * the hidden-execution frequency after displayed depletion.
+* **Lifetime.** The resting lifetime of hidden orders cannot be identified separately from their arrival rate. v2
+  fixes it to the displayed-order lifetime law at the same price (AS-09) and reports sensitivity to ×0.5 and ×2
+  (Experiment 12).
+
+## 5. Candidate ladder (for selection and ablation, Experiment 12)
+
+| Model | Content | Role |
+|---|---|---|
+| M0 | Poisson / CST: rates by distance from the best; uniform-random cancellation; unconditional sizes [cont2010stochastic; smith2003statistical] | Baseline B-POI |
+| M1 | Order-level QR: μ_e(x) on queue states; C1 or C2 cancellations; unconditional marks [huang2015simulating] | Baseline B-QR |
+| M2 | M1 + state-dependent marks (offsets, sizes, MKT sizes) [bodor2024novel] | |
+| M3 | M2 + Hawkes excitation (QR-Hawkes) [wu2019queue; morariupatrichi2022state] | |
+| **M4** | **M3 + signed-flow memory M_t** [noble2026bridging] | **Primary candidate** |
+| M5 | M4 + metaorder population L-B (`background_agents.md`) | Long memory, persistent pressure |
+| M6 | M5 + exogenous reference-price covariate (DR-22) | Only if Experiment 4 shows away-market effects |
+| G | Deep generative baseline (LOBS5 / TRADES) through v2's engine | External comparison (Experiment 11) |
+
+Seasonality s_e and hidden flow are in every model from M1 onward.
+
+## 6. Small-tick versus large-tick (EV-04)
+
+* **Large-tick** (spread mostly 1 tick): queues at the best and the next 1–3 levels carry the dynamics. QR-type
+  states on queue sizes are natural, and price changes happen when a queue depletes.
+* **Small-tick** (spread 4–10 ticks typical):
+  * most adds land inside the spread or near it;
+  * individual price levels are short-lived;
+  * the relevant state is depth within k ticks and the spread.
+  The same model family applies with a different state definition (§3) and a richer offset distribution.
+* **Fallback.** If M4 fails the small-tick benchmark, the alternative is a *price-level-relative* model in the
+  spirit of [huang2015simulating] Model III and [huang2019glosten], but without the reference-price jump. This is
+  decided in Stage 3 from the EXP-2 and EXP-3 results on AMD and MSFT.
+
+## 7. Simulation algorithm
+
+* **Thinning.**
+  * Ogata thinning [ogata1981lewis; lewis1979simulation] over the total arrival intensity.
+  * Between events, intensities change only through kernel decay (non-increasing), the M_t decay (bounded), and the
+    seasonality (piecewise constant on 1-min bins, so it is bounded within a bin).
+  * The bound is current_total × exp(|θ|·ΔM_max) × max seasonality in the bin. This is valid because state changes
+    happen only at events.
+* **Cancellations.**
+  * C2: planned cancels are kernel events.
+  * Reactive cancels (and C1): a level-aggregate intensity in thinning, then order selection.
+* **Reaction delay.** The generator reads the engine's book state at the candidate time. The default delay is 0,
+  because the estimates use exchange-time states (AS-05). Experiment 12 tests delays of 10 µs to 1 ms.
+* **Stability instrumentation (DR-14).** Branching spectral radius < 1 is checked at load. Event rates are monitored
+  against 5× the real rate for the time of day. Runaways are recorded as failures (V-05). No caps are applied
+  silently.
+
+## 8. Selection criteria (Stage 3 gate G3)
+
+A candidate is adopted only if it passes all five steps, in order:
+
+1. **Held-out likelihood.**
+   * Measure: per-event log-likelihood on tuning days, by event type.
+   * Comparison: day-clustered paired differences between candidates, in the spirit of [diebold1995comparing].
+   * Rule: an extra component must improve the held-out likelihood with its day-block bootstrap CI excluding 0.
+2. **Goodness of fit.** Time-rescaled residuals of each event type are compared with Exp(1) [brown2002time;
+   ogata1988statistical]: KS distance per day, against a parametric-bootstrap reference.
+3. **Closed-loop benchmark.**
+   * Method: simulate through the engine in M4 (warm start), then compute the R2R pass rate across the Experiment
+     2–3 metrics (`benchmark_design.md`).
+   * Rule: the selected model is the simplest whose pass rate is not significantly below the best candidate's.
+4. **Stability.** No runaway in 1,000 simulated session-days. The stationary state distribution has to match the
+   empirical occupation (Experiment 3).
+5. **Execution check.** The Experiment 5 execution-fidelity metrics must not degrade relative to the next-simpler
+   model.
+
+## 9. Known risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Baseline vs branching identifiability (AUD-11) | Penalised likelihood; fixed decay grid; branching prior from multi-day pooled fits; closed-loop check |
+| Double counting of state dependence and excitation | Ablation M2 vs M3; compare excitation kernels with and without state |
+| Non-stationarity across days and eras | Per-period parameter sets; robustness across periods (Experiment 10); calibration within era (`mscl_lob` §6.17 lesson) |
+| High-dimensional small-tick placement | Hierarchical pooling across stocks of the same tick regime; held-out likelihood |
+| Hidden liquidity unidentifiable | AS-09; sensitivity analysis |
+| Feedback M_t mixes information and reaction | AS-06 (anonymity): the background reacts to the strategy as to average flow of that size and state. This cannot be tested without proprietary metaorder data (`calibration_methodology.md` §6) |
+| Engine changes the generated flow [jericevich2021simulation] | Closed-loop calibration diagnostics (`calibration_methodology.md` §5) |

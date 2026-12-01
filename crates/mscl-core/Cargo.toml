@@ -1,0 +1,10 @@
+[package]
+name = "mscl-core"
+description = "Primitive types and the message schema shared by all MSCL v2 crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true

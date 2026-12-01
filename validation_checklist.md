@@ -1,0 +1,132 @@
+# Validation checklist
+
+This is the gate-by-gate checklist referenced by the requirements (V-xx) and the roadmap (gates G1…G10). An item is ticked only
+with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated after Stage 6 increment 1):
+* ✓ = done;
+* ◐ = partial;
+* ☐ = open.
+
+## V-LIT: literature and traceability (G1)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-LIT-1 | Survey covers brief §3 A–G, with an "adopt / adapt / reject" conclusion per section | ✓ | `literature_survey.md` |
+| V-LIT-2 | Recent work (2024–2026) searched and verified online | ✓ | bib entries marked `verified 2026-12-01` |
+| V-LIT-3 | Unverified bib entries spot-checked (pages, author lists: `espana2025reinforcement`, `zhong2025kanformer`, `nagy2025lobbench` co-authors, `cont2023limit`, `belcak2022fast`, `shi2022state`, `huang2015ergodicity`) | ☐ | T-L1 |
+| V-LIT-4 | Every DR-xx cites literature, EV-xx or AS-xx | ✓ | `simulator_architecture.md` §2 |
+| V-LIT-5 | Existing simulators compared on stated criteria, with adopt / improve / reject | ✓ | `existing_simulator_comparison.md` |
+
+## V-AUD: audit (G1)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-AUD-1 | All `mscl_lob` core modules read; findings with line references | ✓ | `existing_mscl_lob_audit.md` |
+| V-AUD-2 | Converter (BRACE) behaviour checked at source | ✓ | audit §4 |
+| V-AUD-3 | `mscl_lob` left unchanged (only read; probes write to `mscl_v2/analysis/`) | ✓ | — |
+| V-AUD-4 | Each finding mapped to a v2 response | ✓ | audit §6 |
+
+## V-MECH: exchange mechanics (G2)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-MECH-1 | Each rule tagged EX / REG / DATA / SIM / UNV | ✓ | `lob_mechanics.md` |
+| V-MECH-2 | Current compliance date of the $0.005 increment (after Release 34-105656) | ☐ | T-M1 |
+| V-MECH-3 | Round-lot tier effective date for the simulated days | ☐ | T-M1 |
+| V-MECH-4 | Reserve-refresh priority semantics in ITCH | ☐ | T-M1 |
+| V-MECH-5 | LULD doubling windows (sources differ) | ☐ | T-M1 |
+| V-MECH-6 | Fee schedules entered for every simulated date | ☐ | T-M1 |
+| V-MECH-7 | EV-07 non-FIFO executions explained (ELO / reserve / artefact) | ☐ | T-M2 |
+| V-MECH-8 | Conformance vectors T-1…T-19 written as data files | ◐ | Written as Rust tests with exact event sequences; JSONL vector files not yet exported |
+
+## V-DATA: data (G4, G6)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-DATA-1 | Inventory of data on hand | ✓ | EV-10 |
+| V-DATA-2 | Dataset comparison and recommendation | ✓ | `dataset_comparison.md` |
+| V-DATA-3 | **Acquisition decision** | ☐ | user decision (roadmap) |
+| V-DATA-4 | Converter extensions T-D1 implemented and tested | ☐ | S6 |
+| V-DATA-5 | Integrity reports for every ingested stock-day; quarantine list | ☐ | pipeline step 2 |
+| V-DATA-6 | Split blocks defined; confirmation days untouched (access log) | ☐ | `calibration_methodology.md` §2 |
+| V-DATA-7 | Licences and redistribution terms recorded | ☐ | `reproducibility_protocol.md` §2 |
+
+## V-ENG: engine (G6 = EXP-1)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-ENG-1 | T-1…T-19 pass in CI | ◐ | T-1…T-17 pass (`cargo test`); T-18 / T-19 need the Stage 8 strategy API; CI not yet set up |
+| V-ENG-2 | Fuzzing: 10⁸ events, zero invariant violations | ✓ | 10⁸ messages, shadow model per message (`runs/stage6/fuzz_1e8.log`) |
+| V-ENG-3 | Differential test vs Python reference engine: identical outputs | ◐ | 1.9 × 10⁶ messages / 4.46 × 10⁶ events identical; 3/3 mutations detected. Target 10⁷ in CI-nightly |
+| V-ENG-4 | Replay conformance RC-1 on 23 ITCH days × 20 symbols: zero unexplained mismatches | ✓ | 530 stock-days (23 days × 25 symbols), 915.6 M messages, 0 mismatches; RC-2 = EV-07 exactly |
+| V-ENG-5 | Determinism T-13 across machines | ✓ | Same SHA-256 on the login node and n89 (different CPU, libc and build target) |
+| V-ENG-6 | Throughput ≥ 1 M msg/s/core (replay) | ✓ | Replay 5.4–10.5 M msg/s (login node), 1.7–9.5 M (n65); matching 2.8–4.2 M |
+
+## V-CAL: calibration (G7, G9)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-CAL-1 | EXP-2a recovery: coverage ≥ 0.8 for identified groups | ☐ | |
+| V-CAL-2 | Every parameter has a provenance record | ☐ | `calibration_methodology.md` §11 |
+| V-CAL-3 | Closed-loop diagnostics reported; indirect-inference corrections ≤ 1.5× or flagged | ☐ | |
+| V-CAL-4 | Simulated-moment J-statistics and moment fit tables | ☐ | |
+| V-CAL-5 | Bootstrap parameter draws available (K ≥ 20) | ☐ | |
+| V-CAL-6 | Flow-memory placebo test (time-shifted signs) non-significant | ☐ | `parameter_estimation.md` §5 |
+| V-CAL-7 | No silent caps; stability counters zero or reported | ☐ | DR-14 |
+
+## V-BENCH: benchmark and experiments (G5, G9)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-BENCH-1 | Every metric has a definition, motivation, data, estimation, simulation, comparison, acceptance and limitations | ✓ | `benchmark_metrics.md` (shared conventions + rows) |
+| V-BENCH-2 | R2R bands computed on held-out days | ☐ | |
+| V-BENCH-3 | Family feasibility check (minimum achievable adjusted p < α) | ☐ | `statistical_fidelity.md` §5 |
+| V-BENCH-4 | Pre-registration frozen (SHA-256) before confirmation runs | ☐ | `reproducibility_protocol.md` §5 |
+| V-BENCH-5 | Tier A metrics: pass / fail with power stated | ☐ | |
+| V-BENCH-6 | Validated envelope published | ☐ | |
+| V-BENCH-7 | Baselines compared through the same engine and metrics | ☐ | EXP-11 |
+| V-BENCH-8 | Ablation results update the decision register | ☐ | EXP-12 |
+
+## V-API: strategy interface (G8)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-API-1 | API implemented per `strategy_interface.md` | ☐ | |
+| V-API-2 | Leak tests T-19 + canaries pass | ☐ | |
+| V-API-3 | Race tests T-17 pass; accounting identity T-18 | ☐ | |
+| V-API-4 | Reference strategies run in M2 / M3; RL adapter enforces split-aware resets | ☐ | |
+
+## V-EXEC: execution credibility (G8, G9)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-EXEC-1 | Exact-queue replay tool validated (strict / exact / upper) | ◐ | `analysis/hypothetical_fill_probe.py`, EV-06 (4 stock-days) |
+| V-EXEC-2 | EXP-5 E-2 / E-3 cells pass in normal regimes | ☐ | |
+| V-EXEC-3 | Large-order cost ranges reported (M2 / M3 / ×2) | ☐ | |
+| V-EXEC-4 | E-7 shadow comparison done for each strategy before a deployment claim | ☐ | per strategy |
+
+## V-STRESS: stress and robustness (G10)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-STRESS-1 | Stress indicators computed on real data; regime sets built | ☐ | |
+| V-STRESS-2 | Each scenario labelled Grounded / Sensitivity after EXP-8 | ☐ | |
+| V-STRESS-3 | Robustness reports for the reference strategies | ☐ | |
+
+## V-REPRO: reproducibility
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-REPRO-1 | `mscl_v2` under git with CI | ◐ | `git init` done 1 Dec 2026, nothing committed yet; CI open |
+| V-REPRO-2 | Locked environments (uv.lock, Cargo.lock, rust-toolchain) | ◐ | `rust-toolchain.toml` (1.100.1) + `Cargo.lock`; Python lock open |
+| V-REPRO-3 | Run manifests for every result | ☐ | |
+| V-REPRO-4 | Data manifest with hashes | ☐ | |
+| V-REPRO-5 | Analysis probes reproducible from commands in `analysis/empirical_evidence.md` | ✓ | |
+
+## V-GOV: governance
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| V-GOV-1 | Assumption register complete and current | ✓ (design stage) | `assumptions_and_limitations.md` |
+| V-GOV-2 | Decision register current | ✓ (design stage) | `simulator_architecture.md` §2 |
+| V-GOV-3 | No component tuned to improve a strategy outcome (S-04): review at each release | ☐ | release notes |
+| V-GOV-4 | Every strategy report carries the limitations statement | ☐ | `strategy_testing.md` §7 |

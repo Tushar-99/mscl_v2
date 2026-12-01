@@ -1,0 +1,15 @@
+{
+  "name": "nasdaq_equity",
+  "version": "2025-12-08",
+  "price_unit": 0.0001,
+  "tick_table": [
+    {"min_price": 0, "tick": 1},
+    {"min_price": 10000, "tick": 100}
+  ],
+  "max_order_qty": 1000000,
+  "market_collar_bps": 500,
+  "post_only_slide": false,
+  "stp_mode": "CancelNewest",
+  "track_done_ids_for_background": false,
+  "start_open": true
+}
