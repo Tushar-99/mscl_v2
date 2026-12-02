@@ -36,7 +36,7 @@ mscl_v2/
 │   ├── mscl-flow/               background population: intensities, thinning, marks, cancel models, L-B, L-C
 │   ├── mscl-replay/             MBO replay sources (LOBSTER / ITCH-derived Arrow), M2 injection, hypothetical tracker
 │   ├── mscl-io/                 Arrow IPC writers / readers, run manifests, hashing
-│   └── mscl-py/                 PyO3 bindings (Simulation, Context, messages, replay utilities)
+│   └── mscl-py/                 PyO3 bindings (Simulation, Context, messages, replay utilities); implemented in Stage 6 increment 3 as `mscl_v2._core` (maturin, `pyproject.toml`)
 ├── python/mscl_v2/
 │   ├── api/                     Strategy protocol, Context wrapper, reference strategies, Gymnasium adapter
 │   ├── data/                    ingestion → event tables, integrity checks, manifests (pipeline steps 1–5)

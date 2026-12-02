@@ -1,7 +1,7 @@
 # Validation checklist
 
 This is the gate-by-gate checklist referenced by the requirements (V-xx) and the roadmap (gates G1…G10). An item is ticked only
-with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated after Stage 6 increment 2):
+with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated after Stage 6 increment 3):
 * ✓ = done;
 * ◐ = partial;
 * ☐ = open.
@@ -90,7 +90,7 @@ with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated afte
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| V-API-1 | API implemented per `strategy_interface.md` | ☐ | |
+| V-API-1 | API implemented per `strategy_interface.md` | ◐ | Python bindings (`reports/stage6_increment3.md`): `Simulation`, `Context`, `BookView`, messages and reports; Rust and Python twins bitwise identical (P-1); views equal the publisher's after every packet (P-2). `OpenOrders`, `Position`, accounting and risk checks are Stage 8 (`strategy_interface.md` §12) |
 | V-API-2 | Leak tests T-19 + canaries pass | ☐ | |
 | V-API-3 | Race tests T-17 pass; accounting identity T-18 | ☐ | |
 | V-API-4 | Reference strategies run in M2 / M3; RL adapter enforces split-aware resets | ☐ | |
@@ -117,7 +117,7 @@ with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated afte
 | # | Item | Status | Evidence |
 |---|---|---|---|
 | V-REPRO-1 | `mscl_v2` under git with CI | ◐ | Under git (first commit `0cf7064`, 1 Dec 2026); CI open |
-| V-REPRO-2 | Locked environments (uv.lock, Cargo.lock, rust-toolchain) | ◐ | `rust-toolchain.toml` (1.100.1) + `Cargo.lock`; Python lock open |
+| V-REPRO-2 | Locked environments (uv.lock, Cargo.lock, rust-toolchain) | ✓ | `rust-toolchain.toml` (1.100.1), `Cargo.lock`, `python/requirements-dev.lock` (pip freeze of `.venv`; uv is not installed) |
 | V-REPRO-6 | Counter-based RNG reproducible outside the simulator; common random numbers hold | ✓ | Philox4x64-10 words identical to NumPy (`python/tests/rng_crosscheck.py`); K-3 background draws unchanged by strategies |
 | V-REPRO-3 | Run manifests for every result | ☐ | |
 | V-REPRO-4 | Data manifest with hashes | ☐ | |

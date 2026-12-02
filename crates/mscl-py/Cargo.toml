@@ -1,0 +1,21 @@
+[package]
+name = "mscl-py"
+description = "Python bindings (PyO3): Simulation, strategy Context, market-data and execution-report objects"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Built by maturin (pyproject.toml at the repository root) into the extension module `mscl_v2._core`.
+# Firewall: nothing here returns the engine's book; strategies get only `Context`.
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+mscl-core.workspace = true
+mscl-profile.workspace = true
+mscl-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+pyo3 = { version = "0.30.1", features = ["extension-module"] }   # always an extension: never links libpython

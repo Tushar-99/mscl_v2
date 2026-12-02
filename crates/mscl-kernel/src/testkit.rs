@@ -543,3 +543,179 @@ pub fn digest_expected(sub: &Subscription, b: &PublicBook) -> ViewDigest {
     }
     d
 }
+
+/// Stable 64-bit hash of a view digest (FxHash; used by the audit recorder and the Python `BookView.digest`).
+pub fn digest_hash(d: &ViewDigest) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut s = rustc_hash::FxHasher::default();
+    d.hash(&mut s);
+    s.finish()
+}
+
+/// Records, for every feed batch, the digest each subscriber should hold after it (T-19 view check).
+pub struct AuditRecorder {
+    subs: Vec<(OwnerId, Subscription)>,
+    /// (owner, feed batch) → expected digest hash; batch 0 = before any message.
+    pub expected: FxHashMap<(OwnerId, u64), u64>,
+}
+
+impl AuditRecorder {
+    pub fn new(subs: Vec<(OwnerId, Subscription)>) -> Self {
+        let empty = PublicBook::new();
+        let expected = subs.iter().map(|(o, s)| ((*o, 0), digest_hash(&digest_expected(s, &empty)))).collect();
+        AuditRecorder { subs, expected }
+    }
+}
+
+impl crate::Recorder for AuditRecorder {
+    fn wants_md(&self) -> bool {
+        true
+    }
+    fn md_batch(&mut self, b: &mscl_md::Batch, book: &PublicBook) {
+        for (o, s) in &self.subs {
+            self.expected.insert((*o, b.id), digest_hash(&digest_expected(s, book)));
+        }
+    }
+}
+
+// ===================================================================================================== twin quoter
+
+/// A strategy with fixed, fully specified logic, implemented identically in Python
+/// (`python/tests/twin_quoter.py`). Rust and Python runs must give bitwise-identical simulation hashes, which checks
+/// every translation of the Python bindings (actions, client ids, reports, market data, book view, RNG words).
+///
+/// Randomness: one word of the strategy stream per decision, read as `next_u64` here and
+/// `rng.bit_generator.random_raw()` in Python. `below(w, n) = (w · n) >> 64`.
+pub struct TwinQuoter {
+    center: Price,
+    tick: Price,
+    pending: Vec<TwinOrder>,
+    open: Vec<TwinOrder>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TwinOrder {
+    cl: ClOrdId,
+    side: Side,
+    price: Price,
+    leaves: Qty,
+}
+
+fn below(w: u64, n: u64) -> u64 {
+    ((w as u128 * n as u128) >> 64) as u64
+}
+
+impl TwinQuoter {
+    pub fn new(center: Price, tick: Price) -> Self {
+        TwinQuoter { center, tick, pending: Vec::new(), open: Vec::new() }
+    }
+    fn take(v: &mut Vec<TwinOrder>, cl: ClOrdId) -> Option<TwinOrder> {
+        v.iter().position(|o| o.cl == cl).map(|i| v.remove(i))
+    }
+}
+
+impl Agent for TwinQuoter {
+    fn on_start(&mut self, cx: &mut Ctx) {
+        cx.set_timer(1_000_000, 1);
+    }
+
+    fn on_md(&mut self, cx: &mut Ctx, m: &MdMsg) {
+        if !matches!(m, MdMsg::Trade { .. } | MdMsg::Execute { .. }) {
+            return;
+        }
+        let w = cx.rng().next_u64();
+        if below(w, 100) < 30 {
+            let side = if w >> 63 == 0 { Side::Buy } else { Side::Sell };
+            if let Some((px, q)) = cx.book().best(side.opposite()) {
+                let qty = q.min(300);
+                let cl = cx.submit(OrderSpec::limit(side, px, qty).ioc());
+                self.pending.push(TwinOrder { cl, side, price: px, leaves: qty });
+            }
+        }
+    }
+
+    fn on_timer(&mut self, cx: &mut Ctx, _tag: u64) {
+        let w = cx.rng().next_u64();
+        let side = if w >> 63 == 0 { Side::Buy } else { Side::Sell };
+        match w % 8 {
+            0..=2 => {
+                let k = below(w, 5) as i64 - 1;
+                let r = cx.book().best(side).or(cx.book().best(side.opposite())).map_or(self.center, |x| x.0);
+                let px = match side {
+                    Side::Buy => r - k * self.tick,
+                    Side::Sell => r + k * self.tick,
+                }
+                .max(self.tick);
+                let qty = 1 + (w >> 8) % 300;
+                let cl = cx.submit(OrderSpec::limit(side, px, qty));
+                self.pending.push(TwinOrder { cl, side, price: px, leaves: qty });
+            }
+            3 => {
+                if let Some(o) = self.open.first() {
+                    cx.cancel(o.cl);
+                }
+            }
+            4 => {
+                if let Some(o) = self.open.last().copied() {
+                    let qty = 1 + (w >> 16) % 300;
+                    let n = cx.replace(o.cl, o.price, qty);
+                    self.pending.push(TwinOrder { cl: n, side: o.side, price: o.price, leaves: qty });
+                }
+            }
+            5 => {
+                if let Some(o) = self.open.last() {
+                    cx.modify_qty_down(o.cl, o.leaves / 2);
+                }
+            }
+            6 => cx.mass_cancel(None),
+            _ => {
+                let qty = 1 + (w >> 8) % 100;
+                let cl = cx.submit(OrderSpec::market(side, qty));
+                self.pending.push(TwinOrder { cl, side, price: 0, leaves: qty });
+            }
+        }
+        cx.set_timer(100_000 + ((w >> 20) % 2_000_000) as i64, 1);
+    }
+
+    fn on_report(&mut self, _cx: &mut Ctx, r: &ExecReport) {
+        match r.r {
+            Report::Ack { cl, .. } => {
+                if let Some(o) = Self::take(&mut self.pending, cl) {
+                    self.open.push(o);
+                }
+            }
+            Report::Fill { cl, leaves, .. } => {
+                if let Some(i) = self.open.iter().position(|o| o.cl == cl) {
+                    if leaves == 0 {
+                        self.open.remove(i);
+                    } else {
+                        self.open[i].leaves = leaves;
+                    }
+                }
+            }
+            Report::CancelAck { cl, qty, .. } => {
+                if let Some(i) = self.open.iter().position(|o| o.cl == cl) {
+                    if qty >= self.open[i].leaves {
+                        self.open.remove(i);
+                    } else {
+                        self.open[i].leaves -= qty;
+                    }
+                }
+            }
+            Report::Expired { cl, .. } | Report::Reject { cl, .. } => {
+                Self::take(&mut self.open, cl);
+                Self::take(&mut self.pending, cl);
+            }
+            Report::ReplaceAck { cl, new_cl, .. } => {
+                Self::take(&mut self.open, cl);
+                if let Some(o) = Self::take(&mut self.pending, new_cl) {
+                    self.open.push(o);
+                }
+            }
+            Report::CancelReject { new_cl: Some(n), .. } => {
+                Self::take(&mut self.pending, n);
+            }
+            Report::CancelReject { .. } => {}
+        }
+    }
+}

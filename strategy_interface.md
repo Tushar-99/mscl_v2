@@ -184,3 +184,30 @@ Violations are logged and the action is blocked. They are not silently clipped.
 * The run record holds: all actions (with local and engine timestamps), all delivered messages (optionally sampled),
   all execution reports, the accounting time series, and diagnostics (true queue positions, counterfactual pairs).
 * It is stored as Arrow / Parquet with the run manifest (`reproducibility_protocol.md`).
+
+## 12. Implementation status (Stage 6 increment 3, 1 Dec 2026)
+
+The Python bindings (`mscl_v2._core`, `crates/mscl-py`) implement §1–§5 except the Stage 8 items.
+Report: `reports/stage6_increment3.md`.
+
+**Differences from the §2 sketch:**
+
+| Sketch | Implemented |
+|---|---|
+| `Context.orders`, `Context.position`, accounting (§6), risk checks (§7) | Stage 8. The bindings deliver the execution reports those layers will be built from |
+| `submit(..., tag=None)` | No per-order tag yet (Stage 8 run record). `ctx.log(**fields)` records strategy diagnostics. `submit` also takes `stp=True` (self-trade prevention against the strategy's own orders) |
+| `on_session(state: SessionState)` | `state` is a string: `"closed"`, `"continuous"` or `"halted"` |
+| `LocalBookView` | `BookView`: `best`, `levels`, `orders_at` (MBO), `mid`, `session`, `last_trade`, `feed_seq`, `subscription` |
+| Batched delivery option | `add_strategy(..., batch=True)`: each packet goes to `on_packet(msgs)` after the whole packet is applied to the view |
+| Latency profile and observation level as run parameters | Required arguments of `Simulation.add_strategy(strategy, latency, subscription)`, recorded by `Simulation.config()` |
+
+**Semantics that the sketch left open:**
+* **One trade stream.** Every execution reaches `on_trade` exactly once, at every subscription level. On an MBO
+  feed, a displayed execution also reaches `on_market_data` (`kind="execute"`) as a book change.
+* **Client ids.** `submit` and `replace` return client order ids immediately. Exchange ids arrive with the ack
+  (`ExecReport.order_id`, `new_order_id`).
+* **Errors.** An exception in a callback stops the run; `Simulation.run_until` raises it.
+* **Determinism.** A Python strategy is reproducible when it draws randomness only from `ctx.rng` and reads time
+  only from `ctx.now_ns`. It must also not depend on the iteration order of sets of strings, unless
+  `PYTHONHASHSEED` is fixed; `config()` records the interpreter version and the hash seed. Test P-13 checks that a
+  run gives the same hash in fresh processes.

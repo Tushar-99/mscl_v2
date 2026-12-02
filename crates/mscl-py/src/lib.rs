@@ -1,0 +1,418 @@
+//! Python bindings for MSCL v2 (`software_architecture.md` §2, `strategy_interface.md`).
+//!
+//! Exposed as `mscl_v2._core`:
+//! * `Simulation`: builds and runs one simulation (engine, kernel, publisher, strategies, background, scripts);
+//! * `Context`, `BookView`: what a strategy holds;
+//! * `MarketData`, `TradePrint`, `ExecReport`: delivered messages.
+//!
+//! **Firewall.** No object here returns the engine's book or the publisher's state. While `run_until` runs, the
+//! `Simulation` is mutably borrowed, so a strategy that keeps a reference to it cannot call into it. Test-only
+//! oracles (`audit_expected`) return hashes, and only when the simulation was created with `audit=True`.
+
+mod agent;
+mod objects;
+
+use agent::{sub_str, BookView, Context, PyAgent};
+use mscl_core::*;
+use mscl_kernel::latency::LatencyProfile;
+use mscl_kernel::rng::streams;
+use mscl_kernel::testkit::{AuditRecorder, ChaosAgent, PoissonNoise, TwinQuoter};
+use mscl_kernel::{AgentCfg, Fanout, HashRecorder, Recorder, Sim, SimConfig, Subscription};
+use mscl_profile::Profile;
+use objects::{ExecReport, MarketData, TradePrint};
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList, PyString};
+use serde_json::json;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn value_err(e: impl std::fmt::Display) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+/// A str, or any JSON-serialisable Python object (dict, list) converted with `json.dumps`.
+fn json_arg(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<String> {
+    if let Ok(s) = x.cast::<PyString>() {
+        return Ok(s.to_str()?.to_owned());
+    }
+    py.import("json")?.getattr("dumps")?.call1((x,))?.extract()
+}
+
+fn parse_subscription(s: &str) -> PyResult<Subscription> {
+    let s = s.trim().to_ascii_lowercase();
+    let parts: Vec<&str> = s.split(':').collect();
+    let num = |x: &str| x.parse::<i64>().map_err(|_| value_err(format!("bad number {x:?} in subscription {s:?}")));
+    let sub = match parts.as_slice() {
+        ["none"] => Subscription::None,
+        ["l1"] => Subscription::L1,
+        ["mbo"] => Subscription::Mbo,
+        ["mbp", d] => Subscription::Mbp { depth: num(d)? as u16 },
+        ["snapshot", d, e] => Subscription::Snapshot { depth: num(d)? as u16, every_ns: num(e)? },
+        _ => {
+            return Err(value_err(format!(
+                "subscription must be none, l1, mbo, mbp:N or snapshot:N:EVERY_NS, got {s:?}"
+            )))
+        }
+    };
+    match sub {
+        Subscription::Mbp { depth: 0 } | Subscription::Snapshot { depth: 0, .. } => {
+            Err(value_err("subscription depth must be positive"))
+        }
+        Subscription::Snapshot { every_ns, .. } if every_ns <= 0 => Err(value_err("snapshot interval must be > 0")),
+        s => Ok(s),
+    }
+}
+
+/// Latency profile: a built-in name, "constant:NS" (labelled ablations / tests), a JSON string or a dict.
+fn parse_latency(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<LatencyProfile> {
+    let s = json_arg(py, x)?;
+    let t = s.trim();
+    if t.starts_with('{') {
+        return LatencyProfile::from_json(t).map_err(value_err);
+    }
+    if let Some(ns) = t.strip_prefix("constant:") {
+        let ns: i64 = ns.parse().map_err(|_| value_err(format!("bad constant latency {t:?}")))?;
+        if ns < 0 {
+            return Err(value_err("latency must be >= 0"));
+        }
+        return Ok(LatencyProfile::constant(ns));
+    }
+    LatencyProfile::builtin(t).map_err(value_err)
+}
+
+/// numpy.random.Generator(Philox) on the kernel stream (STRATEGY_BASE + owner, sub 0) of this run.
+fn strategy_rng(py: Python<'_>, seed: u64, run: u64, owner: u32) -> PyResult<Py<PyAny>> {
+    let npr = py.import("numpy.random")?;
+    let key: u128 = (seed as u128) | ((run as u128) << 64);
+    let stream = (streams::STRATEGY_BASE + owner as u64).into_pyobject(py)?;
+    // NumPy increments the counter before each block: start one below (n = 0, stream, sub = 0)
+    let counter = stream.call_method1("__lshift__", (128,))?.call_method1("__sub__", (1,))?;
+    let kw = PyDict::new(py);
+    kw.set_item("key", key)?;
+    kw.set_item("counter", counter)?;
+    let bg = npr.getattr("Philox")?.call((), Some(&kw))?;
+    Ok(npr.getattr("Generator")?.call1((bg,))?.unbind())
+}
+
+/// One simulation run. Prices are integers in 1e-4 currency units; times are ns since midnight (exchange clock).
+#[pyclass(unsendable, module = "mscl_v2._core", name = "Simulation")]
+pub struct Simulation {
+    sim: Sim,
+    seed: u64,
+    run: u64,
+    start_ns: i64,
+    profile: Profile,
+    err: Rc<RefCell<Option<PyErr>>>,
+    failed: bool,
+    finished: bool,
+    hash: Option<Rc<RefCell<HashRecorder>>>,
+    audit_on: bool,
+    audit: Option<Rc<RefCell<AuditRecorder>>>,
+    subs: Vec<(OwnerId, Subscription)>,
+    ctxs: Vec<(OwnerId, Py<Context>)>,
+    components: Vec<serde_json::Value>,
+}
+
+impl Simulation {
+    fn before_start(&self) -> PyResult<()> {
+        if self.sim.is_started() {
+            Err(PyRuntimeError::new_err("components must be added before the simulation starts"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn healthy(&self) -> PyResult<()> {
+        if self.failed {
+            Err(PyRuntimeError::new_err("the simulation stopped after a strategy error; create a new one"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn take_err(&mut self) -> PyResult<()> {
+        if let Some(e) = self.err.borrow_mut().take() {
+            self.failed = true;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn start_if_needed(&mut self) -> PyResult<()> {
+        if self.sim.is_started() {
+            return Ok(());
+        }
+        let mut recs: Vec<Box<dyn Recorder>> = Vec::new();
+        if let Some(h) = &self.hash {
+            recs.push(Box::new(h.clone()));
+        }
+        if self.audit_on {
+            let a = Rc::new(RefCell::new(AuditRecorder::new(self.subs.clone())));
+            self.audit = Some(a.clone());
+            recs.push(Box::new(a));
+        }
+        if !recs.is_empty() {
+            self.sim.set_recorder(Box::new(Fanout(recs)));
+        }
+        self.sim.start();
+        self.take_err()
+    }
+
+    fn add_agent_box(&mut self, agent: Box<dyn mscl_kernel::Agent>, lat: LatencyProfile, sub: Subscription) -> OwnerId {
+        let owner = self.sim.add_agent(agent, AgentCfg { latency: lat, sub });
+        self.subs.push((owner, sub));
+        owner
+    }
+}
+
+#[pymethods]
+impl Simulation {
+    /// `profile`: None / "nasdaq_equity" or a JSON market profile. `hash=True` keeps a SHA-256 of the full event
+    /// log (determinism checks). `audit=True` records the expected view of every subscriber (tests only).
+    #[new]
+    #[pyo3(signature = (profile=None, seed=0, run=0, start_ns=34_200_000_000_000, first_order_id=1, hash=false, audit=false))]
+    fn new(
+        profile: Option<&str>,
+        seed: u64,
+        run: u64,
+        start_ns: i64,
+        first_order_id: u64,
+        hash: bool,
+        audit: bool,
+    ) -> PyResult<Self> {
+        let profile = match profile.map(str::trim) {
+            None | Some("nasdaq_equity") => Profile::nasdaq_equity(),
+            Some(s) if s.starts_with('{') => Profile::from_json(s).map_err(value_err)?,
+            Some(s) => return Err(value_err(format!("unknown market profile {s:?}"))),
+        };
+        if first_order_id == 0 || first_order_id >= SEED_ID_BASE {
+            return Err(value_err("first_order_id out of range"));
+        }
+        let cfg = SimConfig { seed, run, start_ns, first_order_id };
+        Ok(Simulation {
+            sim: Sim::new(profile.clone(), cfg),
+            seed,
+            run,
+            start_ns,
+            profile,
+            err: Rc::default(),
+            failed: false,
+            finished: false,
+            hash: hash.then(|| Rc::new(RefCell::new(HashRecorder::default()))),
+            audit_on: audit,
+            audit: None,
+            subs: Vec::new(),
+            ctxs: Vec::new(),
+            components: Vec::new(),
+        })
+    }
+
+    /// Add a Python strategy; returns its owner id. `latency` and `subscription` are required: every result must
+    /// state its latency profile and data subscription. `batch=True` delivers each packet to `on_packet(msgs)`.
+    #[pyo3(signature = (strategy, latency, subscription, batch=false))]
+    fn add_strategy(
+        &mut self,
+        py: Python<'_>,
+        strategy: Py<PyAny>,
+        latency: &Bound<'_, PyAny>,
+        subscription: &str,
+        batch: bool,
+    ) -> PyResult<u32> {
+        self.before_start()?;
+        let lat = parse_latency(py, latency)?;
+        let sub = parse_subscription(subscription)?;
+        let owner = self.sim.n_agents() as u32 + 1;
+        let rng = strategy_rng(py, self.seed, self.run, owner)?;
+        let name: String = strategy.bind(py).get_type().name()?.extract()?;
+        let (agent, ctx) = PyAgent::new(py, strategy, owner, sub, rng, batch, self.err.clone())?;
+        let got = self.add_agent_box(Box::new(agent), lat.clone(), sub);
+        debug_assert_eq!(got, owner);
+        self.ctxs.push((owner, ctx));
+        self.components.push(json!({
+            "kind": "python_strategy", "owner": owner, "class": name, "subscription": sub_str(&sub),
+            "batch": batch, "latency": lat,
+        }));
+        Ok(owner)
+    }
+
+    /// Test traffic, not a calibrated model: Poisson arrivals of adds near the best quotes, cancels and
+    /// marketable IOC orders (`mscl_kernel::testkit::PoissonNoise`).
+    #[pyo3(signature = (rate_per_s, center_price, component=0))]
+    fn add_noise_background(&mut self, rate_per_s: f64, center_price: i64, component: u64) -> PyResult<usize> {
+        self.before_start()?;
+        if rate_per_s <= 0.0 || center_price <= 0 {
+            return Err(value_err("rate and center price must be positive"));
+        }
+        let k = self.sim.key();
+        let nz = PoissonNoise::new(
+            k.stream(streams::LA_ARRIVALS, component),
+            k.stream(streams::LA_MARKS, component),
+            rate_per_s,
+            center_price,
+        );
+        let i = self.sim.add_background(Box::new(nz));
+        self.components.push(json!({
+            "kind": "test_background_poisson_noise", "rate_per_s": rate_per_s, "center_price": center_price,
+            "component": component, "note": "test traffic, not calibrated",
+        }));
+        Ok(i)
+    }
+
+    /// Rust test agents: "chaos" (random actions, self-checking) or "twin_quoter" (the Rust twin of
+    /// `python/tests/twin_quoter.py`). Returns the owner id.
+    #[pyo3(signature = (kind, latency, subscription, center=1_000_000, tick=100, mean_gap_ns=1_000_000.0, snipe_p=0.2))]
+    #[allow(clippy::too_many_arguments)]
+    fn add_test_agent(
+        &mut self,
+        py: Python<'_>,
+        kind: &str,
+        latency: &Bound<'_, PyAny>,
+        subscription: &str,
+        center: i64,
+        tick: i64,
+        mean_gap_ns: f64,
+        snipe_p: f64,
+    ) -> PyResult<u32> {
+        self.before_start()?;
+        let lat = parse_latency(py, latency)?;
+        let sub = parse_subscription(subscription)?;
+        let agent: Box<dyn mscl_kernel::Agent> = match kind {
+            "chaos" => Box::new(ChaosAgent::new(mean_gap_ns, center, tick, snipe_p, false)),
+            "twin_quoter" => Box::new(TwinQuoter::new(center, tick)),
+            k => return Err(value_err(format!("unknown test agent {k:?}"))),
+        };
+        let owner = self.add_agent_box(agent, lat.clone(), sub);
+        self.components.push(json!({
+            "kind": format!("test_agent_{kind}"), "owner": owner, "subscription": sub_str(&sub), "latency": lat,
+        }));
+        Ok(owner)
+    }
+
+    /// Exogenous messages at fixed times: a list of {"ts": ns, "msg": {...}} (the `mscl-run` JSONL schema) or its
+    /// JSON text. Session commands, LULD bands, test orders. Order ids must be below `first_order_id`.
+    fn add_script(&mut self, py: Python<'_>, msgs: &Bound<'_, PyAny>) -> PyResult<usize> {
+        self.before_start()?;
+        let s = json_arg(py, msgs)?;
+        let v: Vec<TimedInbound> = serde_json::from_str(&s).map_err(value_err)?;
+        if !v.windows(2).all(|w| w[0].ts <= w[1].ts) {
+            return Err(value_err("script times must be non-decreasing"));
+        }
+        let n = v.len();
+        self.components.push(json!({"kind": "script", "messages": n}));
+        self.sim.add_script(v);
+        Ok(n)
+    }
+
+    /// Process every event with time <= t_ns (strategies' `on_start` runs at the first call).
+    fn run_until(&mut self, py: Python<'_>, t_ns: i64) -> PyResult<()> {
+        self.healthy()?;
+        if self.finished {
+            return Err(PyRuntimeError::new_err("the simulation has finished"));
+        }
+        self.start_if_needed()?;
+        let mut n: u64 = 0;
+        while self.sim.peek_time().is_some_and(|t| t <= t_ns) {
+            self.sim.step();
+            self.take_err()?;
+            n += 1;
+            if n & 0xFFFF == 0 {
+                py.check_signals()?;
+            }
+        }
+        self.sim.advance_to(t_ns);
+        Ok(())
+    }
+
+    fn run_for(&mut self, py: Python<'_>, dt_ns: i64) -> PyResult<()> {
+        let t = self.sim.now() + dt_ns;
+        self.run_until(py, t)
+    }
+
+    /// Call every strategy's `on_end` (at the current time). No further runs.
+    fn finish(&mut self) -> PyResult<()> {
+        self.healthy()?;
+        if self.finished {
+            return Ok(());
+        }
+        self.start_if_needed()?;
+        self.sim.finish();
+        self.finished = true;
+        self.take_err()
+    }
+
+    #[getter]
+    fn now_ns(&self) -> i64 {
+        self.sim.now()
+    }
+    #[getter]
+    fn seed(&self) -> u64 {
+        self.seed
+    }
+    #[getter]
+    fn run(&self) -> u64 {
+        self.run
+    }
+
+    /// Kernel, engine and per-strategy counters (aggregate counts only).
+    fn stats(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let agents: Vec<_> =
+            (1..=self.sim.n_agents() as u32).map(|o| json!({"owner": o, "stats": self.sim.agent_stats(o)})).collect();
+        let v = json!({
+            "now_ns": self.sim.now(), "kernel": self.sim.stats, "engine": self.sim.engine().stats,
+            "feed_batches": self.sim.publisher().batches(), "agents": agents,
+        });
+        Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
+    }
+
+    /// Configuration record of the run (seed, profile, every component with its latency and subscription).
+    fn config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        // Python strategies are reproducible only if they do not depend on str-hash order (sets of str):
+        // the interpreter version and PYTHONHASHSEED are part of the record.
+        let version: String = py.import("sys")?.getattr("version")?.extract()?;
+        let hashseed: Option<String> =
+            py.import("os")?.getattr("environ")?.call_method1("get", ("PYTHONHASHSEED",))?.extract()?;
+        let v = json!({
+            "seed": self.seed, "run": self.run, "start_ns": self.start_ns, "profile": self.profile,
+            "components": self.components, "hash": self.hash.is_some(), "audit": self.audit_on,
+            "mscl_v2_version": env!("CARGO_PKG_VERSION"),
+            "python": {"version": version, "PYTHONHASHSEED": hashseed},
+        });
+        Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
+    }
+
+    /// SHA-256 of the event log so far (arrivals, engine events, deliveries, actions); None unless `hash=True`.
+    fn log_hash(&self) -> Option<String> {
+        self.hash.as_ref().map(|h| h.borrow().hex())
+    }
+
+    /// Records written by a strategy with `ctx.log(**fields)`.
+    fn strategy_log(&self, py: Python<'_>, owner: u32) -> PyResult<Py<PyList>> {
+        let (_, c) = self
+            .ctxs
+            .iter()
+            .find(|(o, _)| *o == owner)
+            .ok_or_else(|| value_err(format!("no Python strategy with owner {owner}")))?;
+        Ok(c.bind(py).borrow().logs.clone_ref(py))
+    }
+
+    /// Test oracle (`audit=True` only): hash of the view the subscriber `owner` should hold after feed batch
+    /// `feed_seq`, from the publisher's state. Compare with `BookView.digest()`.
+    fn audit_expected(&self, owner: u32, feed_seq: u64) -> PyResult<Option<u64>> {
+        let a = self.audit.as_ref().ok_or_else(|| PyRuntimeError::new_err("created without audit=True"))?;
+        Ok(a.borrow().expected.get(&(owner, feed_seq)).copied())
+    }
+}
+
+#[pymodule]
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Simulation>()?;
+    m.add_class::<Context>()?;
+    m.add_class::<BookView>()?;
+    m.add_class::<MarketData>()?;
+    m.add_class::<TradePrint>()?;
+    m.add_class::<ExecReport>()?;
+    m.add("PRICE_SCALE", 10_000)?;
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    Ok(())
+}

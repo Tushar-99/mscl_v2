@@ -124,8 +124,9 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
     delivered messages;
   * tests K-1…K-12 and a 32-seed soak (92 M kernel events, 0 violations); full simulation bitwise identical across
     machines.
-* **Next:** Python bindings, Arrow I/O and run manifests, replay source in the kernel with converter task T-D1;
-  then Stages 7–10.
+* **Stage 6 increment 3** (`reports/stage6_increment3.md`): Python bindings (`mscl_v2._core`). Python strategies
+  run inside the Rust simulation; a Python twin of a Rust strategy gives a bitwise-identical event log.
+* **Next:** Arrow I/O and run manifests, replay source in the kernel with converter task T-D1; then Stages 7–10.
 * **Decisions for the user** (`implementation_roadmap.md`):
   1. data acquisition for calibrated claims (G4);
   2. Rust core vs Python fallback;
@@ -142,6 +143,36 @@ python3 python/tests/diff_engines.py                  # Rust engine vs Python re
 /home/s24124/mscl_lob/.venv/bin/python python/tests/rng_crosscheck.py   # kernel RNG vs NumPy
 ./target/release/mscl-sim 2026 30 20000 4 mbo colo_typical             # simulation with test traffic: hash, throughput
 ./target/release/replay-check /home/s24124/mscl_lob/data/lobster_src/AMD_2025-12-08_lob10.npz
+```
+
+## Python quick start (Stage 6 increment 3)
+
+```bash
+cd mscl_v2
+python3 -m venv .venv && .venv/bin/python -m pip install -r python/requirements-dev.lock
+PATH=$HOME/.cargo/bin:$PATH .venv/bin/maturin develop --release   # builds mscl_v2._core
+.venv/bin/python -m pytest python/tests -q
+```
+
+```python
+import mscl_v2 as m
+
+class Taker:                                   # any object with some of the Strategy callbacks
+    def on_start(self, ctx):
+        self.ctx = ctx
+        ctx.set_timer(1_000_000, "tick")
+    def on_timer(self, t_ns, tag):
+        ask = self.ctx.book.best("S")          # the strategy's delivered view, never the true book
+        if ask:
+            self.ctx.submit("B", 100, price=ask[0], tif="IOC")
+        self.ctx.set_timer(5_000_000, "tick")
+
+sim = m.Simulation(seed=1)
+sim.add_noise_background(20_000, m.price(100))                  # test traffic, not calibrated
+sim.add_strategy(Taker(), latency="colo_typical", subscription="mbo")
+sim.run_for(10 * m.NS_PER_S)
+sim.finish()
+print(sim.stats()["agents"], sim.config()["components"])
 ```
 
 ## Reproduce the probes

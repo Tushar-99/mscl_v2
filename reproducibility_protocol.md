@@ -75,6 +75,12 @@ run logs, explicit deviations) and closes its gaps:
 * **Determinism target: bitwise** for the engine and simulation on the same build, across machines (integer engine;
   floating point only in intensity evaluation, compiled without fast-math, with a fixed reduction order). T-13
   checks SHA-256 equality of event logs.
+* **Python environment.** `.venv` (not committed), recreated from `python/requirements-dev.lock` (Python 3.12.3,
+  maturin 1.16.0, numpy 2.5.5, pytest 9.2.0). The compiled core is built with `maturin develop --release`.
+* **Python strategies** are deterministic when they draw only from `ctx.rng` and read time only from `ctx.now_ns`.
+  * They must not iterate over sets of strings unless `PYTHONHASHSEED` is fixed; `Simulation.config()` records the
+    interpreter version and the hash seed.
+  * Test P-13 checks that a run gives the same event-log hash in fresh processes.
 * **Parallelism.** Never inside one simulation. Independent simulations are distributed by (run_id) keys, so results
   do not depend on scheduling.
 

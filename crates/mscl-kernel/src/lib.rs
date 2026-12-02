@@ -410,6 +410,53 @@ pub trait Recorder {
     fn action(&mut self, _owner: OwnerId, _t_local: TsNs, _t_sent: TsNs, _t_arrive: TsNs, _a: &Action) {}
 }
 
+/// A recorder shared with the caller (read it after the run).
+impl<R: Recorder> Recorder for Rc<std::cell::RefCell<R>> {
+    fn wants_md(&self) -> bool {
+        self.borrow().wants_md()
+    }
+    fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
+        self.borrow_mut().arrival(t, src, msg)
+    }
+    fn engine(&mut self, evs: &[Envelope]) {
+        self.borrow_mut().engine(evs)
+    }
+    fn md_batch(&mut self, b: &Batch, book: &PublicBook) {
+        self.borrow_mut().md_batch(b, book)
+    }
+    fn delivery(&mut self, owner: OwnerId, t: TsNs, engine_ts: TsNs, kind: DeliveryKind, n: usize) {
+        self.borrow_mut().delivery(owner, t, engine_ts, kind, n)
+    }
+    fn action(&mut self, owner: OwnerId, t_local: TsNs, t_sent: TsNs, t_arrive: TsNs, a: &Action) {
+        self.borrow_mut().action(owner, t_local, t_sent, t_arrive, a)
+    }
+}
+
+/// Several recorders, called in order.
+#[derive(Default)]
+pub struct Fanout(pub Vec<Box<dyn Recorder>>);
+
+impl Recorder for Fanout {
+    fn wants_md(&self) -> bool {
+        self.0.iter().any(|r| r.wants_md())
+    }
+    fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
+        self.0.iter_mut().for_each(|r| r.arrival(t, src, msg))
+    }
+    fn engine(&mut self, evs: &[Envelope]) {
+        self.0.iter_mut().for_each(|r| r.engine(evs))
+    }
+    fn md_batch(&mut self, b: &Batch, book: &PublicBook) {
+        self.0.iter_mut().for_each(|r| r.md_batch(b, book))
+    }
+    fn delivery(&mut self, owner: OwnerId, t: TsNs, engine_ts: TsNs, kind: DeliveryKind, n: usize) {
+        self.0.iter_mut().for_each(|r| r.delivery(owner, t, engine_ts, kind, n))
+    }
+    fn action(&mut self, owner: OwnerId, t_local: TsNs, t_sent: TsNs, t_arrive: TsNs, a: &Action) {
+        self.0.iter_mut().for_each(|r| r.action(owner, t_local, t_sent, t_arrive, a))
+    }
+}
+
 /// SHA-256 over a canonical JSON line per record (T-13).
 #[derive(Default)]
 pub struct HashRecorder {
@@ -689,6 +736,20 @@ impl Sim {
             self.agents[i].now = self.now;
             self.call(i, |a, cx| a.on_end(cx));
         }
+    }
+
+    pub fn is_started(&self) -> bool {
+        self.started
+    }
+
+    /// Move the clock to `t` without processing events (all events up to `t` must have been processed).
+    pub fn advance_to(&mut self, t: TsNs) {
+        debug_assert!(self.peek_time().is_none_or(|x| x > t), "events pending before {t}");
+        self.now = self.now.max(t);
+    }
+
+    pub fn n_agents(&self) -> usize {
+        self.agents.len()
     }
 
     pub fn peek_time(&self) -> Option<TsNs> {

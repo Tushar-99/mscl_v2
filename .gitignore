@@ -12,3 +12,7 @@ __pycache__/
 *.bin
 .env
 *credentials*
+
+# compiled Python extension (maturin develop) and test caches
+*.so
+.pytest_cache/
