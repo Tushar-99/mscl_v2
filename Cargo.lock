@@ -555,6 +555,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mscl-data"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-ipc",
+ "arrow-schema",
+ "flate2",
+ "mscl-core",
+ "mscl-engine",
+ "mscl-io",
+ "mscl-kernel",
+ "mscl-profile",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "mscl-engine"
 version = "0.1.0"
 dependencies = [
@@ -624,6 +642,7 @@ name = "mscl-py"
 version = "0.1.0"
 dependencies = [
  "mscl-core",
+ "mscl-data",
  "mscl-io",
  "mscl-kernel",
  "mscl-profile",
@@ -638,6 +657,7 @@ version = "0.1.0"
 dependencies = [
  "mscl-book",
  "mscl-core",
+ "mscl-data",
  "mscl-engine",
  "mscl-io",
  "mscl-kernel",

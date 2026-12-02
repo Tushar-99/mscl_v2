@@ -111,6 +111,22 @@ handled as follows:
 * a cancel of a consumed order is dropped.
 Each such adjustment is counted, and the counts measure how far the run departs from pure replay.
 
+**As implemented** (`Engine::replay_m2`, Stage 6 increment 5; assumption AS-28). Two rules were added to the above
+so that simulated passive orders are treated consistently with the exact-queue reference:
+* **Execution redirect.** A real execution first fills simulated orders that have priority over its target. Those
+  are orders at a better price on the target's side, which the sweep traded through, and orders at the same price
+  ahead of the target in the queue. These are rules (a) and (b) of `queue_dynamics_and_execution.md` §6.1.
+* **Crossing adds.** A real add that crosses resting simulated liquidity trades against it first (rule (c)).
+* **Real remaining size.** It is tracked per real order. When the real stream ends an order, any simulated volume
+  left on it (after a redirect) is removed with it, so redirected volume cannot persist as phantom liquidity.
+* **Checks:**
+  * without simulated orders, the output equals pure replay: 4 synthetic streams, and every real symbol-day
+    (`itch-replay --m2-check`);
+  * a single resting simulated order receives exactly the exact-queue reference's fills: synthetic data (M2-6) and
+    real data (R-3).
+* **Warm start.** The real stream builds the book until t₀. Strategies then join and receive a snapshot of their
+  view (Glimpse) after their feed latency.
+
 ## 4. Lifecycle of one strategy order (M3)
 
 ```

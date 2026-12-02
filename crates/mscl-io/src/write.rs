@@ -4,7 +4,7 @@
 //!
 //! | Table | One row per | Key columns |
 //! |---|---|---|
-//! | `arrivals` | inbound message reaching the engine | `arrival` (0, 1, …), `t`, `src`, `type`, order fields |
+//! | `arrivals` | inbound or real replayed (`Replay…`) message reaching the engine | `arrival` (0, 1, …), `t`, `src`, `type`, order fields |
 //! | `events` | engine output event (public and private, including hidden executions) | `arrival` (cause), `ts`, `seq`, `kind` |
 //! | `batches` | published feed packet | `batch_id`, `ts`, `arrival`, `n_mbo` |
 //! | `deliveries` | packet or report bundle delivered to a strategy | `owner`, `t`, `engine_ts`, `kind`, `batch_id` |
@@ -22,6 +22,7 @@ use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
 use arrow_ipc::CompressionType;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use mscl_core::*;
+use mscl_engine::ReplayMsg;
 use mscl_kernel::{Action, Batch, DeliveryKind, ExecReport, PublicBook, Recorder, Report};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -276,6 +277,46 @@ impl ArrivalCols {
         self.cmd.push(cmd);
         self.band_lo.append_option(lo);
         self.band_hi.append_option(hi);
+    }
+}
+
+impl ArrivalCols {
+    /// A real replayed message: type `Replay…`, with id, side, price and quantity.
+    fn push_replay(&mut self, arrival: u64, t: TsNs, src: u32, m: &ReplayMsg) {
+        let (kind, id, side, price, qty) = match *m {
+            ReplayMsg::Add { id, side, price, qty } => ("ReplayAdd", Some(id), Some(side), Some(price), Some(qty)),
+            ReplayMsg::Reduce { id, side, price, qty } => {
+                ("ReplayReduce", Some(id), Some(side), Some(price), Some(qty))
+            }
+            ReplayMsg::Delete { id, side, price, qty } => {
+                ("ReplayDelete", Some(id), Some(side), Some(price), Some(qty))
+            }
+            ReplayMsg::Execute { id, side, price, qty } => {
+                ("ReplayExecute", Some(id), Some(side), Some(price), Some(qty))
+            }
+            ReplayMsg::HiddenTrade { side, price, qty } => ("ReplayHidden", None, Some(side), Some(price), Some(qty)),
+            ReplayMsg::Nop => ("ReplayNop", None, None, None, None),
+        };
+        self.arrival.append_value(arrival);
+        self.t.append_value(t);
+        self.src.append_value(src);
+        self.kind.push(Some(kind));
+        self.id.append_option(id);
+        self.owner.append_null();
+        self.side.push(side.map(names::side));
+        self.ord_type.push(None);
+        self.price.append_option(price);
+        self.qty.append_option(qty);
+        self.display.append_null();
+        self.tif.push(None);
+        self.post_only.append_null();
+        self.non_displayed.append_null();
+        self.elo.append_null();
+        self.stp.append_null();
+        self.new_id.append_null();
+        self.cmd.push(None);
+        self.band_lo.append_null();
+        self.band_hi.append_null();
     }
 }
 
@@ -950,6 +991,16 @@ impl Recorder for ArrowRecorder {
             return;
         }
         self.arrivals.cols.push(self.n_arrivals, t, src, msg);
+        self.n_arrivals += 1;
+        let r = self.arrivals.maybe_flush(self.opts.batch_rows);
+        self.check(r);
+    }
+
+    fn replay(&mut self, t: TsNs, src: u32, msg: &ReplayMsg) {
+        if self.err.is_some() || self.closed.is_some() {
+            return;
+        }
+        self.arrivals.cols.push_replay(self.n_arrivals, t, src, msg);
         self.n_arrivals += 1;
         let r = self.arrivals.maybe_flush(self.opts.batch_rows);
         self.check(r);

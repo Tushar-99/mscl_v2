@@ -8,7 +8,21 @@ use mscl_kernel::DeliveryKind;
 pub const SIDE: &[&str] = &["Buy", "Sell"];
 pub const ORD_TYPE: &[&str] = &["Limit", "Market"];
 pub const TIF: &[&str] = &["Day", "Ioc", "Fok"];
-pub const INBOUND: &[&str] = &["New", "Cancel", "ModifyQtyDown", "Replace", "MassCancel", "Session", "SetBand"];
+pub const INBOUND: &[&str] = &[
+    "New",
+    "Cancel",
+    "ModifyQtyDown",
+    "Replace",
+    "MassCancel",
+    "Session",
+    "SetBand",
+    "ReplayAdd",
+    "ReplayReduce",
+    "ReplayDelete",
+    "ReplayExecute",
+    "ReplayHidden",
+    "ReplayNop",
+];
 pub const SESSION_CMD: &[&str] = &["Open", "Halt", "Resume", "Close"];
 pub const SESSION_STATE: &[&str] = &["Closed", "Continuous", "Halted"];
 pub const EVENT: &[&str] = &[
@@ -47,7 +61,7 @@ pub const REASON: &[&str] = &[
     "Stp",
     "SessionClose",
 ];
-pub const DELIVERY: &[&str] = &["Md", "Snapshot", "Reports"];
+pub const DELIVERY: &[&str] = &["Md", "Snapshot", "Glimpse", "Reports"];
 pub const ACTION: &[&str] = &["New", "Cancel", "ModifyQtyDown", "Replace", "MassCancel"];
 pub const REPORT: &[&str] = &["Ack", "Reject", "Fill", "CancelAck", "CancelReject", "ReplaceAck", "Expired"];
 
@@ -131,6 +145,7 @@ pub fn delivery(k: &DeliveryKind) -> (&'static str, Option<u64>) {
     match k {
         DeliveryKind::Md { batch_id } => ("Md", Some(*batch_id)),
         DeliveryKind::Snapshot { batch_id } => ("Snapshot", Some(*batch_id)),
+        DeliveryKind::Glimpse { batch_id } => ("Glimpse", Some(*batch_id)),
         DeliveryKind::Reports => ("Reports", None),
     }
 }

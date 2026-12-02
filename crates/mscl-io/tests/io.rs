@@ -2,7 +2,7 @@
 
 use mscl_core::*;
 use mscl_io::manifest::{self, ManifestInput};
-use mscl_io::read::{self, ArrivalRec};
+use mscl_io::read::{self, ArrivalRec, Arrived};
 use mscl_io::{ArrowRecorder, IoOptions};
 use mscl_kernel::latency::LatencyProfile;
 use mscl_kernel::rng::streams;
@@ -38,7 +38,7 @@ struct Tape {
 impl Recorder for Tape {
     fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
         let arrival = self.arrivals.len() as u64;
-        self.arrivals.push(ArrivalRec { arrival, t, src, msg: msg.clone() });
+        self.arrivals.push(ArrivalRec { arrival, t, src, msg: Arrived::Inbound(msg.clone()) });
     }
     fn engine(&mut self, evs: &[Envelope]) {
         let a = self.arrivals.len() as u64 - 1;
@@ -158,7 +158,10 @@ fn io01_round_trip_all_tables() {
     assert!(t.arrivals.len() > 50_000 && t.reports.len() > 10_000 && t.batches.len() > 10_000, "too little traffic");
     // every arrival type and both MassCancel forms occurred
     for k in ["New", "Cancel", "ModifyQtyDown", "Replace", "MassCancel", "Session", "SetBand"] {
-        assert!(t.arrivals.iter().any(|a| format!("{:?}", a.msg).starts_with(k)), "no {k} arrival");
+        assert!(
+            t.arrivals.iter().any(|a| matches!(&a.msg, Arrived::Inbound(m) if format!("{m:?}").starts_with(k))),
+            "no {k} arrival"
+        );
     }
     assert_eq!(read::arrivals(&dir).unwrap(), t.arrivals);
     assert_eq!(read::events(&dir).unwrap(), t.events);

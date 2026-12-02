@@ -80,6 +80,18 @@ raw feed ─1─► ingest ─2─► integrity ─3─► events ─4─► boo
 | 11. Parameter uncertainty | Day-block bootstrap of the whole estimation chain (B ≥ 200) | Parameter draws ψ^(b) | Coverage check on synthetic data (Experiment 2a) |
 | 12. Independent OOS validation | Frozen simulator on untouched confirmation days | Benchmark report | Pre-registered (`reproducibility_protocol.md`) |
 
+**Implemented for Nasdaq TotalView-ITCH 5.0** (Stage 6 increment 5, task T-D1; `crates/mscl-data`;
+`reports/stage6_increment5.md`):
+* **Step 1:** `itch-ingest` writes one Arrow table of every message per symbol-day, from the start of the feed, plus
+  `ingest.json` with the raw file's SHA-256 and message counts by type.
+* **Steps 2–5:** `itch-replay` replays a symbol-day from the feed start and writes:
+  * an integrity report (quarantine rule: `Integrity::clean`);
+  * the trades table (aggressor groups with pre- and post-trade quotes);
+  * optionally, the LOBSTER export.
+* **Location:** the tables live in `data/nasdaq/itch/<date>/` as Arrow IPC (not parquet), consistent with the run
+  logs.
+* **Not yet done:** IEX DEEP+ and CHI-X still use the BRACE rebuilds.
+
 **Storage.** Raw files stay read-only where they are (`/wd/users/s24124/BRACE/data/...` on n65). Derived event
 tables live in `mscl_v2/data/<venue>/<stock>/<date>.parquet` with a manifest of hashes.
 

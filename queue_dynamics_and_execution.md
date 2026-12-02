@@ -209,6 +209,12 @@ stock-day.
 * **Hidden orders.** Hidden orders at p rank behind the hypothetical displayed order (Rule 4757). Hidden executions at
   p while the hypothetical order rests are counted only in *upper*.
 
+**Engine equivalent** (Stage 6 increment 5). M2 replay with injection (`Engine::replay_m2`) applies rules (a)–(c) to
+simulated resting orders. For a single non-cancelling order, its fills equal this algorithm's *exact* variant,
+message by message:
+* 300 random entries on synthetic data (test M2-6);
+* 200 random entries on a real day, PEP on 30 Dec 2019, of which 198 filled (test R-3).
+
 ### 6.4 Use in validation (Experiment 5)
 
 * **Matched hypothetical orders.** In mode M4 (warm start from the same real book state), the simulator places the

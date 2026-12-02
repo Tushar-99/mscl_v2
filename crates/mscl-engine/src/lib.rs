@@ -23,7 +23,7 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 /// Replay-mode messages: real, already-matched order-book events (LOBSTER types 1–5).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReplayMsg {
     /// Type 1: a new displayed order came to rest (it did not trade on arrival).
     Add { id: OrderId, side: Side, price: Price, qty: Qty },
@@ -50,6 +50,20 @@ pub struct EngineStats {
     pub seed_orders: u64,
     /// Replay: messages inconsistent with the book (size larger than resting, side / price mismatch, duplicate add).
     pub replay_anomalies: u64,
+    /// M2 (`replay_m2`): real execution volume redirected to simulated orders with priority over the target.
+    pub m2_redirected_qty: u64,
+    /// M2: real execution volume above what was left of a consumed order, moved to the next order in the queue.
+    pub m2_excess_moved_qty: u64,
+    /// M2: such volume dropped because the level was empty.
+    pub m2_excess_dropped_qty: u64,
+    /// M2: real cancels / deletes of orders already consumed (dropped), and cancelled shares no longer resting.
+    pub m2_cancels_dropped: u64,
+    pub m2_cancel_qty_dropped: u64,
+    /// M2: simulated volume left on a real order when the real stream ended it (removed with the order).
+    pub m2_phantom_removed_qty: u64,
+    /// M2: real adds that crossed resting simulated liquidity, and the volume they executed against it.
+    pub m2_crossing_adds: u64,
+    pub m2_crossing_qty: u64,
 }
 
 pub struct Engine {
@@ -65,6 +79,8 @@ pub struct Engine {
     seed_id: OrderId,
     /// Finished order ids → owner (for `TooLate` answers and duplicate-id rejection).
     done: FxHashMap<OrderId, OwnerId>,
+    /// M2: remaining size of each live real order according to the real stream.
+    real_left: FxHashMap<OrderId, Qty>,
     ts: TsNs,
     out: Vec<Envelope>,
     pub stats: EngineStats,
@@ -96,6 +112,7 @@ impl Engine {
             seed_entry: 0,
             seed_id: SEED_ID_BASE,
             done: FxHashMap::default(),
+            real_left: FxHashMap::default(),
             ts: 0,
             out: Vec::with_capacity(64),
             stats: EngineStats::default(),
@@ -339,10 +356,7 @@ impl Engine {
             }
             while a.rem > 0 {
                 let Some(idx) = self.book.head(opp, px) else { break };
-                let (rid, rowner, rclass, rstp, rdisp, rhidden, rrefresh) = {
-                    let n = self.book.node(idx);
-                    (n.id, n.owner, n.class, n.stp, n.disp, n.hidden, n.refresh)
-                };
+                let rstp = self.book.node(idx).stp;
                 if a.stp.is_some() && a.stp == rstp {
                     match self.profile.stp_mode {
                         StpMode::CancelNewest => {
@@ -372,22 +386,7 @@ impl Engine {
                         }
                     }
                 }
-                let displayed = rclass.displayed();
-                let avail = if displayed { rdisp } else { rhidden };
-                let q = a.rem.min(avail);
-                self.trade_id += 1;
-                let tr = self.trade_id;
-                self.stats.trades += 1;
-                if displayed {
-                    self.emit(Event::MdExecute { id: rid, side: opp, price: px, qty: q, trade: tr });
-                    self.book.reduce(idx, q, 0);
-                } else {
-                    self.emit(Event::MdHiddenTrade { side: opp, price: px, qty: q, trade: tr });
-                    self.book.reduce(idx, 0, q);
-                }
-                let leaves_r = rdisp + rhidden - q;
-                let liq = if displayed { Liquidity::Add } else { Liquidity::HiddenAdd };
-                self.emit(Event::Fill { id: rid, owner: rowner, trade: tr, price: px, qty: q, leaves: leaves_r, liq });
+                let (q, tr) = self.exec_begin(idx, a.rem);
                 a.rem -= q;
                 self.emit(Event::Fill {
                     id: a.id,
@@ -398,21 +397,56 @@ impl Engine {
                     leaves: a.rem,
                     liq: Liquidity::Remove,
                 });
-                if leaves_r == 0 {
-                    let n = self.book.remove(idx);
-                    self.mark_done(n.id, n.owner);
-                } else if displayed && rdisp == q && rhidden > 0 {
-                    // reserve refresh: a new displayed tranche joins the tail of the displayed class (AS-17)
-                    let amt = rrefresh.min(rhidden);
-                    self.book.reduce(idx, 0, amt);
-                    self.book.increase(idx, amt, 0);
-                    let e = self.next_entry();
-                    self.book.move_to_tail(idx, e);
-                    self.emit(Event::MdAdd { id: rid, side: opp, price: px, qty: amt });
-                }
+                self.exec_end(idx);
             }
         }
         false
+    }
+
+    /// First half of a passive execution of up to `want` shares of resting node `idx`: public print, book update,
+    /// resting fill. Returns (executed quantity, trade id). The caller may emit the aggressor's fill, then must call
+    /// `exec_end` (event order: print, resting fill, aggressor fill, optional reserve refresh).
+    fn exec_begin(&mut self, idx: u32, want: Qty) -> (Qty, TradeId) {
+        let (rid, rowner, rside, px, rclass, rdisp, rhidden) = {
+            let n = self.book.node(idx);
+            (n.id, n.owner, n.side, n.price, n.class, n.disp, n.hidden)
+        };
+        let displayed = rclass.displayed();
+        let q = want.min(if displayed { rdisp } else { rhidden });
+        self.trade_id += 1;
+        let tr = self.trade_id;
+        self.stats.trades += 1;
+        if displayed {
+            self.emit(Event::MdExecute { id: rid, side: rside, price: px, qty: q, trade: tr });
+            self.book.reduce(idx, q, 0);
+        } else {
+            self.emit(Event::MdHiddenTrade { side: rside, price: px, qty: q, trade: tr });
+            self.book.reduce(idx, 0, q);
+        }
+        let liq = if displayed { Liquidity::Add } else { Liquidity::HiddenAdd };
+        let leaves = rdisp + rhidden - q;
+        self.emit(Event::Fill { id: rid, owner: rowner, trade: tr, price: px, qty: q, leaves, liq });
+        (q, tr)
+    }
+
+    /// Second half: remove a node with nothing left, or refresh a reserve order whose displayed tranche is gone
+    /// (the new tranche joins the tail of the displayed class, AS-17).
+    fn exec_end(&mut self, idx: u32) {
+        let (rid, rside, px, rclass, rdisp, rhidden, rrefresh) = {
+            let n = self.book.node(idx);
+            (n.id, n.side, n.price, n.class, n.disp, n.hidden, n.refresh)
+        };
+        if rdisp + rhidden == 0 {
+            let n = self.book.remove(idx);
+            self.mark_done(n.id, n.owner);
+        } else if rclass.displayed() && rdisp == 0 && rhidden > 0 {
+            let amt = rrefresh.min(rhidden);
+            self.book.reduce(idx, 0, amt);
+            self.book.increase(idx, amt, 0);
+            let e = self.next_entry();
+            self.book.move_to_tail(idx, e);
+            self.emit(Event::MdAdd { id: rid, side: rside, price: px, qty: amt });
+        }
     }
 
     fn expire_resting(&mut self, idx: u32, reason: ExpireReason) {
@@ -694,6 +728,235 @@ impl Engine {
             true,
         );
         self.book.insert(n, true);
+    }
+
+    // ================================================================== replay with injection (M2)
+
+    /// Apply one real message in mode M2 (replay + injection, `simulator_architecture.md` §3). Simulated orders
+    /// (owner ≠ 0) rest in the same book and are matched by price-class-time priority; the real stream is adjusted:
+    /// * **Execution redirect.** A real execution first fills simulated orders with priority over its target: better
+    ///   price on the target's side (the sweep traded through them), or the same price ahead of the target in the
+    ///   queue. These are rules (a) and (b) of the exact-queue reference (`queue_dynamics_and_execution.md` §6).
+    /// * **Consumed orders.** The real remaining size of each real order is tracked. Volume of an execution above
+    ///   what is left of the target moves to the next order in the queue, or is dropped if the level is empty.
+    ///   Cancels of consumed volume are dropped. When the real stream ends an order, any simulated volume left on
+    ///   it is removed with it.
+    /// * **Crossing adds.** A real add that crosses resting simulated (or leftover) liquidity trades against it first
+    ///   (rule (c)); the rest rests.
+    ///
+    /// With no simulated orders the output is identical to `replay` (no seeds: unknown ids are anomalies).
+    pub fn replay_m2(&mut self, ts: TsNs, m: &ReplayMsg) -> &[Envelope] {
+        self.out.clear();
+        self.ts = ts;
+        self.stats.inbound += 1;
+        match *m {
+            ReplayMsg::Add { id, side, price, qty } => self.m2_add(id, side, price, qty),
+            ReplayMsg::Reduce { id, qty, .. } => self.m2_reduce(id, qty),
+            ReplayMsg::Delete { id, .. } => self.m2_delete(id),
+            ReplayMsg::Execute { id, side, price, qty } => self.m2_execute(id, side, price, qty),
+            ReplayMsg::HiddenTrade { side, price, qty } => {
+                self.trade_id += 1;
+                self.stats.trades += 1;
+                let tr = self.trade_id;
+                self.emit(Event::MdHiddenTrade { side, price, qty, trade: tr });
+            }
+            ReplayMsg::Nop => {}
+        }
+        self.stats.events += self.out.len() as u64;
+        &self.out
+    }
+
+    /// Real orders still live in the real stream.
+    pub fn real_orders(&self) -> usize {
+        self.real_left.len()
+    }
+
+    fn m2_add(&mut self, id: OrderId, side: Side, price: Price, qty: Qty) {
+        if qty == 0 || self.book.get(id).is_some() || self.real_left.contains_key(&id) {
+            self.stats.replay_anomalies += 1;
+            return;
+        }
+        self.real_left.insert(id, qty);
+        let mut rem = qty;
+        if self.book.best_any(side.opposite()).is_some_and(|b| side.crosses(price, b)) {
+            self.stats.m2_crossing_adds += 1;
+            let mut a = Aggr { id, owner: BACKGROUND_OWNER, side, limit: price, rem: qty, stp: None };
+            self.match_aggressor(&mut a);
+            self.stats.m2_crossing_qty += qty - a.rem;
+            rem = a.rem;
+        }
+        if rem > 0 {
+            let e = self.next_entry();
+            let n = Node::new(id, BACKGROUND_OWNER, side, price, rem, 0, 0, PriorityClass::Displayed, e, None, false);
+            self.book.insert(n, false);
+            self.emit(Event::MdAdd { id, side, price, qty: rem });
+        }
+    }
+
+    /// Real-stream bookkeeping for `qty` shares of order `id` leaving the real book. Returns whether the real order
+    /// ended (None for an unknown real id).
+    fn m2_real_take(&mut self, id: OrderId, qty: Qty) -> Option<bool> {
+        let left = self.real_left.get_mut(&id)?;
+        if qty > *left {
+            self.stats.replay_anomalies += 1;
+        }
+        *left = left.saturating_sub(qty);
+        let ended = *left == 0;
+        if ended {
+            self.real_left.remove(&id);
+        }
+        Some(ended)
+    }
+
+    /// The real stream ended order `id`: remove whatever is left of it (public delete if it is still visible).
+    fn m2_end_real(&mut self, idx: u32) {
+        let total = self.book.node(idx).total();
+        if total == 0 {
+            self.book.remove(idx);
+            return;
+        }
+        self.stats.m2_phantom_removed_qty += total;
+        let n = self.book.remove(idx);
+        if n.disp > 0 {
+            self.emit(Event::MdDelete { id: n.id, side: n.side, price: n.price });
+        }
+    }
+
+    fn m2_reduce(&mut self, id: OrderId, qty: Qty) {
+        let Some(ended) = self.m2_real_take(id, qty) else {
+            self.stats.replay_anomalies += 1;
+            return;
+        };
+        let Some(idx) = self.book.get(id) else {
+            self.stats.m2_cancels_dropped += 1;
+            self.stats.m2_cancel_qty_dropped += qty;
+            return;
+        };
+        let (side, price, disp) = {
+            let n = self.book.node(idx);
+            (n.side, n.price, n.disp)
+        };
+        let take = qty.min(disp);
+        if take < qty {
+            self.stats.m2_cancel_qty_dropped += qty - take;
+        }
+        if take > 0 {
+            self.book.reduce(idx, take, 0);
+            self.emit(Event::MdReduce { id, side, price, qty: take });
+        }
+        if ended {
+            self.m2_end_real(idx);
+        } else {
+            self.drop_if_empty(idx);
+        }
+    }
+
+    fn m2_delete(&mut self, id: OrderId) {
+        if self.real_left.remove(&id).is_none() {
+            self.stats.replay_anomalies += 1;
+        }
+        match self.book.get(id) {
+            None => self.stats.m2_cancels_dropped += 1,
+            Some(idx) => {
+                let n = self.book.remove(idx);
+                if n.disp > 0 {
+                    self.emit(Event::MdDelete { id: n.id, side: n.side, price: n.price });
+                }
+            }
+        }
+    }
+
+    /// Simulated orders on `side` that a real execution of `target` at `price` would reach first, in priority order.
+    fn m2_ahead(&self, side: Side, price: Price, target: Option<u32>) -> Vec<u32> {
+        use PriorityClass::*;
+        let mut v = Vec::new();
+        for (p, _) in self.book.levels_from_best(side) {
+            if !side.better(*p, price) {
+                break;
+            }
+            for c in [EloDisplayed, Displayed, NonDisplayed] {
+                v.extend(
+                    self.book.queue(side, *p, c).into_iter().filter(|&i| self.book.node(i).owner != BACKGROUND_OWNER),
+                );
+            }
+        }
+        if let Some(t) = target {
+            let (tc, te) = (self.book.node(t).class, self.book.node(t).entry);
+            for c in [EloDisplayed, Displayed, NonDisplayed] {
+                if c.idx() > tc.idx() {
+                    break;
+                }
+                v.extend(self.book.queue(side, price, c).into_iter().filter(|&i| {
+                    let n = self.book.node(i);
+                    n.owner != BACKGROUND_OWNER && (c.idx() < tc.idx() || n.entry < te)
+                }));
+            }
+        }
+        v
+    }
+
+    fn m2_execute(&mut self, id: OrderId, side: Side, price: Price, qty: Qty) {
+        let target = self.book.get(id).filter(|&i| self.book.node(i).owner == BACKGROUND_OWNER);
+        let ended = match self.m2_real_take(id, qty) {
+            Some(e) => e,
+            None => {
+                self.stats.replay_anomalies += 1;
+                false
+            }
+        };
+        let mut q = qty;
+        // (a), (b): simulated orders with priority over the target
+        for idx in self.m2_ahead(side, price, target) {
+            if q == 0 {
+                break;
+            }
+            let (x, _) = self.exec_begin(idx, q);
+            self.exec_end(idx);
+            q -= x;
+            self.stats.m2_redirected_qty += x;
+        }
+        // the target itself (exactly as in pure replay)
+        if let Some(idx) = target {
+            let (disp, tprice) = (self.book.node(idx).disp, self.book.node(idx).price);
+            let take = q.min(disp);
+            if take > 0 {
+                self.trade_id += 1;
+                self.stats.trades += 1;
+                let tr = self.trade_id;
+                self.emit(Event::MdExecute { id, side, price: tprice, qty: take, trade: tr });
+                self.book.reduce(idx, take, 0);
+                q -= take;
+            }
+            if ended {
+                self.m2_end_real(idx);
+            } else {
+                self.drop_if_empty(idx);
+            }
+        }
+        // volume the consumed target no longer had: the next order in the queue, or dropped
+        while q > 0 {
+            let Some(idx) = self.book.head(side, price) else {
+                self.stats.m2_excess_dropped_qty += q;
+                break;
+            };
+            let x = if self.book.node(idx).owner != BACKGROUND_OWNER {
+                let (x, _) = self.exec_begin(idx, q);
+                self.exec_end(idx);
+                x
+            } else {
+                let (nid, disp) = (self.book.node(idx).id, self.book.node(idx).disp);
+                let take = q.min(disp);
+                self.trade_id += 1;
+                self.stats.trades += 1;
+                let tr = self.trade_id;
+                self.emit(Event::MdExecute { id: nid, side, price, qty: take, trade: tr });
+                self.book.reduce(idx, take, 0);
+                self.drop_if_empty(idx);
+                take
+            };
+            q -= x;
+            self.stats.m2_excess_moved_qty += x;
+        }
     }
 
     // ================================================================== invariants

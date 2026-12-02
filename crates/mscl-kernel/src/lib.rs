@@ -34,7 +34,7 @@ pub mod testkit;
 use latency::{Latency, LatencyProfile, ACK, CANCEL, COMPUTE, ENTRY, FEED};
 use mscl_book::Book;
 use mscl_core::*;
-use mscl_engine::Engine;
+use mscl_engine::{Engine, ReplayMsg};
 pub use mscl_md::{Batch, LocalBook, MdMsg, PublicBook, Publisher, Subscription};
 use mscl_profile::Profile;
 use rng::{streams, Key, Stream};
@@ -50,6 +50,11 @@ pub type ClOrdId = u64;
 /// Source ids (ordering keys and tie-key sub-streams). Agents use their owner id (1, 2, …).
 pub const BG_SRC_BASE: u32 = 1 << 20;
 pub const SCRIPT_SRC_BASE: u32 = 1 << 21;
+/// Real message streams (`add_replay`).
+pub const REPLAY_SRC_BASE: u32 = 1 << 22;
+/// Kernel-assigned order ids start at least here when a real stream is replayed (real ITCH order references are
+/// far below), so simulated and real ids never collide.
+pub const REPLAY_FIRST_SIM_ID: OrderId = 1 << 40;
 const SNAP_SRC: u32 = u32::MAX - 1;
 const DELIVERY_SRC: u32 = u32::MAX;
 /// Window of the venue message rate used by load-dependent latency (eq. 14).
@@ -381,6 +386,33 @@ struct BgSlot {
     n: u64,
 }
 
+/// One item of a real message stream.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReplayItem {
+    /// A real, already-matched book event, applied with M2 semantics (`Engine::replay_m2`).
+    Msg(ReplayMsg),
+    /// A real session change (e.g. a halt), applied as an inbound message.
+    Inbound(Inbound),
+}
+
+/// A real message stream in time order (replay with injection, mode M2; without strategy orders it is pure replay).
+pub trait ReplaySource {
+    fn next_item(&mut self) -> Option<(TsNs, ReplayItem)>;
+}
+
+struct ReplaySlot {
+    src: Box<dyn ReplaySource>,
+    next: Option<(TsNs, ReplayItem)>,
+    last: Option<(TsNs, u64)>,
+    n: u64,
+}
+
+/// What reaches the engine.
+enum Input {
+    Inbound(Inbound),
+    Replay(ReplayMsg),
+}
+
 struct Script {
     msgs: Vec<TimedInbound>,
     pos: usize,
@@ -392,8 +424,16 @@ struct Script {
 /// What a delivery carried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum DeliveryKind {
-    Md { batch_id: u64 },
-    Snapshot { batch_id: u64 },
+    Md {
+        batch_id: u64,
+    },
+    Snapshot {
+        batch_id: u64,
+    },
+    /// The book snapshot a strategy receives when it joins after a warm start (`Publisher::glimpse`).
+    Glimpse {
+        batch_id: u64,
+    },
     Reports,
 }
 
@@ -404,6 +444,11 @@ pub trait Recorder {
         false
     }
     fn arrival(&mut self, _t: TsNs, _src: u32, _msg: &Inbound) {}
+    /// A real replayed message reaching the engine (`add_replay`).
+    fn replay(&mut self, _t: TsNs, _src: u32, _msg: &ReplayMsg) {}
+    /// End of a warm start at `t`: the visible book every joining strategy's Glimpse reproduces (feed batch
+    /// `last_batch`).
+    fn warm_end(&mut self, _t: TsNs, _last_batch: u64, _book: &PublicBook) {}
     fn engine(&mut self, _evs: &[Envelope]) {}
     fn md_batch(&mut self, _b: &Batch, _book: &PublicBook) {}
     fn delivery(&mut self, _owner: OwnerId, _t: TsNs, _engine_ts: TsNs, _kind: DeliveryKind, _n_msgs: usize) {}
@@ -419,6 +464,12 @@ impl<R: Recorder> Recorder for Rc<std::cell::RefCell<R>> {
     }
     fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
         self.borrow_mut().arrival(t, src, msg)
+    }
+    fn replay(&mut self, t: TsNs, src: u32, msg: &ReplayMsg) {
+        self.borrow_mut().replay(t, src, msg)
+    }
+    fn warm_end(&mut self, t: TsNs, last_batch: u64, book: &PublicBook) {
+        self.borrow_mut().warm_end(t, last_batch, book)
     }
     fn engine(&mut self, evs: &[Envelope]) {
         self.borrow_mut().engine(evs)
@@ -447,6 +498,12 @@ impl Recorder for Fanout {
     }
     fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
         self.0.iter_mut().for_each(|r| r.arrival(t, src, msg))
+    }
+    fn replay(&mut self, t: TsNs, src: u32, msg: &ReplayMsg) {
+        self.0.iter_mut().for_each(|r| r.replay(t, src, msg))
+    }
+    fn warm_end(&mut self, t: TsNs, last_batch: u64, book: &PublicBook) {
+        self.0.iter_mut().for_each(|r| r.warm_end(t, last_batch, book))
     }
     fn engine(&mut self, evs: &[Envelope]) {
         self.0.iter_mut().for_each(|r| r.engine(evs))
@@ -490,6 +547,9 @@ impl Recorder for HashRecorder {
     fn arrival(&mut self, t: TsNs, src: u32, msg: &Inbound) {
         self.line("A", &(t, src, msg));
     }
+    fn replay(&mut self, t: TsNs, src: u32, msg: &ReplayMsg) {
+        self.line("R", &(t, src, msg));
+    }
     fn engine(&mut self, evs: &[Envelope]) {
         for e in evs {
             self.line("E", e);
@@ -521,8 +581,15 @@ struct Pending {
     replace_cl: Option<ClOrdId>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MdKind {
+    Live,
+    Snapshot,
+    Glimpse,
+}
+
 enum Delivery {
-    Md { batch_id: u64, engine_ts: TsNs, msgs: Rc<[MdMsg]>, snapshot: bool },
+    Md { batch_id: u64, engine_ts: TsNs, msgs: Rc<[MdMsg]>, kind: MdKind },
     Reports { engine_ts: TsNs, reps: Vec<ExecReport> },
 }
 
@@ -532,6 +599,7 @@ enum Ev {
     Timer { agent: usize, tag: u64 },
     BgWake { comp: usize, gen: u64 },
     Script { s: usize },
+    Replay { r: usize },
     Snap { agent: usize, depth: u16, every: TsNs },
 }
 
@@ -582,6 +650,7 @@ pub struct KernelStats {
     pub report_deliveries: u64,
     pub timers: u64,
     pub bg_wakes: u64,
+    pub replay_msgs: u64,
     pub stale_wakes: u64,
     pub max_queue: usize,
 }
@@ -597,6 +666,9 @@ pub struct Sim {
     agents: Vec<Slot>,
     bgs: Vec<BgSlot>,
     scripts: Vec<Script>,
+    replays: Vec<ReplaySlot>,
+    warm_until: Option<TsNs>,
+    warming: bool,
     next_order_id: OrderId,
     rate: VecDeque<TsNs>,
     need_rate: bool,
@@ -621,6 +693,9 @@ impl Sim {
             agents: Vec::new(),
             bgs: Vec::new(),
             scripts: Vec::new(),
+            replays: Vec::new(),
+            warm_until: None,
+            warming: false,
             next_order_id: cfg.first_order_id,
             rate: VecDeque::new(),
             need_rate: false,
@@ -697,6 +772,23 @@ impl Sim {
         self.scripts.push(Script { msgs, pos: 0, last: None });
     }
 
+    /// A real message stream, replayed with M2 semantics: strategy orders trade against the real book and the real
+    /// stream is adjusted for what they consume (`Engine::replay_m2`). Kernel order ids then start at
+    /// `REPLAY_FIRST_SIM_ID` or above.
+    pub fn add_replay(&mut self, src: Box<dyn ReplaySource>) {
+        assert!(!self.started, "replay sources must be added before start");
+        self.next_order_id = self.next_order_id.max(REPLAY_FIRST_SIM_ID);
+        self.replays.push(ReplaySlot { src, next: None, last: None, n: 0 });
+    }
+
+    /// Warm start: the replay sources build the book silently until `t`; then strategies start at `t` and each
+    /// receives a snapshot of its view (`DeliveryKind::Glimpse`) after its feed latency, like a participant joining
+    /// mid-day.
+    pub fn set_warm_start(&mut self, t: TsNs) {
+        assert!(!self.started, "the warm start must be set before start");
+        self.warm_until = Some(t);
+    }
+
     pub fn set_recorder(&mut self, r: Box<dyn Recorder>) {
         self.publish |= r.wants_md();
         self.recorder = Some(r);
@@ -719,12 +811,78 @@ impl Sim {
         self.rate.len() as f64 * (1e9 / RATE_WINDOW_NS as f64)
     }
 
+    fn fill_replay(&mut self, r: usize) {
+        if self.replays[r].next.is_none() {
+            self.replays[r].next = self.replays[r].src.next_item();
+        }
+    }
+
+    fn apply_replay_item(&mut self, r: usize) {
+        let (_, item) = self.replays[r].next.take().expect("scheduled replay item");
+        self.stats.replay_msgs += 1;
+        let src = REPLAY_SRC_BASE + r as u32;
+        match item {
+            ReplayItem::Msg(m) => self.process_input(src, Input::Replay(m), None),
+            ReplayItem::Inbound(m) => self.process_input(src, Input::Inbound(m), None),
+        }
+    }
+
+    fn schedule_replay(&mut self, r: usize) {
+        self.fill_replay(r);
+        let Some((t0, _)) = &self.replays[r].next else { return };
+        let t = (*t0).max(self.now);
+        let src = REPLAY_SRC_BASE + r as u32;
+        let n = self.replays[r].n;
+        self.replays[r].n += 1;
+        let tie = match self.replays[r].last {
+            Some((lt, ltie)) if lt == t => ltie,
+            _ => self.tie(src, n),
+        };
+        self.replays[r].last = Some((t, tie));
+        self.push(EvKey { t, tie, src, n }, Ev::Replay { r });
+    }
+
+    /// Warm phase: apply every replay item before `w` in time order (ties by source index); nothing is delivered to
+    /// strategies and the background does not run.
+    fn warm(&mut self, w: TsNs) {
+        self.warming = true;
+        loop {
+            let mut best: Option<(TsNs, usize)> = None;
+            for r in 0..self.replays.len() {
+                self.fill_replay(r);
+                if let Some((t, _)) = &self.replays[r].next {
+                    if *t < w && best.is_none_or(|(bt, _)| *t < bt) {
+                        best = Some((*t, r));
+                    }
+                }
+            }
+            let Some((t, r)) = best else { break };
+            self.now = self.now.max(t);
+            self.apply_replay_item(r);
+        }
+        self.warming = false;
+        self.now = self.now.max(w);
+        if let Some(r) = self.recorder.as_mut() {
+            r.warm_end(self.now, self.publisher.batches(), self.publisher.book());
+        }
+    }
+
     /// Call `on_start` on every agent and schedule the first events.
     pub fn start(&mut self) {
         assert!(!self.started);
         self.started = true;
+        let warm = self.warm_until;
+        if let Some(w) = warm {
+            self.warm(w);
+            for a in self.agents.iter_mut() {
+                a.now = self.now;
+            }
+        }
         for s in 0..self.scripts.len() {
             self.schedule_script(s);
+        }
+        for r in 0..self.replays.len() {
+            self.schedule_replay(r);
         }
         for i in 0..self.agents.len() {
             if let Subscription::Snapshot { depth, every_ns } = self.agents[i].sub {
@@ -734,6 +892,13 @@ impl Sim {
                 self.push(key, Ev::Snap { agent: i, depth, every: every_ns });
             }
             self.call(i, |a, cx| a.on_start(cx));
+            if warm.is_some() && self.agents[i].sub != Subscription::None {
+                let g = self.publisher.glimpse(&self.agents[i].sub);
+                if !g.is_empty() {
+                    let b = self.publisher.batches();
+                    self.schedule_md(i, b, Rc::from(g), MdKind::Glimpse);
+                }
+            }
         }
         self.reschedule_bg();
     }
@@ -796,14 +961,18 @@ impl Sim {
             Ev::Script { s } => {
                 let m = self.scripts[s].msgs[self.scripts[s].pos].msg.clone();
                 self.scripts[s].pos += 1;
-                self.process_inbound(SCRIPT_SRC_BASE + s as u32, m, None);
+                self.process_input(SCRIPT_SRC_BASE + s as u32, Input::Inbound(m), None);
                 self.schedule_script(s);
+            }
+            Ev::Replay { r } => {
+                self.apply_replay_item(r);
+                self.schedule_replay(r);
             }
             Ev::Snap { agent, depth, every } => {
                 let snap = self.publisher.snapshot(depth);
                 let batch_id = self.publisher.batches();
                 let msgs: Rc<[MdMsg]> = Rc::from(vec![snap]);
-                self.schedule_md(agent, batch_id, msgs, true);
+                self.schedule_md(agent, batch_id, msgs, MdKind::Snapshot);
                 self.n_snap += 1;
                 let k = EvKey { t: key.t + every, tie: 0, src: SNAP_SRC, n: self.n_snap };
                 self.push(k, Ev::Snap { agent, depth, every });
@@ -935,7 +1104,7 @@ impl Sim {
             }
             Action::MassCancel { side } => (Inbound::MassCancel { owner, side }, None, None),
         };
-        self.process_inbound(owner, msg, pending.map(|cl| Pending { agent: i, cl, replace_cl }));
+        self.process_input(owner, Input::Inbound(msg), pending.map(|cl| Pending { agent: i, cl, replace_cl }));
     }
 
     fn on_delivery(&mut self, i: usize, d: Delivery) {
@@ -953,11 +1122,14 @@ impl Sim {
                     self.call(i, |a, cx| a.on_report(cx, rep));
                 }
             }
-            Delivery::Md { batch_id, engine_ts, msgs, snapshot } => {
+            Delivery::Md { batch_id, engine_ts, msgs, kind } => {
                 self.stats.md_deliveries += 1;
                 if let Some(r) = self.recorder.as_mut() {
-                    let kind =
-                        if snapshot { DeliveryKind::Snapshot { batch_id } } else { DeliveryKind::Md { batch_id } };
+                    let kind = match kind {
+                        MdKind::Live => DeliveryKind::Md { batch_id },
+                        MdKind::Snapshot => DeliveryKind::Snapshot { batch_id },
+                        MdKind::Glimpse => DeliveryKind::Glimpse { batch_id },
+                    };
                     r.delivery(owner, self.now, engine_ts, kind, msgs.len());
                 }
                 let sl = &mut self.agents[i];
@@ -979,7 +1151,7 @@ impl Sim {
         }
     }
 
-    fn schedule_md(&mut self, i: usize, batch_id: u64, msgs: Rc<[MdMsg]>, snapshot: bool) {
+    fn schedule_md(&mut self, i: usize, batch_id: u64, msgs: Rc<[MdMsg]>, kind: MdKind) {
         let rate = if self.need_rate { self.rate_per_s() } else { 0.0 };
         let key = self.key;
         let engine_ts = self.now;
@@ -988,18 +1160,21 @@ impl Sim {
         sl.feed_last = t;
         self.n_delivery += 1;
         let k = EvKey { t, tie: 0, src: DELIVERY_SRC, n: self.n_delivery };
-        self.push(k, Ev::Deliver { agent: i, d: Delivery::Md { batch_id, engine_ts, msgs, snapshot } });
+        self.push(k, Ev::Deliver { agent: i, d: Delivery::Md { batch_id, engine_ts, msgs, kind } });
     }
 
     // ------------------------------------------------------------------------------------------- engine
 
-    /// One inbound message reaches the engine now. `pending`: the agent request it came from, used to answer
-    /// cancels of unknown client ids and to name the replacement in a refused replace.
-    fn process_inbound(&mut self, src: u32, msg: Inbound, pending: Option<Pending>) {
+    /// One message reaches the engine now. `pending`: the agent request it came from, used to answer cancels of
+    /// unknown client ids and to name the replacement in a refused replace.
+    fn process_input(&mut self, src: u32, input: Input, pending: Option<Pending>) {
         let t = self.now;
         self.stats.arrivals += 1;
         if let Some(r) = self.recorder.as_mut() {
-            r.arrival(t, src, &msg);
+            match &input {
+                Input::Inbound(m) => r.arrival(t, src, m),
+                Input::Replay(m) => r.replay(t, src, m),
+            }
         }
         if self.need_rate {
             self.rate.push_back(t);
@@ -1008,7 +1183,10 @@ impl Sim {
             }
         }
         self.evbuf.clear();
-        let evs = self.engine.process(t, &msg);
+        let evs = match &input {
+            Input::Inbound(m) => self.engine.process(t, m),
+            Input::Replay(m) => self.engine.replay_m2(t, m),
+        };
         self.evbuf.extend_from_slice(evs);
         if let Some(r) = self.recorder.as_mut() {
             r.engine(&self.evbuf);
@@ -1022,13 +1200,17 @@ impl Sim {
             if let Some(r) = self.recorder.as_mut() {
                 r.md_batch(&b, self.publisher.book());
             }
-            for i in 0..self.agents.len() {
-                if let Some(msgs) = b.for_sub(&self.agents[i].sub) {
-                    self.schedule_md(i, b.id, msgs, false);
+            if !self.warming {
+                for i in 0..self.agents.len() {
+                    if let Some(msgs) = b.for_sub(&self.agents[i].sub) {
+                        self.schedule_md(i, b.id, msgs, MdKind::Live);
+                    }
                 }
             }
         }
-        self.reschedule_bg();
+        if !self.warming {
+            self.reschedule_bg();
+        }
     }
 
     fn route_reports(&mut self, pending: Option<Pending>) {
@@ -1134,7 +1316,7 @@ impl Sim {
         }
         assert!(self.next_order_id < SEED_ID_BASE, "order id space exhausted");
         for m in out {
-            self.process_inbound(BG_SRC_BASE + j as u32, m, None);
+            self.process_input(BG_SRC_BASE + j as u32, Input::Inbound(m), None);
         }
         self.reschedule_bg();
     }

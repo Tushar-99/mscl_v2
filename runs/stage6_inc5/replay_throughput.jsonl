@@ -1,0 +1,9 @@
+{"symbol": "PEP", "case": "pure replay, whole day", "replay_msgs": 228990, "md_msgs_delivered": 0, "wall_s": 0.19, "replay_msgs_per_s": 1190372, "anomalies": 0}
+{"symbol": "PEP", "case": "warm 09:30 + 1 Python MBO strategy to 16:00", "replay_msgs": 225630, "md_msgs_delivered": 225304, "wall_s": 0.45, "replay_msgs_per_s": 498877, "anomalies": 0}
+{"symbol": "PEP", "case": "warm 09:30 + 1 Python L1 strategy to 16:00", "replay_msgs": 225630, "md_msgs_delivered": 53360, "wall_s": 0.26, "replay_msgs_per_s": 882096, "anomalies": 0}
+{"symbol": "INTC", "case": "pure replay, whole day", "replay_msgs": 792983, "md_msgs_delivered": 0, "wall_s": 0.46, "replay_msgs_per_s": 1714957, "anomalies": 0}
+{"symbol": "INTC", "case": "warm 09:30 + 1 Python MBO strategy to 16:00", "replay_msgs": 784356, "md_msgs_delivered": 784194, "wall_s": 1.71, "replay_msgs_per_s": 458525, "anomalies": 0}
+{"symbol": "INTC", "case": "warm 09:30 + 1 Python L1 strategy to 16:00", "replay_msgs": 784356, "md_msgs_delivered": 476638, "wall_s": 1.09, "replay_msgs_per_s": 719789, "anomalies": 0}
+{"symbol": "AAPL", "case": "pure replay, whole day", "replay_msgs": 1616325, "md_msgs_delivered": 0, "wall_s": 0.99, "replay_msgs_per_s": 1632501, "anomalies": 0}
+{"symbol": "AAPL", "case": "warm 09:30 + 1 Python MBO strategy to 16:00", "replay_msgs": 1588438, "md_msgs_delivered": 1582053, "wall_s": 3.35, "replay_msgs_per_s": 473743, "anomalies": 0}
+{"symbol": "AAPL", "case": "warm 09:30 + 1 Python L1 strategy to 16:00", "replay_msgs": 1588438, "md_msgs_delivered": 494044, "wall_s": 1.96, "replay_msgs_per_s": 809467, "anomalies": 0}

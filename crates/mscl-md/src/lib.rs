@@ -372,6 +372,39 @@ impl Publisher {
         Some(Batch { id: self.next_id, ts, mbo: Rc::from(mbo), trades: Rc::from(trades), l1: Rc::from(l1), mbp })
     }
 
+    /// What a subscriber joining now receives to start its view (like Nasdaq's Glimpse service): the session state,
+    /// then MBO: every visible order as an `Add`, level by level, in queue order; MBP-N: the window's levels;
+    /// L1: the BBO; snapshot subscribers: a snapshot. Applied to an empty `LocalBook`, it reproduces the
+    /// publisher's current view for that subscription.
+    pub fn glimpse(&self, sub: &Subscription) -> Vec<MdMsg> {
+        let mut v = Vec::new();
+        if let Some(state) = self.book.session() {
+            v.push(MdMsg::Session { state });
+        }
+        match *sub {
+            Subscription::None => {}
+            Subscription::Mbo => {
+                for side in [Side::Buy, Side::Sell] {
+                    for (p, _, _) in self.book.all_levels(side) {
+                        for (id, qty) in self.book.orders_at(side, p) {
+                            v.push(MdMsg::Add { id, side, price: p, qty });
+                        }
+                    }
+                }
+            }
+            Subscription::L1 => v.push(MdMsg::Bbo { bid: self.book.best(Side::Buy), ask: self.book.best(Side::Sell) }),
+            Subscription::Mbp { depth } => {
+                let mut w = Vec::new();
+                for side in [Side::Buy, Side::Sell] {
+                    self.book.top(side, depth as usize, &mut w);
+                    v.extend(w.iter().map(|&(price, qty, count)| MdMsg::Level { side, price, qty, count }));
+                }
+            }
+            Subscription::Snapshot { depth, .. } => v.push(self.snapshot(depth)),
+        }
+        v
+    }
+
     /// Top-`depth` snapshot of the visible book now.
     pub fn snapshot(&self, depth: u16) -> MdMsg {
         let (mut bids, mut asks) = (Vec::new(), Vec::new());
@@ -547,6 +580,43 @@ mod tests {
         assert_eq!(b.orders_at(Side::Sell, 50), vec![(2, 7), (1, 10)]);
         assert_eq!(b.best(Side::Sell), Some((50, 17)));
         assert_eq!(b.anomalies, 0);
+    }
+
+    #[test]
+    fn glimpse_reproduces_the_publisher_view() {
+        let mut p = Publisher::new();
+        let subs = [Subscription::Mbo, Subscription::L1, Subscription::Mbp { depth: 2 }];
+        for s in &subs {
+            p.register(s);
+        }
+        let evs = [
+            Event::MdAdd { id: 1, side: Side::Buy, price: 100, qty: 10 },
+            Event::MdAdd { id: 2, side: Side::Buy, price: 100, qty: 5 },
+            Event::MdAdd { id: 3, side: Side::Buy, price: 99, qty: 7 },
+            Event::MdAdd { id: 4, side: Side::Buy, price: 98, qty: 7 },
+            Event::MdAdd { id: 5, side: Side::Sell, price: 101, qty: 3 },
+            Event::MdSession { state: SessionState::Continuous },
+        ];
+        for e in evs {
+            p.publish(1, &[env(e)]);
+        }
+        let mut full = LocalBook::new(Subscription::Mbo);
+        for m in p.glimpse(&Subscription::Mbo) {
+            full.apply(&m);
+        }
+        assert_eq!(full.mbo_book().unwrap(), p.book());
+        assert_eq!(full.orders_at(Side::Buy, 100), vec![(1, 10), (2, 5)]);
+        assert_eq!(full.session(), Some(SessionState::Continuous));
+        let mut mbp = LocalBook::new(Subscription::Mbp { depth: 2 });
+        for m in p.glimpse(&Subscription::Mbp { depth: 2 }) {
+            mbp.apply(&m);
+        }
+        assert_eq!(mbp.levels(Side::Buy, 9), vec![(100, 15, 2), (99, 7, 1)]);
+        let mut l1 = LocalBook::new(Subscription::L1);
+        for m in p.glimpse(&Subscription::L1) {
+            l1.apply(&m);
+        }
+        assert_eq!((l1.best(Side::Buy), l1.best(Side::Sell)), (Some((100, 15)), Some((101, 3))));
     }
 
     #[test]

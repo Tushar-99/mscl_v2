@@ -5,7 +5,7 @@ use arrow_array::types::{Int64Type, Int8Type, UInt32Type, UInt64Type};
 use arrow_array::{Array, RecordBatch, StringArray};
 use arrow_ipc::reader::FileReader;
 use mscl_core::*;
-use mscl_engine::Engine;
+use mscl_engine::{Engine, ReplayMsg};
 use mscl_kernel::{Action, DeliveryKind, ExecReport, OrderSpec, Report};
 use mscl_profile::Profile;
 use serde::de::DeserializeOwned;
@@ -66,7 +66,14 @@ pub struct ArrivalRec {
     pub arrival: u64,
     pub t: TsNs,
     pub src: u32,
-    pub msg: Inbound,
+    pub msg: Arrived,
+}
+
+/// What reached the engine: a participant or kernel message, or a real replayed message (mode M2).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arrived {
+    Inbound(Inbound),
+    Replay(ReplayMsg),
 }
 
 pub fn arrivals(dir: &Path) -> Result<Vec<ArrivalRec>, String> {
@@ -76,36 +83,49 @@ pub fn arrivals(dir: &Path) -> Result<Vec<ArrivalRec>, String> {
         for i in 0..rb.num_rows() {
             let owner = || req(r.u32("owner", i), "owner");
             let id = || req(r.u64("id", i), "id");
+            let side = || req(r.e::<Side>("side", i), "side");
+            let px = || req(r.i64("price", i), "price");
+            let q = || req(r.u64("qty", i), "qty");
             let msg = match req(r.s("type", i), "type") {
-                "New" => Inbound::New(NewOrder {
-                    id: id(),
-                    owner: owner(),
-                    side: req(r.e("side", i), "side"),
-                    ord_type: req(r.e("ord_type", i), "ord_type"),
-                    price: r.i64("price", i),
-                    qty: req(r.u64("qty", i), "qty"),
-                    display: r.u64("display", i),
-                    tif: req(r.e("tif", i), "tif"),
-                    post_only: req(r.b("post_only", i), "post_only"),
-                    non_displayed: req(r.b("non_displayed", i), "non_displayed"),
-                    elo: req(r.b("elo", i), "elo"),
-                    stp: r.u32("stp", i),
-                }),
-                "Cancel" => Inbound::Cancel { owner: owner(), id: id() },
-                "ModifyQtyDown" => {
-                    Inbound::ModifyQtyDown { owner: owner(), id: id(), qty: req(r.u64("qty", i), "qty") }
+                "ReplayAdd" => Arrived::Replay(ReplayMsg::Add { id: id(), side: side(), price: px(), qty: q() }),
+                "ReplayReduce" => Arrived::Replay(ReplayMsg::Reduce { id: id(), side: side(), price: px(), qty: q() }),
+                "ReplayDelete" => Arrived::Replay(ReplayMsg::Delete { id: id(), side: side(), price: px(), qty: q() }),
+                "ReplayExecute" => {
+                    Arrived::Replay(ReplayMsg::Execute { id: id(), side: side(), price: px(), qty: q() })
                 }
-                "Replace" => Inbound::Replace {
-                    owner: owner(),
-                    id: id(),
-                    new_id: req(r.u64("new_id", i), "new_id"),
-                    price: req(r.i64("price", i), "price"),
-                    qty: req(r.u64("qty", i), "qty"),
-                },
-                "MassCancel" => Inbound::MassCancel { owner: owner(), side: r.e("side", i) },
-                "Session" => Inbound::Session { cmd: req(r.e("cmd", i), "cmd") },
-                "SetBand" => Inbound::SetBand { lo: r.i64("band_lo", i), hi: r.i64("band_hi", i) },
-                k => return Err(format!("unknown arrival type {k}")),
+                "ReplayHidden" => Arrived::Replay(ReplayMsg::HiddenTrade { side: side(), price: px(), qty: q() }),
+                "ReplayNop" => Arrived::Replay(ReplayMsg::Nop),
+                k => Arrived::Inbound(match k {
+                    "New" => Inbound::New(NewOrder {
+                        id: id(),
+                        owner: owner(),
+                        side: req(r.e("side", i), "side"),
+                        ord_type: req(r.e("ord_type", i), "ord_type"),
+                        price: r.i64("price", i),
+                        qty: req(r.u64("qty", i), "qty"),
+                        display: r.u64("display", i),
+                        tif: req(r.e("tif", i), "tif"),
+                        post_only: req(r.b("post_only", i), "post_only"),
+                        non_displayed: req(r.b("non_displayed", i), "non_displayed"),
+                        elo: req(r.b("elo", i), "elo"),
+                        stp: r.u32("stp", i),
+                    }),
+                    "Cancel" => Inbound::Cancel { owner: owner(), id: id() },
+                    "ModifyQtyDown" => {
+                        Inbound::ModifyQtyDown { owner: owner(), id: id(), qty: req(r.u64("qty", i), "qty") }
+                    }
+                    "Replace" => Inbound::Replace {
+                        owner: owner(),
+                        id: id(),
+                        new_id: req(r.u64("new_id", i), "new_id"),
+                        price: req(r.i64("price", i), "price"),
+                        qty: req(r.u64("qty", i), "qty"),
+                    },
+                    "MassCancel" => Inbound::MassCancel { owner: owner(), side: r.e("side", i) },
+                    "Session" => Inbound::Session { cmd: req(r.e("cmd", i), "cmd") },
+                    "SetBand" => Inbound::SetBand { lo: r.i64("band_lo", i), hi: r.i64("band_hi", i) },
+                    k => return Err(format!("unknown arrival type {k}")),
+                }),
             };
             out.push(ArrivalRec {
                 arrival: req(r.u64("arrival", i), "arrival"),
@@ -196,6 +216,7 @@ pub fn deliveries(dir: &Path) -> Result<Vec<DeliveryRec>, String> {
             let kind = match req(r.s("kind", i), "kind") {
                 "Md" => DeliveryKind::Md { batch_id: req(r.u64("batch_id", i), "batch_id") },
                 "Snapshot" => DeliveryKind::Snapshot { batch_id: req(r.u64("batch_id", i), "batch_id") },
+                "Glimpse" => DeliveryKind::Glimpse { batch_id: req(r.u64("batch_id", i), "batch_id") },
                 "Reports" => DeliveryKind::Reports,
                 k => return Err(format!("unknown delivery kind {k}")),
             };
@@ -331,7 +352,11 @@ pub fn verify_log(dir: &Path) -> Result<VerifyReport, String> {
         if a.arrival != i as u64 {
             return Err(format!("arrival index {} at row {i}", a.arrival));
         }
-        for e in eng.process(a.t, &a.msg) {
+        let out = match &a.msg {
+            Arrived::Inbound(m) => eng.process(a.t, m),
+            Arrived::Replay(m) => eng.replay_m2(a.t, m),
+        };
+        for e in out {
             let ok = evs.get(k).is_some_and(|(ai, le)| *ai == a.arrival && le == e);
             if !ok {
                 mism += 1;

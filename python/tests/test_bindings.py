@@ -322,7 +322,8 @@ def test_p10_api_surface_exposes_no_engine_state():
         return {n for n in dir(cls) if not n.startswith("_")}
 
     assert public(m.Simulation) == {
-        "add_noise_background", "add_script", "add_strategy", "add_test_agent", "audit_expected", "config",
+        "add_itch_replay", "add_noise_background", "add_script", "add_strategy", "add_test_agent", "audit_expected",
+        "config",
         "finish", "log_hash", "manifest", "now_ns", "out_dir", "run", "run_for", "run_until", "seed", "stats",
         "strategy_log"}
     assert public(m.Context) == {"book", "cancel", "log", "mass_cancel", "modify_qty_down", "now_ns", "owner",

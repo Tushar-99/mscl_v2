@@ -133,6 +133,17 @@ In the hypothetical-order replay, the strict-FIFO fill probability is lower than
 * **Pattern:** the low-priced, large-tick, retail-heavy names are lowest. This supports the ELO explanation, which
   task T-M2 still has to confirm. Details: `reports/stage6_increment1.md` §3, `runs/stage6/rc1_summary_n65.json`.
 
+**With complete data (Stage 6 increment 5, 2 Dec 2026).**
+* **Data.** The T-D1 pipeline replays each day from the start of the feed, so every order's whole history is known:
+  20 raw days, 491 symbol-days, 0 unknown references.
+* **Result.** Strict FIFO still explains only **98.17 %** of visible executions at 10:00–15:30 (13.49 M of 13.74 M),
+  essentially the figure measured with partial data.
+* **By symbol:** PFE 94.1 %, VZ 94.7 %, NFLX 95.4 %, T 95.9 %, CMCSA 96.2 %, INTC 97.0 % … TSLA 99.65 %,
+  ADBE 99.77 %.
+* **What this rules out.** The gap is not an artefact of orders resting before 09:30 being unknown, which narrows
+  T-M2 to priority classes (ELO) or reserve-refresh semantics.
+* **Source:** `runs/stage6_inc5/itch_summary.json`.
+
 **Consequence.** The matching engine must support priority classes configured per market profile (DR-21). The size
 of the gap bounds the error of an exact-queue replay that assumes pure FIFO.
 

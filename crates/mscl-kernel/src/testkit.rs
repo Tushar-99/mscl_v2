@@ -555,6 +555,9 @@ pub fn digest_hash(d: &ViewDigest) -> u64 {
 /// Records, for every feed batch, the digest each subscriber should hold after it (T-19 view check).
 pub struct AuditRecorder {
     subs: Vec<(OwnerId, Subscription)>,
+    /// Skip the (possibly long) warm phase: only the state at its end is recorded (`warm_end`).
+    pub skip_warm: bool,
+    warming: bool,
     /// (owner, feed batch) → expected digest hash; batch 0 = before any message.
     pub expected: FxHashMap<(OwnerId, u64), u64>,
 }
@@ -563,7 +566,7 @@ impl AuditRecorder {
     pub fn new(subs: Vec<(OwnerId, Subscription)>) -> Self {
         let empty = PublicBook::new();
         let expected = subs.iter().map(|(o, s)| ((*o, 0), digest_hash(&digest_expected(s, &empty)))).collect();
-        AuditRecorder { subs, expected }
+        AuditRecorder { subs, expected, skip_warm: false, warming: true }
     }
 }
 
@@ -571,7 +574,16 @@ impl crate::Recorder for AuditRecorder {
     fn wants_md(&self) -> bool {
         true
     }
+    fn warm_end(&mut self, _t: TsNs, last_batch: u64, book: &PublicBook) {
+        self.warming = false;
+        for (o, s) in &self.subs {
+            self.expected.insert((*o, last_batch), digest_hash(&digest_expected(s, book)));
+        }
+    }
     fn md_batch(&mut self, b: &mscl_md::Batch, book: &PublicBook) {
+        if self.skip_warm && self.warming {
+            return;
+        }
         for (o, s) in &self.subs {
             self.expected.insert((*o, b.id), digest_hash(&digest_expected(s, book)));
         }

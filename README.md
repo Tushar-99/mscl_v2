@@ -129,7 +129,13 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
 * **Stage 6 increment 4** (`reports/stage6_increment4.md`): event logs (Arrow IPC, byte-identical across machines)
   and run manifests (configuration hash, code identity, outputs with SHA-256). `mscl-log verify` replays a log through
   the engine.
-* **Next:** replay source in the kernel with converter task T-D1, and LOBSTER export; then Stages 7–10.
+* **Stage 6 increment 5** (`reports/stage6_increment5.md`): data pipeline for Nasdaq ITCH (T-D1), replay with
+  injection (M2) and warm start, LOBSTER export.
+  * 20 raw days decoded (11.4 billion messages) and replayed from the start of the feed: 491 clean symbol-days.
+  * Every one of 751.8 M LOBSTER rows and books equals the independent BRACE rebuild.
+  * Strategies can trade against a real day from Python (`Simulation.add_itch_replay`).
+* **Next:** Stage 6 leftovers (IEX / CHI-X converters, conformance vector files, MR-1); then Stage 7 (background
+  flow).
 * **Decisions for the user** (`implementation_roadmap.md`):
   1. data acquisition for calibrated claims (G4);
   2. Rust core vs Python fallback;
@@ -145,6 +151,9 @@ cargo build --release -p mscl-tools
 python3 python/tests/diff_engines.py                  # Rust engine vs Python reference engine
 /home/s24124/mscl_lob/.venv/bin/python python/tests/rng_crosscheck.py   # kernel RNG vs NumPy
 ./target/release/mscl-sim 2026 30 20000 4 mbo colo_typical             # simulation with test traffic: hash, throughput
+# real data (T-D1): raw ITCH day -> per-symbol Arrow tables -> replay from the feed start (integrity, trades, LOBSTER)
+./target/release/itch-ingest RAW.gz 2019-12-30 data/nasdaq/itch AAPL AMD INTC PEP
+./target/release/itch-replay data/nasdaq/itch/2019-12-30 PEP --m2-check --lobster-csv /tmp/lobster
 ./target/release/replay-check /home/s24124/mscl_lob/data/lobster_src/AMD_2025-12-08_lob10.npz
 ```
 

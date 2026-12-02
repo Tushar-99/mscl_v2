@@ -115,6 +115,7 @@ pub struct Simulation {
     ctxs: Vec<(OwnerId, Py<Context>)>,
     components: Vec<serde_json::Value>,
     out_dir: Option<PathBuf>,
+    warm: bool,
     arrow: Option<Rc<RefCell<ArrowRecorder>>>,
     manifest: Option<serde_json::Value>,
 }
@@ -159,7 +160,9 @@ impl Simulation {
             recs.push(Box::new(a));
         }
         if self.audit_on {
-            let a = Rc::new(RefCell::new(AuditRecorder::new(self.subs.clone())));
+            let mut au = AuditRecorder::new(self.subs.clone());
+            au.skip_warm = self.warm;
+            let a = Rc::new(RefCell::new(au));
             self.audit = Some(a.clone());
             recs.push(Box::new(a));
         }
@@ -290,6 +293,7 @@ impl Simulation {
             ctxs: Vec::new(),
             components: Vec::new(),
             out_dir,
+            warm: false,
             arrow: None,
             manifest: None,
         })
@@ -380,6 +384,27 @@ impl Simulation {
             "kind": format!("test_agent_{kind}"), "owner": owner, "subscription": sub_str(&sub), "latency": lat,
         }));
         Ok(owner)
+    }
+
+    /// Replay a real day from an ingested ITCH symbol table (`itch-ingest`; T-D1) with M2 semantics: strategy orders
+    /// trade against the real book, and the real stream is adjusted for what they consume (without strategy orders
+    /// this is pure replay). `warm_until_ns`: build the book silently until then; strategies start at that time and
+    /// receive a snapshot of their view (Glimpse) after their feed latency. `end_ns`: last real message time.
+    #[pyo3(signature = (path, warm_until_ns=None, end_ns=None))]
+    fn add_itch_replay(&mut self, path: PathBuf, warm_until_ns: Option<i64>, end_ns: Option<i64>) -> PyResult<()> {
+        self.before_start()?;
+        let src = mscl_data::source::ItchSource::open(&path, end_ns).map_err(PyOSError::new_err)?;
+        let sha = manifest::sha256_file(&path).map_err(|e| PyOSError::new_err(e.to_string()))?;
+        self.sim.add_replay(Box::new(src));
+        if let Some(w) = warm_until_ns {
+            self.sim.set_warm_start(w);
+            self.warm = true;
+        }
+        self.components.push(json!({
+            "kind": "itch_replay", "mode": "M2 (replay + injection)", "file": path.display().to_string(),
+            "sha256": sha, "warm_until_ns": warm_until_ns, "end_ns": end_ns,
+        }));
+        Ok(())
     }
 
     /// Exogenous messages at fixed times: a list of {"ts": ns, "msg": {...}} (the `mscl-run` JSONL schema) or its
