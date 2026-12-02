@@ -9,6 +9,7 @@ members = [
     "crates/mscl-kernel",
     "crates/mscl-io",
     "crates/mscl-data",
+    "crates/mscl-flow",
     "crates/mscl-py",
     "crates/mscl-tools",
 ]
@@ -28,6 +29,7 @@ mscl-md = { path = "crates/mscl-md" }
 mscl-kernel = { path = "crates/mscl-kernel" }
 mscl-io = { path = "crates/mscl-io" }
 mscl-data = { path = "crates/mscl-data" }
+mscl-flow = { path = "crates/mscl-flow" }
 libm = "0.2.16"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

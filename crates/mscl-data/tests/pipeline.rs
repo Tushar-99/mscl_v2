@@ -114,7 +114,8 @@ fn d02_replay_lobster_rows_and_books() {
     assert_eq!(ig.resting_at_end, 2);
     assert_eq!(ig.lobster_rows, 10);
     assert_eq!(ig.halts.get("H"), Some(&1));
-    // trades: E (aggressor buys), C (aggressor sells, at its execution price), P (hidden, aggressor buys), cross
+    // trades: E (aggressor buys), C (aggressor sells, at its execution price), P (hidden: its side field is ignored,
+    // AS-30; 100.05 is below the mid 100.055, so the aggressor is inferred to sell), cross
     let t: Vec<(&str, Option<&str>, u64, u64, i64)> =
         d.trades.iter().map(|x| (x.kind, x.aggressor, x.visible_qty, x.hidden_qty, x.notional)).collect();
     assert_eq!(
@@ -122,7 +123,7 @@ fn d02_replay_lobster_rows_and_books() {
         vec![
             ("continuous", Some("B"), 20, 0, 20 * 1_001_000),
             ("continuous", Some("S"), 10, 0, 10 * 1_000_200),
-            ("continuous", Some("B"), 0, 15, 15 * 1_000_500),
+            ("continuous", Some("S"), 0, 15, 15 * 1_000_500),
             ("cross", None, 500, 0, 500 * 1_000_300),
         ]
     );

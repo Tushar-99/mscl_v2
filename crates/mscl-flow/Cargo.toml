@@ -1,0 +1,25 @@
+[package]
+name = "mscl-flow"
+description = "Background order flow (Stage 7): the flow observer (one implementation for real and simulated event streams) and the generators M0..M4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mscl-core.workspace = true
+mscl-profile.workspace = true
+mscl-book.workspace = true
+mscl-md.workspace = true
+mscl-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true
+libm.workspace = true
+arrow-array = "60.2.0"
+arrow-schema = "60.2.0"
+arrow-ipc = { version = "60.2.0", features = ["lz4"] }
+
+[dev-dependencies]
+mscl-engine.workspace = true
+mscl-data.workspace = true

@@ -1,0 +1,118 @@
+{
+ "INTC:A": {
+  "truth": "data/flow/params/m0/INTC/truth_A.json",
+  "max_dist": 161,
+  "groups": {
+   "add_rate (i = 1\u20265, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.89,
+    "mean_rel_bias": -0.00012928589844302934,
+    "max_abs_rel_bias": 0.0006590847550272605,
+    "rel_rmse": 0.0012934023342483915,
+    "max_abs_z_bias": 2.637506764733031,
+    "gate_coverage_ge_0.8": true
+   },
+   "cancel_rate (i = 1\u20265, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.885,
+    "mean_rel_bias": 0.00012423133031339893,
+    "max_abs_rel_bias": 0.0007938945314816722,
+    "rel_rmse": 0.0016569316308449804,
+    "max_abs_z_bias": 1.9967485944124668,
+    "gate_coverage_ge_0.8": true
+   },
+   "mkt_rate (both sides)": {
+    "n_sets": 20,
+    "n_params": 2,
+    "coverage_90": 0.85,
+    "mean_rel_bias": 0.00037184650650780705,
+    "max_abs_rel_bias": 0.0004080443982376913,
+    "rel_rmse": 0.0023468356446729485,
+    "max_abs_z_bias": 0.7164596057294133,
+    "gate_coverage_ge_0.8": true
+   },
+   "mean add size": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.85,
+    "mean_rel_bias": -2.592828521989052e-06,
+    "max_abs_rel_bias": 2.592828521989052e-06,
+    "rel_rmse": 0.0003975828151883885,
+    "max_abs_z_bias": 0.02842707837042484,
+    "gate_coverage_ge_0.8": true
+   },
+   "mean mkt size": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.85,
+    "mean_rel_bias": -0.0008634898190285117,
+    "max_abs_rel_bias": 0.0008634898190285117,
+    "rel_rmse": 0.00595179300627025,
+    "max_abs_z_bias": 0.6391541156967248,
+    "gate_coverage_ge_0.8": true
+   }
+  },
+  "bootstrap_draws": 200,
+  "days_per_set": 40
+ },
+ "AMD:A": {
+  "truth": "data/flow/params/m0/AMD/truth_A.json",
+  "max_dist": 189,
+  "groups": {
+   "add_rate (i = 1\u20265, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.895,
+    "mean_rel_bias": -7.082285354459066e-05,
+    "max_abs_rel_bias": 0.00038932557657491714,
+    "rel_rmse": 0.0011443534615650007,
+    "max_abs_z_bias": 1.548581196441284,
+    "gate_coverage_ge_0.8": true
+   },
+   "cancel_rate (i = 1\u20265, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.87,
+    "mean_rel_bias": 3.5362679465916356e-05,
+    "max_abs_rel_bias": 0.00045373755695911013,
+    "rel_rmse": 0.0012605085963534697,
+    "max_abs_z_bias": 1.2914054804941577,
+    "gate_coverage_ge_0.8": true
+   },
+   "mkt_rate (both sides)": {
+    "n_sets": 20,
+    "n_params": 2,
+    "coverage_90": 0.95,
+    "mean_rel_bias": 1.3504256420293024e-05,
+    "max_abs_rel_bias": 0.0003440470336288684,
+    "rel_rmse": 0.001519082182818571,
+    "max_abs_z_bias": 1.267320721161685,
+    "gate_coverage_ge_0.8": true
+   },
+   "mean add size": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.9,
+    "mean_rel_bias": -4.06629348470442e-05,
+    "max_abs_rel_bias": 4.06629348470442e-05,
+    "rel_rmse": 0.00037435973791854273,
+    "max_abs_z_bias": 0.47628136173352126,
+    "gate_coverage_ge_0.8": true
+   },
+   "mean mkt size": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.9,
+    "mean_rel_bias": 0.0006675751305747861,
+    "max_abs_rel_bias": 0.0006675751305747861,
+    "rel_rmse": 0.004105312544209617,
+    "max_abs_z_bias": 0.7183729860567839,
+    "gate_coverage_ge_0.8": true
+   }
+  },
+  "bootstrap_draws": 200,
+  "days_per_set": 40
+ }
+}

@@ -234,6 +234,34 @@ impl PublicBook {
         self.top(side, usize::MAX, &mut v);
         v
     }
+
+    /// Levels of one side from the best outward, without allocating: (price, displayed qty, number of orders).
+    pub fn levels_iter(&self, side: Side) -> impl Iterator<Item = LevelQ> + '_ {
+        self.iter_side(side).map(|(p, l)| (*p, l.qty, l.orders.len() as u32))
+    }
+
+    /// Displayed quantity at one price (0 when the level is empty).
+    pub fn level_qty(&self, side: Side, price: Price) -> Qty {
+        self.levels[side.idx()].get(&price).map_or(0, |l| l.qty)
+    }
+
+    /// A visible order: (side, price, displayed qty).
+    pub fn order(&self, id: OrderId) -> Option<(Side, Price, Qty)> {
+        self.orders.get(&id).map(|o| (o.side, o.price, o.qty))
+    }
+
+    /// Queue position of a visible order in feed arrival order: (displayed qty ahead, orders ahead, level qty,
+    /// orders at the level). The level totals include the order itself.
+    pub fn queue_position(&self, id: OrderId) -> Option<(Qty, u32, Qty, u32)> {
+        let o = self.orders.get(&id)?;
+        let l = self.levels[o.side.idx()].get(&o.price)?;
+        let (mut q, mut n) = (0, 0u32);
+        for oid in l.orders.range(..o.rank).map(|(_, id)| id) {
+            q += self.orders[oid].qty;
+            n += 1;
+        }
+        Some((q, n, l.qty, l.orders.len() as u32))
+    }
 }
 
 /// Translate one engine event into its MBO feed message (None for private events).

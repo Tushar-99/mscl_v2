@@ -4,9 +4,11 @@
 //! * **Integrity (step 2).** Counters for unknown references, sizes above what rests, crossed or locked books by
 //!   session phase, executions away from the best, FIFO consistency (EV-07), time-stamp order, halts. Pre-data
 //!   seeds are never created: an unknown reference is an integrity failure.
-//! * **Events (step 3) and trades (step 5).** Consecutive executions (E, printable C, P) with the same time stamp and
-//!   the same resting side form one aggressor group. Each group becomes a trade row with the pre- and post-trade best
-//!   quotes.
+//! * **Events (step 3) and trades (step 5).** Consecutive executions (E, printable C, P) with the same time stamp form
+//!   one aggressor group as long as the visible ones share the resting side; hidden executions (P) join any group at
+//!   the same time stamp, because their side field is always `B` (AS-30; fixed in Stage 7 increment 1, the
+//!   increment-5 trades tables labelled hidden-only groups as seller-initiated). Each group becomes a trade row with
+//!   the pre- and post-trade best quotes; the aggressor of a hidden-only group is inferred from its average price.
 //! * **LOBSTER rows (export).** For messages at 09:30–16:00, each LOBSTER row comes with the 10-level book after it.
 //!   The conventions are BRACE `itch_to_lobster.py`:
 //!   * a replace is a deletion plus a new order;
@@ -206,8 +208,30 @@ pub struct TradeRow {
 
 struct Group {
     row: TradeRow,
-    side: Side,
+    /// Resting side of the visible executions (None while the group has only hidden executions).
+    side: Option<Side>,
     prices: Vec<i64>,
+}
+
+/// Aggressor of a group from its resting side, or, for hidden-only groups, from the average execution price against
+/// the quotes before the group (Nasdaq fills the side of non-cross `P` messages with `B` whatever the resting side;
+/// AS-30). None at the midpoint.
+fn aggressor(g: &Group) -> Option<&'static str> {
+    if let Some(s) = g.side {
+        return Some(if s == Side::Buy { "S" } else { "B" });
+    }
+    let (n, q) = (g.row.notional as i128, g.row.hidden_qty as i128);
+    if q == 0 {
+        return None;
+    }
+    let (b, a) = (g.row.pre_bid.map(|x| x.0 as i128), g.row.pre_ask.map(|x| x.0 as i128));
+    match (b, a) {
+        (_, Some(a)) if n >= a * q => Some("B"),
+        (Some(b), _) if n <= b * q => Some("S"),
+        (Some(b), Some(a)) if 2 * n > (a + b) * q => Some("B"),
+        (Some(b), Some(a)) if 2 * n < (a + b) * q => Some("S"),
+        _ => None,
+    }
 }
 
 fn best(e: &Engine, s: Side) -> Option<(i64, u64)> {
@@ -291,7 +315,7 @@ pub fn replay_day(
             g.row.n_levels = g.prices.len() as u32;
             g.row.post_bid = best(eng, Side::Buy);
             g.row.post_ask = best(eng, Side::Sell);
-            let _ = g.side;
+            g.row.aggressor = aggressor(&g);
             trades.push(g.row);
         }
     };
@@ -310,23 +334,35 @@ pub fn replay_day(
         let unknown = |t: u8, ig: &mut Integrity| *ig.unknown_ref.entry((t as char).to_string()).or_default() += 1;
 
         // ---- aggressor groups: executions with the same ts and resting side continue a group
-        let exec_side: Option<Side> = match r.typ {
+        // hidden executions (P) carry no usable side: they join any group at the same time stamp
+        let (is_exec, rest_side): (bool, Option<Side>) = match r.typ {
             b'E' | b'C' => {
                 let printable = r.typ == b'E' || r.printable == Some(true);
                 if !printable {
                     ig.non_printable_executions += 1;
                 }
                 let id = r.r#ref.unwrap();
-                eng.book().get(id).filter(|_| printable).map(|i| eng.book().node(i).side)
+                let s = eng.book().get(id).filter(|_| printable).map(|i| eng.book().node(i).side);
+                (s.is_some(), s)
             }
-            b'P' => side_of(r.side),
-            _ => None,
+            b'P' => (true, None),
+            _ => (false, None),
         };
         if want_trades {
-            let continues = matches!((&cur, exec_side), (Some(g), Some(s)) if g.row.ts == r.ts && g.side == s);
-            if !continues {
+            let continues = match &cur {
+                Some(g) if is_exec && g.row.ts == r.ts => match (g.side, rest_side) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                },
+                _ => false,
+            };
+            if continues {
+                if let (Some(g), Some(s)) = (cur.as_mut(), rest_side) {
+                    g.side.get_or_insert(s);
+                }
+            } else {
                 close_group(cur.take(), &eng, &mut trades);
-                if let Some(s) = exec_side {
+                if is_exec {
                     n_groups += 1;
                     cur = Some(Group {
                         row: TradeRow {
@@ -335,14 +371,14 @@ pub fn replay_day(
                             first_seq: r.seq,
                             last_seq: r.seq,
                             ts: r.ts,
-                            aggressor: Some(if s == Side::Buy { "S" } else { "B" }),
+                            aggressor: None,
                             min_price: i64::MAX,
                             max_price: i64::MIN,
                             pre_bid: best(&eng, Side::Buy),
                             pre_ask: best(&eng, Side::Sell),
                             ..TradeRow::default()
                         },
-                        side: s,
+                        side: rest_side,
                         prices: Vec::new(),
                     });
                 }
@@ -380,7 +416,7 @@ pub fn replay_day(
                                 ig.fifo_not_oldest += 1;
                             }
                         }
-                        if let Some(g) = cur.as_mut().filter(|_| exec_side.is_some()) {
+                        if let Some(g) = cur.as_mut().filter(|_| is_exec) {
                             let px = if r.typ == b'C' { r.price.unwrap() } else { p };
                             g.row.n_execs += 1;
                             g.row.visible_qty += q;
@@ -514,7 +550,7 @@ pub fn replay_day(
                 if let Some(s) = s {
                     both(&mut eng, &mut m2, &mut m2_mism, r.ts, &ReplayMsg::HiddenTrade { side: s, price: p, qty: q });
                 }
-                if let Some(g) = cur.as_mut().filter(|_| exec_side.is_some()) {
+                if let Some(g) = cur.as_mut().filter(|_| is_exec) {
                     g.row.n_execs += 1;
                     g.row.hidden_qty += q;
                     g.row.notional += p * q as i64;

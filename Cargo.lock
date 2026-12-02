@@ -587,6 +587,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mscl-flow"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-ipc",
+ "arrow-schema",
+ "libm",
+ "mscl-book",
+ "mscl-core",
+ "mscl-data",
+ "mscl-engine",
+ "mscl-kernel",
+ "mscl-md",
+ "mscl-profile",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mscl-io"
 version = "0.1.0"
 dependencies = [
@@ -659,6 +679,7 @@ dependencies = [
  "mscl-core",
  "mscl-data",
  "mscl-engine",
+ "mscl-flow",
  "mscl-io",
  "mscl-kernel",
  "mscl-profile",

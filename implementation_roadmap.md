@@ -7,8 +7,10 @@ a commitment.
 
 **Status as of 1 Dec 2026.**
 * Stages 1–5 are delivered as documents in this folder, supported by small exploratory probes (`analysis/`).
-* Stage 6 increment 1 (Rust matching engine and core LOB, verified on 530 real stock-days) is delivered in
-  `crates/`, `python/` and `reports/stage6_increment1.md`.
+* Stage 6 increments 1–5 (engine, kernel, market data, Python bindings, logs, ITCH pipeline and replay) are delivered
+  in `crates/`, `python/` and `reports/stage6_increment*.md`.
+* Stage 7 increment 1 (flow observer, first benchmark metrics with real-to-real bands, M0 baseline end to end) is
+  delivered in `crates/mscl-flow`, `python/mscl_v2/{bench,calib,exp}` and `reports/stage7_increment1.md`.
 
 ## Stage overview
 
@@ -29,12 +31,25 @@ S6 engine + core LOB ─► S7 background flow ─► S8 strategy API ─► S9 
 | **S4** Data sources and calibration design | `data_requirements.md`, `dataset_comparison.md`, `calibration_methodology.md`, `parameter_estimation.md`, `assumptions_and_limitations.md` | S1–S3 | **G4: data decision by the user** (acquire Databento / LOBSTER / CME, or stay development-grade); converter task T-D1 specified | 1 + procurement | ✓ Design delivered; **acquisition decision open** |
 | **S5** Benchmark and validation framework | `benchmark_design.md`, `benchmark_metrics.md`, `experimental_protocol.md`, `execution_validation.md`, `statistical_fidelity.md`, `stress_testing.md`, `strategy_testing.md`, `ablation_and_sensitivity.md`, `reproducibility_protocol.md`, `validation_checklist.md` | S1–S4 | **G5:** each metric has a definition, data, estimator, test and rule; family feasibility (`statistical_fidelity.md` §5) checked for the planned confirmation sizes | 2 | ✓ Delivered |
 | **S6** Matching engine and core LOB | Rust crates `mscl-core`, `-book`, `-engine`, `-profile`, `-kernel`, `-md`, `-replay`, `-io`, `-py`; Python reference engine; data pipeline steps 1–5 (incl. T-D1) | G2, G5 | **G6 = EXP-1 pass:** T-1…T-19; fuzzing; differential tests; replay conformance RC-1 / RC-2 on all 23 ITCH days; EXP-13 engine-only throughput ≥ 1 M msg/s/core | 8–10 | ◐ **Increments 1–5 done (1–2 Dec):** core, profile, book, engine, tools, Python reference (`reports/stage6_increment1.md`); kernel and market-data publisher (`reports/stage6_increment2.md`); Python bindings (`reports/stage6_increment3.md`); event logs and run manifests (`reports/stage6_increment4.md`); ITCH pipeline T-D1, replay M1 / M2 with warm start, LOBSTER export (`reports/stage6_increment5.md`). G6 items met except T-18 / T-19 (Stage 8) and differential 10⁷. Open: IEX / CHI-X converters, JSONL conformance vectors, MR-1 |
-| **S7** Background flow and participants | `mscl-flow` (M0–M4 generators, cancel C1 / C2, hidden, L-B, L-C); `calib/` estimators; EXP-2a synthetic recovery; development screens of EXP-2 / 3 | G6, S3, S4 | **G7:** EXP-2a coverage ≥ 0.8; no runaways; M-BS / M-OF Tier A pass on development data for the selected model (development-grade) | 8–12 | Not started |
+| **S7** Background flow and participants | `mscl-flow` (M0–M4 generators, cancel C1 / C2, hidden, L-B, L-C); `calib/` estimators; EXP-2a synthetic recovery; development screens of EXP-2 / 3 | G6, S3, S4 | **G7:** EXP-2a coverage ≥ 0.8; no runaways; M-BS / M-OF Tier A pass on development data for the selected model (development-grade) | 8–12 | ◐ **Increment 1 done (2 Dec):** flow observer (one implementation for real and simulated streams), flow tables for all 491 symbol-days, 12 metrics with R2R bands, M0 generator and estimator, M0 recovery and development screen (`reports/stage7_increment1.md`). Plan of increments below |
 | **S8** Strategy API and execution reporting | `mscl-py` Context, Python API, reference strategies, Gymnasium adapter, accounting, risk checks; exact-replay hypothetical-order tool generalised; EXP-5 on development data | G6, G7 | **G8:** T-16…T-19 pass; EXP-5 Tier A on development data; reference strategies run end to end in M2 / M3 | 4–6 | Not started |
 | **S9** Empirical calibration and independent validation | Acquired data ingested; S1–S7 calibration on the calibration block; pre-registration; frozen confirmation runs of EXP-2…7, 11, 12 | G7, G8, **G4 data** | **G9:** pre-registered confirmation; validated envelope published; failures documented; decision register updated | 6–10 (+ compute) | Not started; blocked by G4 |
 | **S10** Stress testing and robustness | Regime sets, ST-01…ST-15, EXP-8, EXP-9, EXP-10; strategy-report generator; first external strategy onboarded; E-7 shadow protocol ready | G9 | **G10:** grounded scenarios validated (EXP-8); robustness reports for reference strategies; E-7 run for at least one real strategy before any deployment claim | 4–6 | Not started |
 
 Total to G10: about 40–55 pw, plus data procurement and compute (`computational_requirements.md`).
+
+## Stage 7 increments
+
+Each increment ends with its tests, a report (`reports/stage7_increment<n>.md`) and a commit on the user's approval.
+
+| Increment | Content | Validation |
+|---|---|---|
+| 1 | Flow observer (`mscl-flow::observe`): event, order-lifetime and grid tables from public events, identical for real and simulated streams; `flow-extract`, `flow-sim`; first metrics (Tier A M-BS-01…04, 10, M-OF-05, 07, 11; Tier B M-OF-01, 03, 04, 06) and R2R bands; M0 generator, estimator, recovery and development screen | O-1…O-3, M0-1…M0-4, PF-1…PF-5; M0 recovery (EXP-2a in miniature); M0 screen against R2R bands |
+| 2 | M1: seasonality s_e, queue-reactive baselines μ_e(x) on state cells (occupation-time MLE), cancellation C2 (planned lifetimes, fleeting and patient mixture, reactive hazard), hidden adds (HADD) with AS-09 lifetimes, unconditional marks with replace pairs; thinning sampler with stability counters | Recovery of μ, s, C2 through the engine; held-out likelihood M1 vs M0; screen |
+| 3 | M2–M4: state-dependent marks (eq. 7), Hawkes excitation on the fixed decay grid with branching EM, flow memory M_t (θ_e) with the placebo test; ρ(Γ) check, runaway monitor | Recovery; held-out likelihood ladder; time-rescaling GOF; screen |
+| 4 | Closed-loop calibration: S2 diagnostics, S3 indirect inference of scale parameters, hidden flow by simulated moments (eq. 9); C1 vs C2 by queue-advance curves (EXP-5 preview) | Correction sizes (≤ 1.5×), J-statistics |
+| 5 | EXP-2a in full (20 datasets × 2 regimes, S1–S6 with bootstrap); development screens EXP-2 / 3 for M0–M4; model selection (`order_flow_models.md` §8) → G7 | G7 |
+| 6 | L-B metaorders and L-C market makers, only if the screen shows sign-memory or withdrawal failures (Experiment 12 rule) | EXP-12 screen |
 
 ## Open tasks referenced in the documents
 

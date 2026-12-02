@@ -182,3 +182,21 @@ raw real-order fill rates (`execution_validation.md` §2).
 | HF datasets (TRADES-LOB, LOBench A-share, crypto L2) | processed | various |
 
 Details and suitability are in `../dataset_comparison.md`.
+
+## EV-11 Replaces and midpoint hidden executions changed between eras (Stage 7 increment 1)
+
+From the flow tables of all 491 symbol-days (20 raw ITCH days, whole feed; `runs/stage7_inc1/flow_extract_summary.json`):
+
+| Year | Replace legs per add | Hidden-only aggressor groups at the exact midpoint (side unidentifiable, AS-30) |
+|---|---|---|
+| 2019 | 0.131 | 6.8 % |
+| 2020 | 0.141 | 6.5 % |
+| 2021 | 0.157 | 7.7 % |
+| 2025 | 0.476 | 13.7 % |
+| 2026 | 0.518 | 8.9 % |
+
+**Consequences:**
+* Calibration within era (`calibration_methodology.md` §9) is necessary for the replace mark: about half of all
+  adds in 2025–26 are the second leg of a replace, against about one in seven in 2019–21.
+* Side-based flow statistics (sign memory, sweeps by aggressor side) lose 7–14 % of aggressor groups; this is a
+  property of public Nasdaq data, not of the simulator.

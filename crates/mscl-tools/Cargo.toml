@@ -15,6 +15,7 @@ mscl-engine.workspace = true
 mscl-kernel.workspace = true
 mscl-io.workspace = true
 mscl-data.workspace = true
+mscl-flow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
@@ -54,3 +55,11 @@ path = "src/bin/itch_ingest.rs"
 [[bin]]
 name = "itch-replay"
 path = "src/bin/itch_replay.rs"
+
+[[bin]]
+name = "flow-extract"
+path = "src/bin/flow_extract.rs"
+
+[[bin]]
+name = "flow-sim"
+path = "src/bin/flow_sim.rs"

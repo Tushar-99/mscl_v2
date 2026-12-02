@@ -150,7 +150,7 @@ simulation:
 
 | Model | Content | Role |
 |---|---|---|
-| M0 | Poisson / CST: rates by distance from the best; uniform-random cancellation; unconditional sizes [cont2010stochastic; smith2003statistical] | Baseline B-POI |
+| M0 | Poisson / CST: rates by distance from the best; uniform-random cancellation; unconditional sizes [cont2010stochastic; smith2003statistical]. **Implemented** (Stage 7 increment 1, `crates/mscl-flow/src/m0.rs`): distances in ticks from the *opposite* best as in CST, so adds never cross and the total add rate is state-free; whole-order cancels at a per-order rate θ_s(i); market orders walk the book | Baseline B-POI |
 | M1 | Order-level QR: μ_e(x) on queue states; C1 or C2 cancellations; unconditional marks [huang2015simulating] | Baseline B-QR |
 | M2 | M1 + state-dependent marks (offsets, sizes, MKT sizes) [bodor2024novel] | |
 | M3 | M2 + Hawkes excitation (QR-Hawkes) [wu2019queue; morariupatrichi2022state] | |

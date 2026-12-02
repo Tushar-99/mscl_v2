@@ -1,7 +1,7 @@
 # Validation checklist
 
 This is the gate-by-gate checklist referenced by the requirements (V-xx) and the roadmap (gates G1…G10). An item is ticked only
-with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated after Stage 6 increment 5):
+with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated after Stage 7 increment 1):
 * ✓ = done;
 * ◐ = partial;
 * ☐ = open.
@@ -30,7 +30,7 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 | # | Item | Status | Evidence |
 |---|---|---|---|
 | V-MECH-1 | Each rule tagged EX / REG / DATA / SIM / UNV | ✓ | `lob_mechanics.md` |
-| V-MECH-2 | Current compliance date of the $0.005 increment (after Release 34-105656) | ☐ | T-M1 |
+| V-MECH-2 | Current compliance date of the $0.005 increment (after Release 34-105656) | ◐ | For the data on hand: no half-penny quoting by any sample stock on any of the 20 days through 12 Jun 2026 (≤ 0.02 % of adds off the $0.01 grid, none on a half-penny; `runs/stage7_inc1/tick_check.txt`). The rule's compliance date itself is still unverified (T-M1) |
 | V-MECH-3 | Round-lot tier effective date for the simulated days | ☐ | T-M1 |
 | V-MECH-4 | Reserve-refresh priority semantics in ITCH | ☐ | T-M1 |
 | V-MECH-5 | LULD doubling windows (sources differ) | ☐ | T-M1 |
@@ -46,7 +46,7 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 | V-DATA-2 | Dataset comparison and recommendation | ✓ | `dataset_comparison.md` |
 | V-DATA-3 | **Acquisition decision** | ☐ | user decision (roadmap) |
 | V-DATA-4 | Converter extensions T-D1 implemented and tested | ☐ | S6 |
-| V-DATA-5 | Integrity reports for every ingested stock-day; quarantine list | ☐ | pipeline step 2 |
+| V-DATA-5 | Integrity reports for every ingested stock-day; quarantine list | ◐ | Nasdaq ITCH: integrity report for all 491 symbol-days, all clean (`runs/stage6_inc5/itch_summary.json`); flow tables for all 491, 0 anomalies (`runs/stage7_inc1/flow_extract_summary.json`). IEX / CHI-X open |
 | V-DATA-6 | Split blocks defined; confirmation days untouched (access log) | ☐ | `calibration_methodology.md` §2 |
 | V-DATA-7 | Licences and redistribution terms recorded | ☐ | `reproducibility_protocol.md` §2 |
 
@@ -65,7 +65,7 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| V-CAL-1 | EXP-2a recovery: coverage ≥ 0.8 for identified groups | ☐ | |
+| V-CAL-1 | EXP-2a recovery: coverage ≥ 0.8 for identified groups | ◐ | M0 baseline: 20 datasets × 40 days × 2 regimes (INTC, AMD) through the engine; coverage 0.85–0.95 for every group, bias ≤ 0.1 % (`runs/stage7_inc1/m0_recovery.json`). Full EXP-2a for the selected model: Stage 7 increment 5 |
 | V-CAL-2 | Every parameter has a provenance record | ☐ | `calibration_methodology.md` §11 |
 | V-CAL-3 | Closed-loop diagnostics reported; indirect-inference corrections ≤ 1.5× or flagged | ☐ | |
 | V-CAL-4 | Simulated-moment J-statistics and moment fit tables | ☐ | |
@@ -78,7 +78,7 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 | # | Item | Status | Evidence |
 |---|---|---|---|
 | V-BENCH-1 | Every metric has a definition, motivation, data, estimation, simulation, comparison, acceptance and limitations | ✓ | `benchmark_metrics.md` (shared conventions + rows) |
-| V-BENCH-2 | R2R bands computed on held-out days | ☐ | |
+| V-BENCH-2 | R2R bands computed on held-out days | ◐ | Development bands (Stage 7 increment 1): 12 metrics × 4 development stocks × 2 eras on the 20 sample days (`runs/stage7_inc1/m0_screen.json`). One regime class per era (too few days for volatility terciles); confirmation bands need acquired days (G4) |
 | V-BENCH-3 | Family feasibility check (minimum achievable adjusted p < α) | ☐ | `statistical_fidelity.md` §5 |
 | V-BENCH-4 | Pre-registration frozen (SHA-256) before confirmation runs | ☐ | `reproducibility_protocol.md` §5 |
 | V-BENCH-5 | Tier A metrics: pass / fail with power stated | ☐ | |

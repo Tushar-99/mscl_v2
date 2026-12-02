@@ -33,16 +33,16 @@ mscl_v2/
 │   ├── mscl-profile/            market-profile schema, tick / lot tables, fee schedules (serde + validation)
 │   ├── mscl-kernel/             discrete-event kernel: event queue, clocks, latency models, RNG streams
 │   ├── mscl-md/                 market-data publisher: MBO feed, MBP-N / L1 builders, per-subscriber delivery
-│   ├── mscl-flow/               background population: intensities, thinning, marks, cancel models, L-B, L-C
+│   ├── mscl-flow/               background population: intensities, thinning, marks, cancel models, L-B, L-C; since Stage 7 increment 1 the flow observer (`observe`, `tables`) and the M0 baseline (`m0`)
 │   ├── mscl-replay/             MBO replay sources (LOBSTER / ITCH-derived Arrow), M2 injection, hypothetical tracker; implemented in Stage 6 increment 5 as `mscl-data` (ITCH decoding, tables, replay source, LOBSTER export), kernel replay sources with warm start, and `Engine::replay_m2`
 │   ├── mscl-io/                 Arrow IPC writers / readers, run manifests, hashing
 │   └── mscl-py/                 PyO3 bindings (Simulation, Context, messages, replay utilities); implemented in Stage 6 increment 3 as `mscl_v2._core` (maturin, `pyproject.toml`)
 ├── python/mscl_v2/
 │   ├── api/                     Strategy protocol, Context wrapper, reference strategies, Gymnasium adapter
 │   ├── data/                    ingestion → event tables, integrity checks, manifests (pipeline steps 1–5)
-│   ├── calib/                   seasonality, EM (QR + Hawkes), flow memory, marks, Cox / competing risks, SMM, bootstrap
-│   ├── bench/                   metric implementations (M-*), R2R bands, scorecards, plots
-│   ├── exp/                     experiment drivers EXP-1…13, pre-registration helpers
+│   ├── calib/                   seasonality, EM (QR + Hawkes), flow memory, marks, Cox / competing risks, SMM, bootstrap (increment 1: `m0.py`)
+│   ├── bench/                   metric implementations (M-*), R2R bands, scorecards, plots (increment 1: `tables.py`, `metrics.py`, `r2r.py`)
+│   ├── exp/                     experiment drivers EXP-1…13, pre-registration helpers (increment 1: `m0_screen.py`, `m0_recovery.py`)
 │   ├── ref_engine/              pure-Python reference matching engine (oracle)
 │   └── cluster/                 SLURM array launchers, task pools (patterns from mscl_lob/scripts)
 ├── configs/                     profiles/, latency/, fees/, experiments/
@@ -107,6 +107,12 @@ loop:
 * **Per-subscriber logs.** Delivered messages (optionally sampled), actions, execution reports.
 * **Metric hooks.** Streaming accumulators for the cheap metrics (rates, spread histograms), so that the full logs
   need not be re-read for every metric. Expensive metrics read the logs offline.
+* **Flow tables** (Stage 7 increment 1, `crates/mscl-flow`). The flow observer reads only the public events of any
+  engine stream, real replay or simulation, and writes `<stem>.flow.arrow` (one row per book-changing feed event,
+  executions grouped by aggressor, with the book state before it), `<stem>.orders.arrow` (order lifetimes) and
+  `<stem>.grid.arrow` (100-ms book samples), plus exact exposure integrals in `<stem>.flow.json`. Estimators and
+  metrics read only these tables, so real and simulated statistics come from one implementation. As a kernel
+  `Recorder` it records simulations live; `flow-extract` and `flow-sim` are the command-line front ends.
 * **Exports.** LOBSTER-format message + 10-level book files from any log, for LOB-Bench comparability (M-DG-02) and
   for the external-baseline scoring path inherited from `mscl_lob/baselines/common/lobbook.py`.
 * **Implemented** (Stage 6 increment 4, `crates/mscl-io`; `reports/stage6_increment4.md`).

@@ -108,7 +108,7 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
 | A-xx | Ablations | `ablation_and_sensitivity.md` |
 | T-D1, T-M1, … | Open tasks | `implementation_roadmap.md` |
 
-## Status and decisions needed (1 Dec 2026)
+## Status and decisions needed (2 Dec 2026)
 
 * **Delivered:** Stages 1–5 (documents) and the exploratory probes.
 * **Stage 6 increment 1** (`reports/stage6_increment1.md`):
@@ -134,8 +134,15 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
   * 20 raw days decoded (11.4 billion messages) and replayed from the start of the feed: 491 clean symbol-days.
   * Every one of 751.8 M LOBSTER rows and books equals the independent BRACE rebuild.
   * Strategies can trade against a real day from Python (`Simulation.add_itch_replay`).
-* **Next:** Stage 6 leftovers (IEX / CHI-X converters, conformance vector files, MR-1); then Stage 7 (background
-  flow).
+* **Stage 7 increment 1** (`reports/stage7_increment1.md`): the measurement layer for the background flow and the
+  first model, end to end.
+  * Flow observer (`crates/mscl-flow`): one implementation turns a real replay or a simulation into event,
+    order-lifetime and book-grid tables; identical tables for a run observed live and replayed.
+  * Flow tables for all 491 real symbol-days; 12 benchmark metrics with real-to-real bands on 4 development stocks.
+  * M0 (Poisson baseline): generator, estimator, recovery through the engine, and a development screen. M0 fails
+    the lifetime, timing, sweep and cancel-position metrics, as a baseline should.
+* **Next:** Stage 7 increment 2 (M1: seasonality, queue-reactive baselines, fleeting cancellations, hidden flow).
+  Stage 6 leftovers (IEX / CHI-X converters, conformance vector files, MR-1) remain open.
 * **Decisions for the user** (`implementation_roadmap.md`):
   1. data acquisition for calibrated claims (G4);
   2. Rust core vs Python fallback;
@@ -155,6 +162,9 @@ python3 python/tests/diff_engines.py                  # Rust engine vs Python re
 ./target/release/itch-ingest RAW.gz 2019-12-30 data/nasdaq/itch AAPL AMD INTC PEP
 ./target/release/itch-replay data/nasdaq/itch/2019-12-30 PEP --m2-check --lobster-csv /tmp/lobster
 ./target/release/replay-check /home/s24124/mscl_lob/data/lobster_src/AMD_2025-12-08_lob10.npz
+# background flow (Stage 7): real day -> flow tables; M0 fit; closed loop from the real 09:45 book
+./target/release/flow-extract data/nasdaq/itch/2019-12-30 PEP data/flow/real/2019-12-30
+./target/release/flow-sim data/nasdaq/itch/2019-12-30 PEP --model m0 --params M0.json --from 09:45 --to 15:45 --seed 1 --out /tmp/pep_m0
 ```
 
 ## Python quick start (Stage 6 increment 3)

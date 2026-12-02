@@ -92,6 +92,17 @@ raw feed ─1─► ingest ─2─► integrity ─3─► events ─4─► boo
   logs.
 * **Not yet done:** IEX DEEP+ and CHI-X still use the BRACE rebuilds.
 
+**Steps 3–5 as estimation and benchmark input** (Stage 7 increment 1; `crates/mscl-flow`;
+`reports/stage7_increment1.md`): `flow-extract` replays a symbol-day and records it with the flow observer, the code
+that also records simulations. Outputs in `data/flow/real/<date>/<SYM>.*`:
+* `flow.arrow`: one row per book-changing event (ADD / CANCEL / PCANCEL / MKT aggressor group), with offsets, queue
+  position, age and the book state before it;
+* `orders.arrow`: order lifetimes;
+* `grid.arrow`: the book every 100 ms;
+* `flow.json`: counts and exact exposure integrals.
+
+All 491 symbol-days were extracted on n65, all clean (`runs/stage7_inc1/flow_extract_summary.json`).
+
 **Storage.** Raw files stay read-only where they are (`/wd/users/s24124/BRACE/data/...` on n65). Derived event
 tables live in `mscl_v2/data/<venue>/<stock>/<date>.parquet` with a manifest of hashes.
 
