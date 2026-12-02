@@ -126,7 +126,10 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
     machines.
 * **Stage 6 increment 3** (`reports/stage6_increment3.md`): Python bindings (`mscl_v2._core`). Python strategies
   run inside the Rust simulation; a Python twin of a Rust strategy gives a bitwise-identical event log.
-* **Next:** Arrow I/O and run manifests, replay source in the kernel with converter task T-D1; then Stages 7–10.
+* **Stage 6 increment 4** (`reports/stage6_increment4.md`): event logs (Arrow IPC, byte-identical across machines)
+  and run manifests (configuration hash, code identity, outputs with SHA-256). `mscl-log verify` replays a log through
+  the engine.
+* **Next:** replay source in the kernel with converter task T-D1, and LOBSTER export; then Stages 7–10.
 * **Decisions for the user** (`implementation_roadmap.md`):
   1. data acquisition for calibrated claims (G4);
   2. Rust core vs Python fallback;
@@ -174,6 +177,10 @@ sim.run_for(10 * m.NS_PER_S)
 sim.finish()
 print(sim.stats()["agents"], sim.config()["components"])
 ```
+
+To keep the run: `m.Simulation(seed=1, out_dir="runs/my_run")`. `finish()` then writes the event log, the
+strategies' `ctx.log` records and `manifest.json`. Read them with `mscl_v2.io.load_run("runs/my_run")` (needs pyarrow),
+and check them with `target/release/mscl-log verify runs/my_run`.
 
 ## Reproduce the probes
 

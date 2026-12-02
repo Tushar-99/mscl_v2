@@ -103,6 +103,21 @@ preregistration: <doc path, sha256>   # if confirmatory
 deviations: []
 ```
 
+**As implemented** (Stage 6 increment 4, `crates/mscl-io/src/manifest.rs`; `reports/stage6_increment4.md` §1.2).
+* **Format.** The manifest is JSON (`manifest.json`, format `mscl_v2.run_manifest/1`).
+* **Two identifiers.**
+  * `config_sha256`, the SHA-256 of the canonical configuration JSON, is the idempotency key for merging results.
+    Python recomputes it with `mscl_v2.io.config_sha256`.
+  * `run_id` is a random UUID for the execution.
+* **`code`.** It holds the commit, the dirty flag and `source_sha256` (every build source file, from `build.rs`), so
+  runs from uncommitted code are still identified.
+* **Python strategies.** The configuration records each strategy's source file and its SHA-256.
+* **Not yet filled.** `parameters`, `data` and `preregistration` wait for Stage 7, T-D1 and Stage 9.
+* **Verification.**
+  * `mscl-log check DIR` re-hashes every output.
+  * `mscl-log verify DIR` replays the arrivals through the engine.
+  * Results are never overwritten: the writer refuses a non-empty directory.
+
 ## 5. Pre-registration
 
 * **Before any confirmatory run** (Experiments 2–11 on confirmation data), freeze the following as a markdown file

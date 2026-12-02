@@ -323,7 +323,8 @@ def test_p10_api_surface_exposes_no_engine_state():
 
     assert public(m.Simulation) == {
         "add_noise_background", "add_script", "add_strategy", "add_test_agent", "audit_expected", "config",
-        "finish", "log_hash", "now_ns", "run", "run_for", "run_until", "seed", "stats", "strategy_log"}
+        "finish", "log_hash", "manifest", "now_ns", "out_dir", "run", "run_for", "run_until", "seed", "stats",
+        "strategy_log"}
     assert public(m.Context) == {"book", "cancel", "log", "mass_cancel", "modify_qty_down", "now_ns", "owner",
                                  "replace", "rng", "set_timer", "submit"}
     assert public(m.BookView) == {"best", "digest", "feed_seq", "last_trade", "levels", "mid", "orders_at",

@@ -14,17 +14,19 @@ mod objects;
 
 use agent::{sub_str, BookView, Context, PyAgent};
 use mscl_core::*;
+use mscl_io::{manifest, ArrowRecorder, IoOptions, OutputFile};
 use mscl_kernel::latency::LatencyProfile;
 use mscl_kernel::rng::streams;
 use mscl_kernel::testkit::{AuditRecorder, ChaosAgent, PoissonNoise, TwinQuoter};
 use mscl_kernel::{AgentCfg, Fanout, HashRecorder, Recorder, Sim, SimConfig, Subscription};
 use mscl_profile::Profile;
 use objects::{ExecReport, MarketData, TradePrint};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
 use serde_json::json;
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 fn value_err(e: impl std::fmt::Display) -> PyErr {
@@ -112,6 +114,9 @@ pub struct Simulation {
     subs: Vec<(OwnerId, Subscription)>,
     ctxs: Vec<(OwnerId, Py<Context>)>,
     components: Vec<serde_json::Value>,
+    out_dir: Option<PathBuf>,
+    arrow: Option<Rc<RefCell<ArrowRecorder>>>,
+    manifest: Option<serde_json::Value>,
 }
 
 impl Simulation {
@@ -147,6 +152,12 @@ impl Simulation {
         if let Some(h) = &self.hash {
             recs.push(Box::new(h.clone()));
         }
+        if let Some(d) = &self.out_dir {
+            let a = ArrowRecorder::create(d, IoOptions::default()).map_err(PyOSError::new_err)?;
+            let a = Rc::new(RefCell::new(a));
+            self.arrow = Some(a.clone());
+            recs.push(Box::new(a));
+        }
         if self.audit_on {
             let a = Rc::new(RefCell::new(AuditRecorder::new(self.subs.clone())));
             self.audit = Some(a.clone());
@@ -157,6 +168,77 @@ impl Simulation {
         }
         self.sim.start();
         self.take_err()
+    }
+
+    fn stats_value(&self) -> serde_json::Value {
+        let agents: Vec<_> =
+            (1..=self.sim.n_agents() as u32).map(|o| json!({"owner": o, "stats": self.sim.agent_stats(o)})).collect();
+        json!({
+            "now_ns": self.sim.now(), "kernel": self.sim.stats, "engine": self.sim.engine().stats,
+            "feed_batches": self.sim.publisher().batches(), "agents": agents,
+        })
+    }
+
+    fn config_value(&self, py: Python<'_>) -> PyResult<serde_json::Value> {
+        // Python strategies are reproducible only if they do not depend on str-hash order (sets of str):
+        // the interpreter version and PYTHONHASHSEED are part of the record.
+        let version: String = py.import("sys")?.getattr("version")?.extract()?;
+        let hashseed: Option<String> =
+            py.import("os")?.getattr("environ")?.call_method1("get", ("PYTHONHASHSEED",))?.extract()?;
+        Ok(json!({
+            "seed": self.seed, "run": self.run, "start_ns": self.start_ns, "profile": self.profile,
+            "components": self.components, "hash": self.hash.is_some(), "audit": self.audit_on,
+            "mscl_v2_version": env!("CARGO_PKG_VERSION"),
+            "python": {"version": version, "PYTHONHASHSEED": hashseed},
+        }))
+    }
+
+    /// Close the event log, write the strategies' `ctx.log` records and `manifest.json`.
+    fn write_run(&mut self, py: Python<'_>) -> PyResult<()> {
+        let (Some(a), Some(dir)) = (self.arrow.clone(), self.out_dir.clone()) else { return Ok(()) };
+        let mut outputs = a.borrow_mut().finish().map_err(PyOSError::new_err)?;
+        // strategy logs: one JSON object per line, {"owner": o, ...fields}, keys sorted
+        let dumps = py.import("json")?.getattr("dumps")?;
+        let kw = PyDict::new(py);
+        kw.set_item("sort_keys", true)?;
+        let mut text = String::new();
+        let mut rows = 0u64;
+        for (owner, c) in &self.ctxs {
+            for rec in c.bind(py).borrow().logs.bind(py).iter() {
+                let d = PyDict::new(py);
+                d.set_item("owner", owner)?;
+                d.update(rec.cast::<PyDict>()?.as_mapping())?;
+                let line: String = dumps.call((d,), Some(&kw))?.extract()?;
+                text.push_str(&line);
+                text.push('\n');
+                rows += 1;
+            }
+        }
+        let p = dir.join("strategy_logs.jsonl");
+        std::fs::write(&p, &text).map_err(|e| PyOSError::new_err(e.to_string()))?;
+        outputs.push(OutputFile {
+            name: "strategy_logs".into(),
+            path: "strategy_logs.jsonl".into(),
+            rows,
+            bytes: text.len() as u64,
+            sha256: manifest::sha256_bytes(text.as_bytes()),
+        });
+        let config = self.config_value(py)?;
+        let stats = self.stats_value();
+        let h = self.hash.as_ref().map(|h| h.borrow().hex());
+        let m = manifest::write_manifest(
+            &dir,
+            manifest::ManifestInput {
+                config: &config,
+                outputs: &outputs,
+                event_log_sha256: h.as_deref(),
+                stats: &stats,
+                extra: json!({}),
+            },
+        )
+        .map_err(PyOSError::new_err)?;
+        self.manifest = Some(m);
+        Ok(())
     }
 
     fn add_agent_box(&mut self, agent: Box<dyn mscl_kernel::Agent>, lat: LatencyProfile, sub: Subscription) -> OwnerId {
@@ -171,7 +253,8 @@ impl Simulation {
     /// `profile`: None / "nasdaq_equity" or a JSON market profile. `hash=True` keeps a SHA-256 of the full event
     /// log (determinism checks). `audit=True` records the expected view of every subscriber (tests only).
     #[new]
-    #[pyo3(signature = (profile=None, seed=0, run=0, start_ns=34_200_000_000_000, first_order_id=1, hash=false, audit=false))]
+    #[pyo3(signature = (profile=None, seed=0, run=0, start_ns=34_200_000_000_000, first_order_id=1, hash=false, audit=false, out_dir=None))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         profile: Option<&str>,
         seed: u64,
@@ -180,6 +263,7 @@ impl Simulation {
         first_order_id: u64,
         hash: bool,
         audit: bool,
+        out_dir: Option<PathBuf>,
     ) -> PyResult<Self> {
         let profile = match profile.map(str::trim) {
             None | Some("nasdaq_equity") => Profile::nasdaq_equity(),
@@ -205,6 +289,9 @@ impl Simulation {
             subs: Vec::new(),
             ctxs: Vec::new(),
             components: Vec::new(),
+            out_dir,
+            arrow: None,
+            manifest: None,
         })
     }
 
@@ -224,14 +311,20 @@ impl Simulation {
         let sub = parse_subscription(subscription)?;
         let owner = self.sim.n_agents() as u32 + 1;
         let rng = strategy_rng(py, self.seed, self.run, owner)?;
-        let name: String = strategy.bind(py).get_type().name()?.extract()?;
+        let ty = strategy.bind(py).get_type();
+        let name: String = ty.name()?.extract()?;
+        let module: Option<String> = ty.getattr("__module__").ok().and_then(|m| m.extract().ok());
+        // the strategy's source file and its SHA-256 identify the strategy code in the run record
+        let file: Option<String> =
+            py.import("inspect")?.getattr("getsourcefile")?.call1((ty,)).ok().and_then(|f| f.extract().ok());
+        let src_sha = file.as_ref().and_then(|f| std::fs::read(f).ok()).map(|b| manifest::sha256_bytes(&b));
         let (agent, ctx) = PyAgent::new(py, strategy, owner, sub, rng, batch, self.err.clone())?;
         let got = self.add_agent_box(Box::new(agent), lat.clone(), sub);
         debug_assert_eq!(got, owner);
         self.ctxs.push((owner, ctx));
         self.components.push(json!({
-            "kind": "python_strategy", "owner": owner, "class": name, "subscription": sub_str(&sub),
-            "batch": batch, "latency": lat,
+            "kind": "python_strategy", "owner": owner, "class": name, "module": module, "source_file": file,
+            "source_sha256": src_sha, "subscription": sub_str(&sub), "batch": batch, "latency": lat,
         }));
         Ok(owner)
     }
@@ -329,8 +422,9 @@ impl Simulation {
         self.run_until(py, t)
     }
 
-    /// Call every strategy's `on_end` (at the current time). No further runs.
-    fn finish(&mut self) -> PyResult<()> {
+    /// Call every strategy's `on_end` (at the current time). No further runs. With `out_dir`, also close the
+    /// event log and write `strategy_logs.jsonl` and `manifest.json`.
+    fn finish(&mut self, py: Python<'_>) -> PyResult<()> {
         self.healthy()?;
         if self.finished {
             return Ok(());
@@ -338,7 +432,21 @@ impl Simulation {
         self.start_if_needed()?;
         self.sim.finish();
         self.finished = true;
-        self.take_err()
+        self.take_err()?;
+        self.write_run(py)
+    }
+
+    /// The manifest written by `finish()` (None without `out_dir` or before `finish`).
+    fn manifest(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        match &self.manifest {
+            None => Ok(None),
+            Some(m) => Ok(Some(py.import("json")?.getattr("loads")?.call1((m.to_string(),))?.unbind())),
+        }
+    }
+
+    #[getter]
+    fn out_dir(&self) -> Option<PathBuf> {
+        self.out_dir.clone()
     }
 
     #[getter]
@@ -356,28 +464,13 @@ impl Simulation {
 
     /// Kernel, engine and per-strategy counters (aggregate counts only).
     fn stats(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let agents: Vec<_> =
-            (1..=self.sim.n_agents() as u32).map(|o| json!({"owner": o, "stats": self.sim.agent_stats(o)})).collect();
-        let v = json!({
-            "now_ns": self.sim.now(), "kernel": self.sim.stats, "engine": self.sim.engine().stats,
-            "feed_batches": self.sim.publisher().batches(), "agents": agents,
-        });
+        let v = self.stats_value();
         Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
     }
 
     /// Configuration record of the run (seed, profile, every component with its latency and subscription).
     fn config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        // Python strategies are reproducible only if they do not depend on str-hash order (sets of str):
-        // the interpreter version and PYTHONHASHSEED are part of the record.
-        let version: String = py.import("sys")?.getattr("version")?.extract()?;
-        let hashseed: Option<String> =
-            py.import("os")?.getattr("environ")?.call_method1("get", ("PYTHONHASHSEED",))?.extract()?;
-        let v = json!({
-            "seed": self.seed, "run": self.run, "start_ns": self.start_ns, "profile": self.profile,
-            "components": self.components, "hash": self.hash.is_some(), "audit": self.audit_on,
-            "mscl_v2_version": env!("CARGO_PKG_VERSION"),
-            "python": {"version": version, "PYTHONHASHSEED": hashseed},
-        });
+        let v = self.config_value(py)?;
         Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
     }
 

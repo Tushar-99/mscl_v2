@@ -109,6 +109,14 @@ loop:
   need not be re-read for every metric. Expensive metrics read the logs offline.
 * **Exports.** LOBSTER-format message + 10-level book files from any log, for LOB-Bench comparability (M-DG-02) and
   for the external-baseline scoring path inherited from `mscl_lob/baselines/common/lobbook.py`.
+* **Implemented** (Stage 6 increment 4, `crates/mscl-io`; `reports/stage6_increment4.md`).
+  * **Tables.** Six Arrow IPC files per run: `arrivals`, `events` (all engine output, including hidden executions),
+    `batches`, `deliveries`, `actions`, `reports`. The run's `manifest.json` lists them.
+  * **Compression.** LZ4 frame instead of zstd: pure Rust, so the static musl builds need no C toolchain.
+  * **Size.** 20.9 bytes per engine event, which meets the estimate above.
+  * **Properties.** The files are byte-identical across machines and builds. `mscl-log verify` replays the arrivals
+    through the engine and checks every logged event.
+  * **Not yet done.** LOBSTER export moves to the replay increment. Metric hooks come with the first Stage 7 metrics.
 
 ## 6. Configuration and experiments
 

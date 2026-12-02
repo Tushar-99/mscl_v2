@@ -408,6 +408,8 @@ pub trait Recorder {
     fn md_batch(&mut self, _b: &Batch, _book: &PublicBook) {}
     fn delivery(&mut self, _owner: OwnerId, _t: TsNs, _engine_ts: TsNs, _kind: DeliveryKind, _n_msgs: usize) {}
     fn action(&mut self, _owner: OwnerId, _t_local: TsNs, _t_sent: TsNs, _t_arrive: TsNs, _a: &Action) {}
+    /// The execution reports of one delivery, as the strategy receives them (client ids), at delivery time `t`.
+    fn reports(&mut self, _owner: OwnerId, _t: TsNs, _reps: &[ExecReport]) {}
 }
 
 /// A recorder shared with the caller (read it after the run).
@@ -429,6 +431,9 @@ impl<R: Recorder> Recorder for Rc<std::cell::RefCell<R>> {
     }
     fn action(&mut self, owner: OwnerId, t_local: TsNs, t_sent: TsNs, t_arrive: TsNs, a: &Action) {
         self.borrow_mut().action(owner, t_local, t_sent, t_arrive, a)
+    }
+    fn reports(&mut self, owner: OwnerId, t: TsNs, reps: &[ExecReport]) {
+        self.borrow_mut().reports(owner, t, reps)
     }
 }
 
@@ -454,6 +459,9 @@ impl Recorder for Fanout {
     }
     fn action(&mut self, owner: OwnerId, t_local: TsNs, t_sent: TsNs, t_arrive: TsNs, a: &Action) {
         self.0.iter_mut().for_each(|r| r.action(owner, t_local, t_sent, t_arrive, a))
+    }
+    fn reports(&mut self, owner: OwnerId, t: TsNs, reps: &[ExecReport]) {
+        self.0.iter_mut().for_each(|r| r.reports(owner, t, reps))
     }
 }
 
@@ -938,6 +946,7 @@ impl Sim {
                 self.stats.report_deliveries += 1;
                 if let Some(r) = self.recorder.as_mut() {
                     r.delivery(owner, self.now, engine_ts, DeliveryKind::Reports, reps.len());
+                    r.reports(owner, self.now, &reps);
                 }
                 self.agents[i].stats.reports += reps.len() as u64;
                 for rep in &reps {

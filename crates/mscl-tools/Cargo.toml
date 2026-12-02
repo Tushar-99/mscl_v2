@@ -13,6 +13,7 @@ mscl-profile.workspace = true
 mscl-book.workspace = true
 mscl-engine.workspace = true
 mscl-kernel.workspace = true
+mscl-io.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
@@ -40,3 +41,7 @@ path = "src/bin/mscl_sim.rs"
 [[bin]]
 name = "rng-dump"
 path = "src/bin/rng_dump.rs"
+
+[[bin]]
+name = "mscl-log"
+path = "src/bin/mscl_log.rs"

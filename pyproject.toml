@@ -10,7 +10,8 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "maturin>=1.9,<2"]
+dev = ["pytest>=8", "maturin>=1.9,<2", "pyarrow>=18"]
+io = ["pyarrow>=18"]
 
 [tool.maturin]
 manifest-path = "crates/mscl-py/Cargo.toml"

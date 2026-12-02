@@ -1,7 +1,7 @@
 # Validation checklist
 
 This is the gate-by-gate checklist referenced by the requirements (V-xx) and the roadmap (gates G1…G10). An item is ticked only
-with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated after Stage 6 increment 3):
+with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated after Stage 6 increment 4):
 * ✓ = done;
 * ◐ = partial;
 * ☐ = open.
@@ -119,7 +119,7 @@ with evidence: a file, a test or a report. Status as of 1 Dec 2026 (updated afte
 | V-REPRO-1 | `mscl_v2` under git with CI | ◐ | Under git (first commit `0cf7064`, 1 Dec 2026); CI open |
 | V-REPRO-2 | Locked environments (uv.lock, Cargo.lock, rust-toolchain) | ✓ | `rust-toolchain.toml` (1.100.1), `Cargo.lock`, `python/requirements-dev.lock` (pip freeze of `.venv`; uv is not installed) |
 | V-REPRO-6 | Counter-based RNG reproducible outside the simulator; common random numbers hold | ✓ | Philox4x64-10 words identical to NumPy (`python/tests/rng_crosscheck.py`); K-3 background draws unchanged by strategies |
-| V-REPRO-3 | Run manifests for every result | ☐ | |
+| V-REPRO-3 | Run manifests for every result | ◐ | `manifest.json` with config hash, code (commit, dirty, source hash), environment, outputs with SHA-256, written by `Simulation(out_dir=...)` and `mscl-sim --out`; `mscl-log check / verify` (`reports/stage6_increment4.md`). Experiment drivers (Stage 9) must write one for every result |
 | V-REPRO-4 | Data manifest with hashes | ☐ | |
 | V-REPRO-5 | Analysis probes reproducible from commands in `analysis/empirical_evidence.md` | ✓ | |
 
