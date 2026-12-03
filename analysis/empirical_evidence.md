@@ -200,3 +200,56 @@ From the flow tables of all 491 symbol-days (20 raw ITCH days, whole feed; `runs
   adds in 2025–26 are the second leg of a replace, against about one in seven in 2019–21.
 * Side-based flow statistics (sign memory, sweeps by aggressor side) lose 7–14 % of aggressor groups; this is a
   property of public Nasdaq data, not of the simulator.
+
+## EV-12 Deep quotes about 7.5 % from the market (Stage 7 increment 2)
+
+On the four local stock-days of 30 Dec 2019, the add leg of a replace is often placed far from the book. Its offset
+from the same-side best is 2,160 ticks at the median on AAPL and 1,026 on PEP, 337 at the upper quartile on AMD
+(median 0) and 448 at the 95th percentile on INTC (median 0): about 7.3–7.5 % of the price each time. That is just inside the 8 % "designated
+percentage" band within which Nasdaq market makers must keep two-sided quotes (Rule 4613), so these are most
+likely obligation quotes re-pegged as the price moves [UNV: inferred from the distance, not from MPIDs].
+
+| Stock (30 Dec 2019) | Rows of adds and cancels more than 200 ticks from the opposite best | Share of those adds that are replace legs |
+|---|---|---|
+| AAPL | 12.5 % | 0.82 |
+| AMD | 15.3 % | 0.10 |
+| INTC | 1.4 % | 0.91 |
+| PEP | 9.3 % | 0.84 |
+
+On the development stocks (all screen days, `reports/stage7_increment2.md`), adds outside the cancellation models'
+population (placed > 200 ticks from the opposite best, or with the opposite side empty) are 1.3–5.1 % of the
+non-replace adds.
+
+**Consequences:** they barely change the median inter-arrival time near the book (AAPL −4.01 vs −3.83 log10 s with
+and without them; AMD and INTC within 0.03), so the clustering failure of M0 is not theirs. M1 does not generate
+them (AS-33); message-rate metrics that count them (M-OF-01, M-OF-03) carry this as a known shortfall. A deep-quote
+component belongs with the market-maker layer L-C.
+
+## EV-13 Hidden-only executions at the displayed touch price (Stage 7 increment 2)
+
+On one-tick stocks, almost every hidden-only aggressor group whose side is known executes **at the displayed touch
+price without touching the displayed volume there**: 97.3 % on AMD and 99.6 % on INTC (30 Dec 2019; e.g. 400 shares
+hidden at the 44.94 ask while the 134 displayed shares at 44.94 stay). Under Nasdaq priority (displayed before
+non-displayed at the same price, Rule 4757) a resting hidden order at the ask cannot trade before the displayed ask.
+
+| Development stock, era | Hidden volume / aggressor volume | Mixed groups | Hidden-only at the displayed touch | Hidden-only inside the spread | At the exact midpoint (side unknown) |
+|---|---|---|---|---|---|
+| AMD 2019–21 | 12.5 % | 33 % | 27 % | 0.8 % | 38 % |
+| AMD 2025–26 | 30.9 % | 26 % | 0.3 % | 59 % | 8 % |
+| MSFT 2019–21 | 13.4 % | 33 % | 15 % | 4 % | 44 % |
+| MSFT 2025–26 | 37.6 % | 27 % | 0.7 % | 50 % | 17 % |
+| INTC 2019–21 | 12.3 % | 33 % | 23 % | 0.3 % | 44 % |
+| INTC 2025–26 | 21.7 % | 27 % | 5 % | 19 % | 44 % |
+| NVDA 2019–21 | 19.1 % | 32 % | 1.4 % | 54 % | 10 % |
+| NVDA 2025–26 | 19.7 % | 31 % | 10 % | 10 % | 45 % |
+
+(Shares of hidden volume; rows do not add to 100 % because hidden-only groups strictly inside the spread at an off-grid
+average price are not listed.)
+
+**Candidate explanations [UNV]:** non-displayed orders resting at a price that locks the displayed quote (possible
+when the order may not be displayed at that price, e.g. Price to Comply orders locking an away market), with the
+aggressor side then mislabelled by AS-30; or cross-venue routing artefacts. Task T-M3 classifies them on raw ITCH.
+
+**Consequences:** the engine enforces displayed-before-hidden priority and has no locking hidden interest, so M1's
+hidden adds (AS-32) can produce mixed groups and hidden-only groups strictly inside the spread, not these. The
+level-0 share of M-OF-11 on one-tick stocks in 2019–21 is therefore partly out of reach of the model class.

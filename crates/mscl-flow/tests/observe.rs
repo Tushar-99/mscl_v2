@@ -138,6 +138,28 @@ fn o01_rows_exact() {
         ]
     );
     assert!(o.sink.orders[6].repl_born && o.sink.orders[2].after_trade);
+    // population P (placed 1…200 ticks from the opposite best), reference bests and drifts at the end of life:
+    // id 1 and id 6 were placed with the opposite side empty; id 5 rests behind the 99.02 best; at 9000 id 3 (bid
+    // 99.00) is executed with the best at 99.01; id 5 ends censored with the best (itself) at 99.01 < 99.02.
+    let pops: Vec<(bool, Option<Price>, Option<i32>)> =
+        o.sink.orders.iter().map(|r| (r.pop, r.ref_best, r.drift_end)).collect();
+    assert_eq!(
+        pops,
+        vec![
+            (false, Some(px(0)), Some(2)),
+            (true, Some(px(5)), Some(0)),
+            (false, Some(px(5)), Some(0)),
+            (true, Some(px(2)), Some(0)),
+            (true, Some(px(0)), Some(1)),
+            (true, Some(px(8)), Some(0)),
+            (true, Some(px(2)), Some(-1)),
+        ]
+    );
+    let add_pop: Vec<bool> = f.iter().filter(|r| r.kind == ADD).map(|r| r.pop).collect();
+    assert_eq!(add_pop, vec![false, true, true, true, true, false, true]);
+    assert_eq!((f[4].pop, f[4].drift), (false, Some(2)));
+    assert_eq!((f[6].pop, f[6].drift), (true, Some(2)));
+    assert_eq!((f[12].pop, f[12].drift), (true, Some(0)));
 
     // grid: sample at g is the book after every event with ts ≤ g
     let g5 = o.sink.grid.iter().find(|r| r.ts == 5000).unwrap();
@@ -151,6 +173,31 @@ fn o01_rows_exact() {
     let x = &o.exposure;
     assert!((x.spread.iter().sum::<f64>() - x.secs_two_sided).abs() < 1e-15);
     assert!((x.secs - 19_000e-9).abs() < 1e-15);
+    // population order-seconds: by distance (incl. beyond and no reference) = by drift, per side
+    for k in 0..2 {
+        let a: f64 = x.pop_orders[k].iter().sum::<f64>() + x.pop_noref[k];
+        let b: f64 = x.pop_drift[k].iter().sum();
+        assert!((a - b).abs() < 1e-15 && b > 0.0, "side {k}: {a} vs {b}");
+    }
+    // By hand. Bid P-orders: id 3 (99.00, ref 99.00) 3000…9000, id 4 (99.02, ref 99.02) 4000…9000, id 5 (99.01, ref
+    // 99.02) 5000…end. Bid best: 99.00 until 4000, 99.02 until 7000, 99.05 until 9000, 99.01 after. Ask best: 99.05
+    // until 7000, empty 7000…7500, 99.08 until 10000, empty after. Ask P-orders: id 2 (99.05) 2000…7000, id 7 (99.08)
+    // 7500…10000.
+    let ns = |v: f64| v * 1e-9;
+    let eq = |a: f64, b: f64| (a - b).abs() < 1e-18;
+    let d = |k: usize, v: i32| x.pop_drift[k][(v + DRIFT_MAX) as usize];
+    for (v, want) in [(0, 6000.0), (2, 3000.0), (3, 4000.0), (5, 2000.0), (-1, 11_000.0)] {
+        assert!(eq(d(0, v), ns(want)), "bid drift {v}: {}", d(0, v));
+    }
+    assert!(eq(d(1, 0), ns(7500.0)));
+    for (i, want) in [(3, 3000.0), (4, 2000.0), (5, 4000.0), (6, 1500.0), (7, 2500.0), (8, 1500.0)] {
+        assert!(eq(x.pop_orders[0][i], ns(want)), "bid dist {i}: {}", x.pop_orders[0][i]);
+    }
+    assert!(eq(x.pop_noref[0], ns(11_500.0)), "{}", x.pop_noref[0]);
+    for (i, want) in [(3, 4500.0), (5, 2000.0), (7, 1000.0)] {
+        assert!(eq(x.pop_orders[1][i], ns(want)), "ask dist {i}: {}", x.pop_orders[1][i]);
+    }
+    assert_eq!(x.pop_noref[1], 0.0);
 }
 
 /// Matching-mode stream → (live events, the same public events as an ITCH-like replay stream).
@@ -241,11 +288,27 @@ fn o03_exposure_brute_force() {
     let (mut orders, mut qty) = (vec![[0.0f64; 2]; 201], vec![[0.0f64; 2]; 201]);
     let mut two = 0.0;
     let mut last: Option<TsNs> = None;
+    // population P, per order: (side, price, reference best); exposures by distance (202 = beyond), no reference, drift
+    let mut pop: FxHashMap<OrderId, (Side, Price, Price)> = FxHashMap::default();
+    let (mut p_dist, mut p_noref, mut p_drift) = (vec![[0.0f64; 2]; 202], [0.0f64; 2], vec![[0.0f64; 2]; 41]);
     for (t, m) in &rep {
         if let Some(l) = last {
             let (lo, hi) = (l.max(cfg.acc_from), (*t).min(cfg.acc_to));
             if hi > lo {
                 let dt = (hi - lo) as f64 * 1e-9;
+                for (side, price, rb) in pop.values() {
+                    let k = side.idx();
+                    let own = pb.best(*side).unwrap().0;
+                    let dr = match side {
+                        Side::Buy => (own - rb) / 100,
+                        Side::Sell => (rb - own) / 100,
+                    };
+                    p_drift[(dr.clamp(-20, 20) + 20) as usize][k] += dt;
+                    match pb.best(side.opposite()) {
+                        None => p_noref[k] += dt,
+                        Some((o, _)) => p_dist[(((price - o).abs() / 100) as usize).min(201)][k] += dt,
+                    }
+                }
                 if let (Some((b, _)), Some((a, _))) = (pb.best(B), pb.best(S)) {
                     two += dt;
                     for (k, side, opp) in [(0, B, a), (1, S, b)] {
@@ -261,11 +324,23 @@ fn o03_exposure_brute_force() {
             }
         }
         last = Some(*t);
+        let born = match m {
+            ReplayMsg::Add { id, side, price, .. } => pb
+                .best(side.opposite())
+                .map(|(o, _)| (o - price).abs() / 100)
+                .filter(|d| (1..=200).contains(d))
+                .map(|_| (*id, *side, *price)),
+            _ => None,
+        };
         for ev in e.replay(*t, m) {
             if let Some(mm) = mscl_md::mbo_of(&ev.ev) {
                 pb.apply(&mm);
             }
         }
+        if let Some((id, side, price)) = born {
+            pop.insert(id, (side, price, pb.best(side).unwrap().0));
+        }
+        pop.retain(|id, _| pb.order(*id).is_some());
     }
     let x = &o.exposure;
     let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1e-12);
@@ -277,4 +352,26 @@ fn o03_exposure_brute_force() {
         }
     }
     assert!(x.orders[0].iter().sum::<f64>() > 0.0 && two > 0.01, "{two}");
+    for k in 0..2 {
+        for i in 1..=201 {
+            assert!(
+                close(x.pop_orders[k][i], p_dist[i][k]),
+                "pop side {k} dist {i}: {} vs {}",
+                x.pop_orders[k][i],
+                p_dist[i][k]
+            );
+        }
+        assert!(close(x.pop_noref[k], p_noref[k]), "noref side {k}");
+        for j in 0..41 {
+            assert!(
+                close(x.pop_drift[k][j], p_drift[j][k]),
+                "drift side {k} bin {j}: {} vs {}",
+                x.pop_drift[k][j],
+                p_drift[j][k]
+            );
+        }
+    }
+    let nz = |v: &Vec<[f64; 2]>| v.iter().filter(|a| a[0] > 0.0).count();
+    assert!(nz(&p_drift) >= 10 && p_dist[201][0] + p_dist[201][1] >= 0.0, "drift bins used: {}", nz(&p_drift));
+    eprintln!("o03: drift bins used {}, beyond {:?}, noref {:?}", nz(&p_drift), p_dist[201], p_noref);
 }

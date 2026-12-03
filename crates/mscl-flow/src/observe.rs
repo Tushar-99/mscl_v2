@@ -42,6 +42,7 @@ use mscl_md::{mbo_of, MdMsg, PublicBook};
 use mscl_profile::Profile;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const ADD: u8 = 1;
 pub const CANCEL: u8 = 2;
@@ -140,6 +141,10 @@ pub struct FlowRow {
     pub vis_qty: Qty,
     pub hid_qty: Qty,
     pub levels: u32,
+    /// ADD: the new order belongs to the population P (see `Exposure`); CANCEL / PCANCEL: the cancelled order does.
+    pub pop: bool,
+    /// CANCEL / PCANCEL: the order's drift (see `OrderRow::drift_end`) before the event; None if unknown.
+    pub drift: Option<i32>,
     pub st: State,
 }
 
@@ -161,6 +166,14 @@ pub struct OrderRow {
     pub q_same: Qty,
     pub repl_born: bool,
     pub after_trade: bool,
+    /// Population P: birth seen and placed 1 … `max_dist` ticks from the opposite best.
+    pub pop: bool,
+    /// Same-side best displayed price just after the order came to rest (its own price if it set a new best).
+    pub ref_best: Option<Price>,
+    /// Drift at the end of the life (before the ending event): ticks the same-side best has moved away from the order
+    /// since birth, `best − ref_best` for a bid and `ref_best − best` for an ask (> 0: the order was left behind; < 0:
+    /// the best came toward it).
+    pub drift_end: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,7 +199,20 @@ pub struct Exposure {
     pub present: [Vec<f64>; 2],
     /// Seconds with the spread at s ticks (index s, last bucket = s ≥ len − 1).
     pub spread: Vec<f64>,
+    /// **Population P** (orders whose birth was seen, placed 1 … `max_dist` ticks from the opposite best): the risk set
+    /// of the cancellation models (`calib/m1.py`). Order-seconds of P by current distance from the opposite best:
+    /// index 1 … max_dist, index max_dist + 1 = beyond; `pop_noref` while the opposite side is empty.
+    #[serde(default)]
+    pub pop_orders: [Vec<f64>; 2],
+    #[serde(default)]
+    pub pop_noref: [f64; 2],
+    /// Order-seconds of P by drift (`OrderRow::drift_end`), index drift + DRIFT_MAX, clipped to ±DRIFT_MAX.
+    #[serde(default)]
+    pub pop_drift: [Vec<f64>; 2],
 }
+
+/// Drift exposures are kept for −DRIFT_MAX … DRIFT_MAX ticks (clipped).
+pub const DRIFT_MAX: i32 = 20;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ObsCounts {
@@ -240,6 +266,9 @@ struct Live {
     q_same: Qty,
     repl_born: bool,
     after_trade: bool,
+    pop: bool,
+    ref_best: Option<Price>,
+    drift_end: Option<i32>,
 }
 
 struct Group {
@@ -275,6 +304,37 @@ pub struct FlowObserver<S: ObsSink> {
     mid: Option<Price>,
     mid_dir: i8,
     mid_ts: Option<TsNs>,
+    /// Population P: orders per price level, per reference best, and in total; drift histogram against `dbest`.
+    pop_lv: [BTreeMap<Price, u32>; 2],
+    pop_ref: [BTreeMap<Price, u32>; 2],
+    pop_total: [u64; 2],
+    dcount: [Vec<u64>; 2],
+    dbest: [Option<Price>; 2],
+}
+
+/// Order-seconds of population levels (from the best outward) by distance from the opposite best `o`.
+fn acc_pop<'a>(
+    it: impl Iterator<Item = (&'a Price, &'a u32)>,
+    o: Price,
+    t: Price,
+    max_dist: usize,
+    out: &mut [f64],
+    dt: f64,
+) -> u64 {
+    let mut within = 0u64;
+    for (p, n) in it {
+        let i = ((p - o).abs() / t) as usize;
+        if i > max_dist {
+            break;
+        }
+        out[i] += dt * *n as f64;
+        within += *n as u64;
+    }
+    within
+}
+
+fn dbin(d: i32) -> usize {
+    (d.clamp(-DRIFT_MAX, DRIFT_MAX) + DRIFT_MAX) as usize
 }
 
 impl<S: ObsSink> FlowObserver<S> {
@@ -285,6 +345,8 @@ impl<S: ObsSink> FlowObserver<S> {
             qty: [vec![0.0; n], vec![0.0; n]],
             present: [vec![0.0; n], vec![0.0; n]],
             spread: vec![0.0; 64],
+            pop_orders: [vec![0.0; n + 1], vec![0.0; n + 1]],
+            pop_drift: [vec![0.0; 2 * DRIFT_MAX as usize + 1], vec![0.0; 2 * DRIFT_MAX as usize + 1]],
             ..Exposure::default()
         };
         FlowObserver {
@@ -304,6 +366,73 @@ impl<S: ObsSink> FlowObserver<S> {
             mid: None,
             mid_dir: 0,
             mid_ts: None,
+            pop_lv: [BTreeMap::new(), BTreeMap::new()],
+            pop_ref: [BTreeMap::new(), BTreeMap::new()],
+            pop_total: [0, 0],
+            dcount: [vec![0; 2 * DRIFT_MAX as usize + 1], vec![0; 2 * DRIFT_MAX as usize + 1]],
+            dbest: [None, None],
+        }
+    }
+
+    /// Signed drift in ticks of an order on `side` with reference best `rb`, against the same-side best `best`.
+    fn drift(&self, side: Side, rb: Price, best: Price) -> i32 {
+        let t = self.profile.tick_at(rb.min(best).max(1));
+        (match side {
+            Side::Buy => (best - rb) / t,
+            Side::Sell => (rb - best) / t,
+        }) as i32
+    }
+
+    /// Drift of a live order now (same-side best before the current message, else the last known one).
+    fn drift_now(&self, side: Side, rb: Option<Price>) -> Option<i32> {
+        let best = self.book.best(side).map(|x| x.0).or(self.dbest[side.idx()])?;
+        Some(self.drift(side, rb?, best))
+    }
+
+    fn pop_change(&mut self, side: Side, price: Price, rb: Price, add: bool) {
+        let k = side.idx();
+        let step = |m: &mut BTreeMap<Price, u32>, key: Price| {
+            if add {
+                *m.entry(key).or_default() += 1;
+            } else if let Some(c) = m.get_mut(&key) {
+                *c -= 1;
+                if *c == 0 {
+                    m.remove(&key);
+                }
+            }
+        };
+        step(&mut self.pop_lv[k], price);
+        step(&mut self.pop_ref[k], rb);
+        if add {
+            self.pop_total[k] += 1;
+        } else {
+            self.pop_total[k] -= 1;
+        }
+        if let Some(b) = self.dbest[k] {
+            let j = dbin(self.drift(side, rb, b));
+            if add {
+                self.dcount[k][j] += 1;
+            } else {
+                self.dcount[k][j] -= 1;
+            }
+        }
+    }
+
+    /// After every message: if a same-side best moved, rebuild that side's drift histogram.
+    fn refresh_drift(&mut self) {
+        for side in [Side::Buy, Side::Sell] {
+            let k = side.idx();
+            let cur = self.book.best(side).map(|x| x.0).or(self.dbest[k]);
+            if cur == self.dbest[k] {
+                continue;
+            }
+            self.dbest[k] = cur;
+            let Some(b) = cur else { continue };
+            let mut h = vec![0u64; 2 * DRIFT_MAX as usize + 1];
+            for (rb, n) in &self.pop_ref[k] {
+                h[dbin(self.drift(side, *rb, b))] += *n as u64;
+            }
+            self.dcount[k] = h;
         }
     }
 
@@ -422,6 +551,28 @@ impl<S: ObsSink> FlowObserver<S> {
         if a.is_none() {
             x.secs_ask_empty += dt;
         }
+        for (k, side, opp) in [(0usize, Side::Buy, a), (1, Side::Sell, b)] {
+            let n_tot = self.pop_total[k] as f64;
+            if n_tot == 0.0 {
+                continue;
+            }
+            for (j, n) in self.dcount[k].iter().enumerate() {
+                if *n > 0 {
+                    x.pop_drift[k][j] += dt * *n as f64;
+                }
+            }
+            let Some(o) = opp else {
+                x.pop_noref[k] += dt * n_tot;
+                continue;
+            };
+            let t = self.profile.tick_at(o.max(1));
+            let (md, out) = (self.cfg.max_dist, &mut x.pop_orders[k]);
+            let within = match side {
+                Side::Buy => acc_pop(self.pop_lv[0].iter().rev(), o, t, md, out, dt),
+                Side::Sell => acc_pop(self.pop_lv[1].iter(), o, t, md, out, dt),
+            };
+            out[md + 1] += dt * (self.pop_total[k] - within) as f64;
+        }
         let (Some(b), Some(a)) = (b, a) else { return };
         x.secs_two_sided += dt;
         let t = self.profile.tick_at(b.min(a).max(1));
@@ -461,6 +612,9 @@ impl<S: ObsSink> FlowObserver<S> {
             q_same: l.q_same,
             repl_born: l.repl_born,
             after_trade: l.after_trade,
+            pop: l.pop,
+            ref_best: l.ref_best,
+            drift_end: l.drift_end,
         };
         self.counts.orders += 1;
         self.sink.order(&r);
@@ -542,6 +696,7 @@ impl<S: ObsSink> FlowObserver<S> {
                 let (off, dopp) = self.offsets(&st, side, price);
                 let repl = std::mem::take(&mut self.next_add_repl);
                 let after_trade = closed.is_some_and(|(t, s)| t == ts && s == sgn(side));
+                let pop = dopp.is_some_and(|d| d >= 1 && d as usize <= self.cfg.max_dist);
                 let r = FlowRow {
                     ts,
                     seq,
@@ -553,6 +708,7 @@ impl<S: ObsSink> FlowObserver<S> {
                     after_trade,
                     off,
                     dopp,
+                    pop,
                     st,
                     ..FlowRow::default()
                 };
@@ -563,6 +719,10 @@ impl<S: ObsSink> FlowObserver<S> {
                 };
                 let q_same = if side == Side::Buy { st.qb } else { st.qa };
                 self.book.apply(m);
+                let rb = self.book.best(side).map(|x| x.0);
+                if pop {
+                    self.pop_change(side, price, rb.unwrap_or(price), true);
+                }
                 self.live.insert(
                     id,
                     Live {
@@ -579,6 +739,9 @@ impl<S: ObsSink> FlowObserver<S> {
                         q_same,
                         repl_born: repl,
                         after_trade,
+                        pop,
+                        ref_best: rb,
+                        drift_end: None,
                     },
                 );
             }
@@ -605,12 +768,17 @@ impl<S: ObsSink> FlowObserver<S> {
                     g.row.levels += 1;
                     g.last_vis_price = Some(price);
                 }
+                let dr = self.live.get(&id).and_then(|l| self.drift_now(side, l.ref_best));
                 self.book.apply(m);
                 if let Some(l) = self.live.get_mut(&id) {
                     l.exec += qty;
                 }
                 if self.book.order(id).is_none() {
-                    if let Some(l) = self.live.remove(&id) {
+                    if let Some(mut l) = self.live.remove(&id) {
+                        if l.pop {
+                            self.pop_change(side, l.price, l.ref_best.unwrap_or(l.price), false);
+                        }
+                        l.drift_end = dr;
                         self.end_order(l, ts, END_EXEC);
                     }
                 }
@@ -648,6 +816,8 @@ impl<S: ObsSink> FlowObserver<S> {
                 };
                 let full = take >= left;
                 let age = self.live.get(&id).and_then(|l| l.birth).map(|b| ts - b);
+                let (pop, rb) = self.live.get(&id).map_or((false, None), |l| (l.pop, l.ref_best));
+                let drift = self.drift_now(side, rb);
                 let r = FlowRow {
                     ts,
                     seq,
@@ -662,6 +832,8 @@ impl<S: ObsSink> FlowObserver<S> {
                     level: qp.map(|q| q.2),
                     n_level: qp.map(|q| q.3),
                     age,
+                    pop,
+                    drift,
                     st,
                     ..FlowRow::default()
                 };
@@ -680,8 +852,15 @@ impl<S: ObsSink> FlowObserver<S> {
                     q_same: 0,
                     repl_born: false,
                     after_trade: false,
+                    pop: false,
+                    ref_best: None,
+                    drift_end: None,
                 });
                 if full {
+                    if l.pop {
+                        self.pop_change(side, l.price, l.ref_best.unwrap_or(l.price), false);
+                    }
+                    l.drift_end = drift;
                     // resolved on the next message (replace or cancel)
                     self.pend_del = Some((r, l));
                 } else {
@@ -699,6 +878,7 @@ impl<S: ObsSink> FlowObserver<S> {
             _ => {}
         }
         self.update_mid(ts);
+        self.refresh_drift();
     }
 
     /// End of the stream at `end_ts`: remaining grid samples and exposure up to `end_ts`, pending rows, and
@@ -711,7 +891,8 @@ impl<S: ObsSink> FlowObserver<S> {
         self.close_group();
         let mut rest: Vec<(OrderId, Live)> = self.live.drain().collect();
         rest.sort_by_key(|(id, l)| (l.birth.is_some(), l.born_seq, *id));
-        for (_, l) in rest {
+        for (_, mut l) in rest {
+            l.drift_end = self.drift_now(l.side, l.ref_best);
             self.end_order(l, end_ts, END_CENSORED);
         }
         self.counts.anomalies += self.book.anomalies;

@@ -5,12 +5,15 @@ second, strategy testing third.** Each stage has deliverables, dependencies, a v
 estimate. Effort is in person-weeks (pw) for one researcher-engineer, as an order-of-magnitude planning figure, not
 a commitment.
 
-**Status as of 1 Dec 2026.**
+**Status as of 3 Dec 2026.**
 * Stages 1–5 are delivered as documents in this folder, supported by small exploratory probes (`analysis/`).
 * Stage 6 increments 1–5 (engine, kernel, market data, Python bindings, logs, ITCH pipeline and replay) are delivered
   in `crates/`, `python/` and `reports/stage6_increment*.md`.
 * Stage 7 increment 1 (flow observer, first benchmark metrics with real-to-real bands, M0 baseline end to end) is
   delivered in `crates/mscl-flow`, `python/mscl_v2/{bench,calib,exp}` and `reports/stage7_increment1.md`.
+* Stage 7 increment 2 (M1: queue-reactive arrivals with seasonality, cancellation C2, replace marks, hidden adds;
+  recovery through the engine; held-out likelihood against M0; screen) is delivered in `crates/mscl-flow/src/m1.rs`,
+  `python/mscl_v2/{calib/m1.py,exp/m1_*.py}` and `reports/stage7_increment2.md`.
 
 ## Stage overview
 
@@ -45,7 +48,7 @@ Each increment ends with its tests, a report (`reports/stage7_increment<n>.md`) 
 | Increment | Content | Validation |
 |---|---|---|
 | 1 | Flow observer (`mscl-flow::observe`): event, order-lifetime and grid tables from public events, identical for real and simulated streams; `flow-extract`, `flow-sim`; first metrics (Tier A M-BS-01…04, 10, M-OF-05, 07, 11; Tier B M-OF-01, 03, 04, 06) and R2R bands; M0 generator, estimator, recovery and development screen | O-1…O-3, M0-1…M0-4, PF-1…PF-5; M0 recovery (EXP-2a in miniature); M0 screen against R2R bands |
-| 2 | M1: seasonality s_e, queue-reactive baselines μ_e(x) on state cells (occupation-time MLE), cancellation C2 (planned lifetimes, fleeting and patient mixture, reactive hazard), hidden adds (HADD) with AS-09 lifetimes, unconditional marks with replace pairs; thinning sampler with stability counters | Recovery of μ, s, C2 through the engine; held-out likelihood M1 vs M0; screen |
+| 2 | M1: seasonality s_e, queue-reactive baselines μ_e(x) on state cells (occupation-time MLE), cancellation C2 (planned lifetimes, fleeting and patient mixture, reactive hazard), hidden adds (HADD) with AS-09 lifetimes, unconditional marks with replace pairs; thinning sampler with stability counters. **Done** (`reports/stage7_increment2.md`); as built: exact time change instead of thinning (intensities are piecewise constant until M3), non-parametric planned hazard, pooled rates without day effects, stock-era spread bins (`order_flow_models.md` §5.1) | Recovery of μ, s, C2 through the engine; held-out likelihood M1 vs M0; screen |
 | 3 | M2–M4: state-dependent marks (eq. 7), Hawkes excitation on the fixed decay grid with branching EM, flow memory M_t (θ_e) with the placebo test; ρ(Γ) check, runaway monitor | Recovery; held-out likelihood ladder; time-rescaling GOF; screen |
 | 4 | Closed-loop calibration: S2 diagnostics, S3 indirect inference of scale parameters, hidden flow by simulated moments (eq. 9); C1 vs C2 by queue-advance curves (EXP-5 preview) | Correction sizes (≤ 1.5×), J-statistics |
 | 5 | EXP-2a in full (20 datasets × 2 regimes, S1–S6 with bootstrap); development screens EXP-2 / 3 for M0–M4; model selection (`order_flow_models.md` §8) → G7 | G7 |
@@ -58,6 +61,7 @@ Each increment ends with its tests, a report (`reports/stage7_increment<n>.md`) 
 | T-D1 | **Done for Nasdaq ITCH (increment 5); IEX / CHI-X open.** Extend the ITCH / IEX converters (copies in `mscl_v2`, BRACE untouched): keep `U` linkage, `C` execution price and printable flag, `F` MPID, parse NOII (`I`), LULD collar (`J`), MWCB; emit Arrow event tables | S6 |
 | T-M1 | Resolve [UNV] mechanics for the simulated dates: $0.005 increment compliance status (exemptive orders Oct 2025, Jun 2026), round-lot tiers effective date, reserve-refresh semantics, LULD doubling windows, STP variants, fee schedules | S2 |
 | T-M2 | EV-07 diagnosis: classify non-FIFO executions (ELO? reserve refresh? converter artefact?) on all large-tick sample days | S2 |
+| T-M3 | Classify hidden-only executions at the displayed touch price (EV-13) on raw ITCH: locking non-displayed orders, aggressor side, timing against away-market quotes | S7 |
 | T-E1 | Re-measure EV-01…EV-09 on all development days with day-clustered CIs | S3 / S7 |
 | T-E2 | CHI-X broker-level splitting vs herding analysis (L-B / L-C evidence) | S7 |
 | T-L1 | Bibliographic spot-check of unverified bib entries (V-LIT) | before publication |

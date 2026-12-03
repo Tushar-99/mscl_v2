@@ -151,7 +151,7 @@ simulation:
 | Model | Content | Role |
 |---|---|---|
 | M0 | Poisson / CST: rates by distance from the best; uniform-random cancellation; unconditional sizes [cont2010stochastic; smith2003statistical]. **Implemented** (Stage 7 increment 1, `crates/mscl-flow/src/m0.rs`): distances in ticks from the *opposite* best as in CST, so adds never cross and the total add rate is state-free; whole-order cancels at a per-order rate θ_s(i); market orders walk the book | Baseline B-POI |
-| M1 | Order-level QR: μ_e(x) on queue states; C1 or C2 cancellations; unconditional marks [huang2015simulating] | Baseline B-QR |
+| M1 | Order-level QR: μ_e(x) on queue states; C1 or C2 cancellations; unconditional marks [huang2015simulating]. **Implemented** (Stage 7 increment 2, `crates/mscl-flow/src/m1.rs`, estimator `python/mscl_v2/calib/m1.py`), with C2; details in §5.1 | Baseline B-QR |
 | M2 | M1 + state-dependent marks (offsets, sizes, MKT sizes) [bodor2024novel] | |
 | M3 | M2 + Hawkes excitation (QR-Hawkes) [wu2019queue; morariupatrichi2022state] | |
 | **M4** | **M3 + signed-flow memory M_t** [noble2026bridging] | **Primary candidate** |
@@ -160,6 +160,28 @@ simulation:
 | G | Deep generative baseline (LOBS5 / TRADES) through v2's engine | External comparison (Experiment 11) |
 
 Seasonality s_e and hidden flow are in every model from M1 onward.
+
+### 5.1 M1 as implemented (Stage 7 increment 2)
+
+Each choice below is either the plan of §2–§4 or a recorded deviation from it, with the reason.
+
+| Component | Implementation | Relation to the plan |
+|---|---|---|
+| Event types | ADD, MKT, HADD per side as Poisson-type arrivals; CANCEL per order (C2); replaces as a mark of a cancel | As §2.1 |
+| State x | Spread bin (1, 2, 3, 4–5, 6–9, ≥ 10 ticks, or a side empty) × quintile bin of the displayed L1 bid queue × quintile bin of the ask queue: 175 cells. Quintiles are time-weighted over the stock-era's days | Subset of §3 (no imbalance or depth-within-k dimension; the L1 queues carry the imbalance). The richer state is M2's |
+| Baselines μ_e(x) | Occupation-time MLE (eq. 6) jointly with seasonality and a day effect by iterative proportional fitting; cells with < 60 s or < 50 events merged (far queue, then near queue, then spread), merges logged | As `parameter_estimation.md` §3 without excitation |
+| Seasonality s_e | Piecewise constant on 5-min bins from 09:45, mean 1, per type and side; day effects are estimated and not simulated | §2.2 allows 5-min piecewise constant; chosen over the spline because every bin holds ≥ 10 days of data |
+| ADD offset | δ from the same-side best, categorical on [−49, D1] (D1 covers 99.5 % of adds), truncated at each add to non-crossing values δ ≥ 1 − spread; truncated-multinomial MLE | Unconditional (M1); the truncation is what makes an unconditional offset law usable at every spread |
+| Sizes, MKT limit | Empirical add and executed-group sizes; MKT = IOC limit k ticks through the opposite displayed best, k from the levels consumed | As §2.5 (unconditional) |
+| Replace | P(replace \| cancel of a displayed order) per side; price change Δ (ticks, + = more aggressive) by truncated MLE; same size with a probability, otherwise an add size | As §2.5 |
+| C2 planned | h_P(age \| side, birth class), piecewise constant on 44 log-age bins (0, 1 µs … 10^4.5 s); birth class = offset bucket at birth (inside, 0, 1, 2–4, 5–19, ≥ 20) × born from a replace. Drawn at birth by inverting the cumulative hazard and scheduled | **Deviation:** non-parametric instead of a lognormal mixture. The fleeting and patient components are both in it, without a parametric shape; the fleeting share is read off as the mass below 1 ms |
+| C2 reactive | h_R(drift bucket \| side), drift = ticks the same-side best moved away from the order since its birth (≤ −2, −1, 0, 1, 2–3, ≥ 4); h_R = 0 at drift 0, which identifies the split. Order chosen uniformly in the bucket | One covariate (drift) of the z_i(t) of §2.3; queue-position and opposite-queue effects are left to C1 / M2 |
+| C2 estimation | Additive competing risks: EM over the latent cause on the exact sufficient statistics (cancels by class × age × drift; planned exposure by class × age from the lifetimes; reactive exposure by drift from the observer) | **Deviation:** the reactive part is a piecewise-constant hazard, not a Cox term, so both M-steps are closed-form |
+| Hidden adds | Constant rate × the side's ADD seasonality; placement j = 0 … 5 ticks inside the same-side best (j = 0 behind the displayed queue), truncated to the spread; sizes = displayed add sizes (AS-32); lifetimes = displayed C2 law of the same birth bucket (AS-09). First-pass rate and placement from hidden executions (`calib/m1.py`) | Rate and placement are calibrated by simulated moments in increment 4 (eq. 9); midpoint pegs not modelled (GAP-8) |
+| Population | Orders placed 1 … 200 ticks from the opposite best (the estimators' risk set); real orders outside it at a warm start (deep quotes, EV-12) are left resting | M0 likewise left orders beyond D alone |
+| Simulation | Exact time change on one Exp(1) budget per Poisson-type event; planned cancels scheduled; wake-ups at season edges; common random numbers by event and by birth counter | **Deviation from §7:** no thinning is needed while intensities are piecewise constant; thinning (or an exact inversion of the exponential-kernel compensator) arrives with M3 |
+| Warm start | The generator mirrors the replayed morning and adopts the resting population orders at 09:45 with their exact ages, birth classes and reference bests (residual planned lives from the conditional law) | — |
+| Stability | Generated messages per minute against 5 × the real rate of the time of day; exceedances recorded, never capped | DR-14 |
 
 ## 6. Small-tick versus large-tick (EV-04)
 

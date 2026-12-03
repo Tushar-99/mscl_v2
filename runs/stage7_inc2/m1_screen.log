@@ -1,0 +1,232 @@
+AMD era A m0: 11 simulated days
+   M-BS-01  A   pass 10/11  p=0.686  rho_med=0.26  pass
+   M-BS-02  A   pass 10/11  p=0.686  rho_med=0.87  pass
+   M-BS-03  A   pass 11/11  p=1  rho_med=1.04  pass
+   M-BS-04  A   pass 10/11  p=0.686  rho_med=0.77  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 11/11  p=1  rho_med=1.20  pass
+   M-OF-07  A   pass 0/11  p=1e-11  rho_med=1.89  fail
+   M-OF-11  A   pass 0/11  p=1e-11  rho_med=5.00  fail
+   M-OF-01  B   pass 11/11  p=1  rho_med=0.92  pass
+   M-OF-01s B   pass 8/11  p=0.0896  rho_med=1.01  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=6.91  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=0.89  pass
+   M-OF-06  B   pass 0/11  p=1e-11  rho_med=17.43  fail
+AMD era A m1: 11 simulated days
+   M-BS-01  A   pass 10/11  p=0.686  rho_med=0.20  pass
+   M-BS-02  A   pass 11/11  p=1  rho_med=0.61  pass
+   M-BS-03  A   pass 11/11  p=1  rho_med=0.59  pass
+   M-BS-04  A   pass 10/11  p=0.686  rho_med=1.32  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 11/11  p=1  rho_med=0.81  pass
+   M-OF-07  A   pass 1/11  p=1e-09  rho_med=2.16  fail
+   M-OF-11  A   pass 9/11  p=0.303  rho_med=2.19  pass
+   M-OF-01  B   pass 11/11  p=1  rho_med=0.69  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.80  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=5.09  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=1.01  pass
+   M-OF-06  B   pass 11/11  p=1  rho_med=0.61  pass
+AMD era A: held-out LL (M1 − M0 per event): mkt +0.561 [+0.298, +0.836], add_time +0.180 [+0.100, +0.253], add_place +0.151 [+0.114, +0.202], cancel +3.329 [+2.948, +3.660], all +1.251 [+1.115, +1.367]
+AMD era C m0: 8 simulated days
+   M-BS-01  A   pass 8/8  p=1  rho_med=0.45  pass
+   M-BS-02  A   pass 3/8  p=0.000432  rho_med=1.29  fail
+   M-BS-03  A   pass 8/8  p=1  rho_med=0.16  pass
+   M-BS-04  A   pass 0/8  p=1e-08  rho_med=2.92  fail
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 0/8  p=1e-08  rho_med=4.34  fail
+   M-OF-07  A   pass 2/8  p=2.34e-05  rho_med=1.65  fail
+   M-OF-11  A   pass 0/8  p=1e-08  rho_med=4.41  fail
+   M-OF-01  B   pass 0/8  p=1e-08  rho_med=1.85  fail
+   M-OF-01s B   pass 8/8  p=1  rho_med=0.92  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=41.53  fail
+   M-OF-04  B   pass 8/8  p=1  rho_med=0.59  pass
+   M-OF-06  B   pass 0/8  p=1e-08  rho_med=330.60  fail
+AMD era C m1: 8 simulated days
+   M-BS-01  A   pass 6/8  p=0.187  rho_med=0.55  pass
+   M-BS-02  A   pass 5/8  p=0.0381  rho_med=0.73  fail
+   M-BS-03  A   pass 6/8  p=0.187  rho_med=0.16  pass
+   M-BS-04  A   pass 7/8  p=0.57  rho_med=0.67  pass
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 0/8  p=1e-08  rho_med=6.23  fail
+   M-OF-07  A   pass 4/8  p=0.00502  rho_med=1.17  fail
+   M-OF-11  A   pass 2/8  p=2.34e-05  rho_med=2.10  fail
+   M-OF-01  B   pass 2/8  p=2.34e-05  rho_med=1.64  fail
+   M-OF-01s B   pass 8/8  p=1  rho_med=0.76  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=35.04  fail
+   M-OF-04  B   pass 0/8  p=1e-08  rho_med=2.52  fail
+   M-OF-06  B   pass 0/8  p=1e-08  rho_med=61.62  fail
+AMD era C: held-out LL (M1 − M0 per event): mkt +0.140 [+0.083, +0.186], add_time +0.068 [+0.027, +0.106], add_place +0.658 [+0.558, +0.789], cancel +2.861 [+2.515, +3.225], all +1.200 [+1.040, +1.350]
+MSFT era A m0: 11 simulated days
+   M-BS-01  A   pass 8/11  p=0.0896  rho_med=0.75  pass
+   M-BS-02  A   pass 11/11  p=1  rho_med=0.95  pass
+   M-BS-03  A   pass 11/11  p=1  rho_med=0.59  pass
+   M-BS-04  A   pass 10/11  p=0.686  rho_med=0.80  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 9/11  p=0.303  rho_med=1.36  pass
+   M-OF-07  A   pass 1/11  p=1e-09  rho_med=2.51  fail
+   M-OF-11  A   pass 0/11  p=1e-11  rho_med=9.24  fail
+   M-OF-01  B   pass 11/11  p=1  rho_med=0.83  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.89  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=5.72  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=0.92  pass
+   M-OF-06  B   pass 0/11  p=1e-11  rho_med=8.34  fail
+MSFT era A m1: 11 simulated days
+   M-BS-01  A   pass 9/11  p=0.303  rho_med=0.60  pass
+   M-BS-02  A   pass 8/11  p=0.0896  rho_med=1.69  pass
+   M-BS-03  A   pass 10/11  p=0.686  rho_med=1.03  pass
+   M-BS-04  A   pass 10/11  p=0.686  rho_med=1.11  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 10/11  p=0.686  rho_med=0.89  pass
+   M-OF-07  A   pass 0/11  p=1e-11  rho_med=3.55  fail
+   M-OF-11  A   pass 1/11  p=1e-09  rho_med=3.55  fail
+   M-OF-01  B   pass 11/11  p=1  rho_med=0.80  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.78  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=3.95  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=1.12  pass
+   M-OF-06  B   pass 11/11  p=1  rho_med=0.55  pass
+MSFT era A: held-out LL (M1 − M0 per event): mkt +0.372 [+0.308, +0.436], add_time +0.024 [+0.010, +0.039], add_place +0.142 [+0.112, +0.175], cancel +2.025 [+1.806, +2.298], all +0.735 [+0.655, +0.827]
+MSFT era C m0: 8 simulated days
+   M-BS-01  A   pass 7/8  p=0.57  rho_med=1.32  pass
+   M-BS-02  A   pass 8/8  p=1  rho_med=0.85  pass
+   M-BS-03  A   pass 8/8  p=1  rho_med=1.88  pass
+   M-BS-04  A   pass 8/8  p=1  rho_med=0.70  pass
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 0/8  p=1e-08  rho_med=4.05  fail
+   M-OF-07  A   pass 1/8  p=7.3e-07  rho_med=1.62  fail
+   M-OF-11  A   pass 0/8  p=1e-08  rho_med=10.79  fail
+   M-OF-01  B   pass 5/8  p=0.0381  rho_med=1.05  fail
+   M-OF-01s B   pass 8/8  p=1  rho_med=0.87  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=19.78  fail
+   M-OF-04  B   pass 8/8  p=1  rho_med=0.80  pass
+   M-OF-06  B   pass 0/8  p=1e-08  rho_med=55.12  fail
+MSFT era C m1: 8 simulated days
+   M-BS-01  A   pass 8/8  p=1  rho_med=0.89  pass
+   M-BS-02  A   pass 7/8  p=0.57  rho_med=0.94  pass
+   M-BS-03  A   pass 8/8  p=1  rho_med=5.35  pass
+   M-BS-04  A   pass 8/8  p=1  rho_med=0.93  pass
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 0/8  p=1e-08  rho_med=3.50  fail
+   M-OF-07  A   pass 1/8  p=7.3e-07  rho_med=1.56  fail
+   M-OF-11  A   pass 3/8  p=0.000432  rho_med=1.90  fail
+   M-OF-01  B   pass 5/8  p=0.0381  rho_med=1.18  fail
+   M-OF-01s B   pass 8/8  p=1  rho_med=0.81  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=18.36  fail
+   M-OF-04  B   pass 1/8  p=7.3e-07  rho_med=2.38  fail
+   M-OF-06  B   pass 1/8  p=7.3e-07  rho_med=6.31  fail
+MSFT era C: held-out LL (M1 − M0 per event): mkt +0.112 [+0.032, +0.183], add_time +0.080 [+0.039, +0.120], add_place +0.403 [+0.326, +0.474], cancel +1.788 [+1.552, +2.080], all +0.715 [+0.632, +0.832]
+INTC era A m0: 11 simulated days
+   M-BS-01  A   pass 10/11  p=0.686  rho_med=0.76  pass
+   M-BS-02  A   pass 10/11  p=0.686  rho_med=1.13  pass
+   M-BS-03  A   pass 10/11  p=0.686  rho_med=0.54  pass
+   M-BS-04  A   pass 10/11  p=0.686  rho_med=1.26  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 4/11  p=2.29e-05  rho_med=1.50  fail
+   M-OF-07  A   pass 0/11  p=1e-11  rho_med=3.15  fail
+   M-OF-11  A   pass 0/11  p=1e-11  rho_med=7.78  fail
+   M-OF-01  B   pass 10/11  p=0.686  rho_med=0.84  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.90  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=12.45  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=0.70  pass
+   M-OF-06  B   pass 0/11  p=1e-11  rho_med=61.97  fail
+INTC era A m1: 11 simulated days
+   M-BS-01  A   pass 10/11  p=0.686  rho_med=0.77  pass
+   M-BS-02  A   pass 5/11  p=0.000296  rho_med=3.04  fail
+   M-BS-03  A   pass 10/11  p=0.686  rho_med=1.92  pass
+   M-BS-04  A   pass 9/11  p=0.303  rho_med=1.32  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 9/11  p=0.303  rho_med=1.10  pass
+   M-OF-07  A   pass 0/11  p=1e-11  rho_med=3.67  fail
+   M-OF-11  A   pass 0/11  p=1e-11  rho_med=4.45  fail
+   M-OF-01  B   pass 10/11  p=0.686  rho_med=1.02  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.86  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=8.25  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=0.78  pass
+   M-OF-06  B   pass 10/11  p=0.686  rho_med=0.42  pass
+INTC era A: held-out LL (M1 − M0 per event): mkt +0.702 [+0.568, +0.830], add_time +0.291 [+0.217, +0.378], add_place +0.108 [+0.096, +0.121], cancel +3.265 [+3.096, +3.478], all +1.264 [+1.189, +1.356]
+INTC era C m0: 8 simulated days
+   M-BS-01  A   pass 7/8  p=0.57  rho_med=0.08  pass
+   M-BS-02  A   pass 8/8  p=1  rho_med=0.93  pass
+   M-BS-03  A   pass 8/8  p=1  rho_med=0.44  pass
+   M-BS-04  A   pass 8/8  p=1  rho_med=1.13  pass
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 8/8  p=1  rho_med=0.93  pass
+   M-OF-07  A   pass 7/8  p=0.57  rho_med=0.91  pass
+   M-OF-11  A   pass 5/8  p=0.0381  rho_med=1.34  fail
+   M-OF-01  B   pass 8/8  p=1  rho_med=0.73  pass
+   M-OF-01s B   pass 8/8  p=1  rho_med=1.05  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=3.40  fail
+   M-OF-04  B   pass 8/8  p=1  rho_med=0.84  pass
+   M-OF-06  B   pass 0/8  p=1e-08  rho_med=7.22  fail
+INTC era C m1: 8 simulated days
+   M-BS-01  A   pass 8/8  p=1  rho_med=0.12  pass
+   M-BS-02  A   pass 8/8  p=1  rho_med=0.58  pass
+   M-BS-03  A   pass 8/8  p=1  rho_med=0.25  pass
+   M-BS-04  A   pass 7/8  p=0.57  rho_med=0.80  pass
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 7/8  p=0.57  rho_med=1.08  pass
+   M-OF-07  A   pass 1/8  p=7.3e-07  rho_med=1.94  fail
+   M-OF-11  A   pass 7/8  p=0.57  rho_med=0.47  pass
+   M-OF-01  B   pass 8/8  p=1  rho_med=0.65  pass
+   M-OF-01s B   pass 8/8  p=1  rho_med=0.80  pass
+   M-OF-03  B   pass 5/8  p=0.0381  rho_med=1.45  fail
+   M-OF-04  B   pass 8/8  p=1  rho_med=0.97  pass
+   M-OF-06  B   pass 8/8  p=1  rho_med=0.68  pass
+INTC era C: held-out LL (M1 − M0 per event): mkt +1.107 [+0.457, +1.839], add_time +0.625 [+0.317, +1.040], add_place +0.393 [+0.328, +0.449], cancel +5.833 [+4.814, +7.280], all +2.654 [+2.220, +3.277]
+NVDA era A m0: 11 simulated days
+   M-BS-01  A   pass 10/11  p=0.686  rho_med=1.10  pass
+   M-BS-02  A   pass 9/11  p=0.303  rho_med=1.39  pass
+   M-BS-03  A   pass 10/11  p=0.686  rho_med=0.61  pass
+   M-BS-04  A   pass 7/11  p=0.0185  rho_med=1.64  fail
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 8/11  p=0.0896  rho_med=1.27  pass
+   M-OF-07  A   pass 9/11  p=0.303  rho_med=0.82  pass
+   M-OF-11  A   pass 0/11  p=1e-11  rho_med=5.54  fail
+   M-OF-01  B   pass 11/11  p=1  rho_med=0.73  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.86  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=6.31  fail
+   M-OF-04  B   pass 10/11  p=0.686  rho_med=0.62  pass
+   M-OF-06  B   pass 6/11  p=0.00275  rho_med=11.93  fail
+NVDA era A m1: 11 simulated days
+   M-BS-01  A   pass 10/11  p=0.686  rho_med=1.47  pass
+   M-BS-02  A   pass 7/11  p=0.0185  rho_med=1.80  fail
+   M-BS-03  A   pass 10/11  p=0.686  rho_med=1.03  pass
+   M-BS-04  A   pass 10/11  p=0.686  rho_med=1.04  pass
+   M-BS-10  A   pass 11/11  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 10/11  p=0.686  rho_med=1.15  pass
+   M-OF-07  A   pass 2/11  p=4.55e-08  rho_med=2.13  fail
+   M-OF-11  A   pass 10/11  p=0.686  rho_med=1.78  pass
+   M-OF-01  B   pass 11/11  p=1  rho_med=0.86  pass
+   M-OF-01s B   pass 11/11  p=1  rho_med=0.79  pass
+   M-OF-03  B   pass 0/11  p=1e-11  rho_med=4.67  fail
+   M-OF-04  B   pass 11/11  p=1  rho_med=0.99  pass
+   M-OF-06  B   pass 10/11  p=0.686  rho_med=0.46  pass
+NVDA era A: held-out LL (M1 − M0 per event): mkt +0.141 [-0.075, +0.297], add_time +0.004 [-0.024, +0.038], add_place +0.273 [+0.168, +0.438], cancel +1.843 [+1.629, +2.121], all +0.700 [+0.602, +0.831]
+NVDA era C m0: 8 simulated days
+   M-BS-01  A   pass 6/8  p=0.187  rho_med=0.09  pass
+   M-BS-02  A   pass 8/8  p=1  rho_med=0.48  pass
+   M-BS-03  A   pass 8/8  p=1  rho_med=0.66  pass
+   M-BS-04  A   pass 7/8  p=0.57  rho_med=0.84  pass
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 5/8  p=0.0381  rho_med=1.27  fail
+   M-OF-07  A   pass 0/8  p=1e-08  rho_med=1.99  fail
+   M-OF-11  A   pass 0/8  p=1e-08  rho_med=3.12  fail
+   M-OF-01  B   pass 8/8  p=1  rho_med=0.95  pass
+   M-OF-01s B   pass 8/8  p=1  rho_med=1.07  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=11.41  fail
+   M-OF-04  B   pass 8/8  p=1  rho_med=0.66  pass
+   M-OF-06  B   pass 0/8  p=1e-08  rho_med=92.73  fail
+NVDA era C m1: 8 simulated days
+   M-BS-01  A   pass 6/8  p=0.187  rho_med=0.13  pass
+   M-BS-02  A   pass 5/8  p=0.0381  rho_med=0.86  fail
+   M-BS-03  A   pass 5/8  p=0.0381  rho_med=2.57  fail
+   M-BS-04  A   pass 5/8  p=0.0381  rho_med=1.11  fail
+   M-BS-10  A   pass 8/8  p=1  rho_med=0.00  pass
+   M-OF-05  A/B pass 5/8  p=0.0381  rho_med=1.09  fail
+   M-OF-07  A   pass 2/8  p=2.34e-05  rho_med=1.34  fail
+   M-OF-11  A   pass 5/8  p=0.0381  rho_med=1.38  fail
+   M-OF-01  B   pass 7/8  p=0.57  rho_med=0.99  pass
+   M-OF-01s B   pass 8/8  p=1  rho_med=0.80  pass
+   M-OF-03  B   pass 0/8  p=1e-08  rho_med=8.62  fail
+   M-OF-04  B   pass 4/8  p=0.00502  rho_med=1.35  fail
+   M-OF-06  B   pass 8/8  p=1  rho_med=2.78  pass
+NVDA era C: held-out LL (M1 − M0 per event): mkt +0.223 [+0.166, +0.287], add_time +0.178 [+0.069, +0.305], add_place +0.292 [+0.215, +0.390], cancel +2.644 [+2.237, +3.083], all +1.055 [+0.880, +1.245]

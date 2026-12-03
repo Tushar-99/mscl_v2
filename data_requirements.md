@@ -103,6 +103,15 @@ that also records simulations. Outputs in `data/flow/real/<date>/<SYM>.*`:
 
 All 491 symbol-days were extracted on n65, all clean (`runs/stage7_inc1/flow_extract_summary.json`).
 
+**Increment 2 additions** (all 491 symbol-days re-extracted; existing columns unchanged):
+* the **population P** of the cancellation models: orders placed 1 … 200 ticks from the opposite best (`pop` on ADD
+  and cancel rows and on lifetimes);
+* each order's **reference best** (the same-side best just after it came to rest) and its **drift** (ticks the
+  same-side best has since moved away from it) on cancel rows and at the end of its life (`ref_best`, `drift`,
+  `drift_end`);
+* exact exposures of P by current distance from the opposite best (with "beyond 200" and "no reference" classes)
+  and by drift (`pop_orders`, `pop_noref`, `pop_drift` in `flow.json`).
+
 **Storage.** Raw files stay read-only where they are (`/wd/users/s24124/BRACE/data/...` on n65). Derived event
 tables live in `mscl_v2/data/<venue>/<stock>/<date>.parquet` with a manifest of hashes.
 

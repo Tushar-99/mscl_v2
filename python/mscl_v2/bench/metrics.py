@@ -42,6 +42,7 @@ METRICS = [
     ("M-OF-07", "A", "cancel queue-position profile at the best"),
     ("M-OF-11", "A", "sweep profile by opposite depth"),
     ("M-OF-01", "B", "event rates by type, side, 5-min bin"),
+    ("M-OF-01s", "B", "intraday shape of event rates (each unit's rates over its own mean)"),
     ("M-OF-03", "B", "inter-arrival times (log10 s)"),
     ("M-OF-04", "B", "ADD and MKT size distributions"),
     ("M-OF-06", "B", "cancellation-lifetime survival (KM)"),
@@ -201,6 +202,10 @@ def unit_stats(u: Unit, edges: dict) -> dict:
             sel = (kind == k) & (side == s)
             rates.append(np.bincount(tb[sel], minlength=nb)[:nb] / 300.0)
     F["of01"] = np.log1p(np.array(rates))
+    # M-OF-01s: the shape only (Stage 7 increment 2): log of each bin's count over the unit's mean count per bin, per
+    # (type, side), with 0.5 added to both, so a model without seasonality cannot pass on the level alone
+    cnt = np.array(rates) * 300.0
+    F["of01s"] = np.log((cnt + 0.5) / (cnt.mean(axis=1, keepdims=True) + 0.5))
     # M-OF-03: inter-arrival times of all rows (1 ns floor)
     ts = np.sort(f["ts"])
     gaps = np.maximum(np.diff(ts), 1) / NS
@@ -259,6 +264,9 @@ def distance(metric: str, a: dict, b: dict) -> float:
     if metric == "M-OF-01":
         n = min(a["of01"].shape[1], b["of01"].shape[1])
         return float(np.sqrt(np.mean((a["of01"][:, :n] - b["of01"][:, :n]) ** 2)))
+    if metric == "M-OF-01s":
+        n = min(a["of01s"].shape[1], b["of01s"].shape[1])
+        return float(np.sqrt(np.mean((a["of01s"][:, :n] - b["of01s"][:, :n]) ** 2)))
     if metric == "M-OF-03":
         return _w1_std(a["of03"], b["of03"], _scale(a["of03"], b["of03"]))
     if metric == "M-OF-04":

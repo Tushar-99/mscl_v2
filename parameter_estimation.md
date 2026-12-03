@@ -29,6 +29,9 @@ queue position, distance) are computed exactly from the reconstructed MBO book.
 * **Identification note.** Seasonality and the state-dependent baselines are fitted jointly in the EM of §3: the
   exposure for μ_e uses s_e. Otherwise the opening-hour state mix (wide spreads) would be confounded with
   time-of-day activity.
+* **Implemented for M1** (Stage 7 increment 2, `calib/m1.py`): 5-min piecewise-constant f_e (72 bins, 09:45–15:45)
+  instead of the spline, fitted jointly with μ_e(c) and u_{e,day} by iterative proportional fitting on the exact
+  occupation times T(day, cell, bin); there is no excitation yet, so this is the full MLE.
 
 ## 3. Queue-reactive baselines
 
@@ -122,6 +125,13 @@ The end is a cancellation (event), an execution (censored) or the session end (c
   * M-step: a lognormal mixture for planned lifetimes (conditional on birth-state bins), and a Cox model for the
     reactive hazard.
 * Initialisation: fleeting share from the < 1 ms mass (EV-08).
+
+**C2 as implemented for M1** (Stage 7 increment 2, `calib/m1.py`; `order_flow_models.md` §5.1).
+* Hazard h_P(age bin | side, birth class) + h_R(drift bucket | side), both piecewise constant, h_R = 0 at drift 0.
+* Because the hazard is additive and piecewise constant, the likelihood needs only cancels by (class, age bin, drift
+  bucket) and the two marginal exposures: by (class, age bin) from the lifetimes, by drift from the observer.
+* EM over the latent cause; both M-steps are counts / exposure. Recovery: `tests/test_m1.py` PM1-3 (synthetic) and
+  `exp/m1_recovery.py` (through the engine).
 
 **Selection (DR-05).** C1 vs C2 by held-out partial likelihood. Then, decisively, by queue-advance curves against
 exact replay (Experiment 5).

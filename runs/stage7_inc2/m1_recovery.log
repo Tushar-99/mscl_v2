@@ -1,0 +1,30 @@
+INTC:A:fit         season ADD (6 bins, both sides)                  cov 0.838  bias -0.0002  max|z| 2.2
+INTC:A:fit         season MKT (6 bins, both sides)                  cov 0.833  bias 0.0014  max|z| 2.2
+INTC:A:fit         ADD offset p(0,1,2 | d>=0), p(-1 | d>=-1), both sides cov 0.656  bias -0.0127  max|z| 32.4
+INTC:A:fit         planned hazard (8 cells per side)                cov 0.875  bias -0.0002  max|z| 2.5
+INTC:A:fit         reactive hazard (5 buckets, both sides)          cov 0.465  bias 1418.2802  max|z| 4.7
+INTC:A:fit         replace probability, same-size share             cov 0.787  bias -0.0004  max|z| 3.5
+INTC:A:fit         replace price change p(-1, 0, +1)                cov 0.767  bias 0.0014  max|z| 3.2
+INTC:A:fit         MKT walk p(k = 0)                                cov 0.000  bias 0.0027  max|z| 350.4
+INTC:A:fit         mu ADD (6 occupied unmerged cells per side)      cov 0.854  bias 0.0003  max|z| 2.4
+INTC:A:fit         mu MKT (6 occupied unmerged cells per side)      cov 0.858  bias -0.0012  max|z| 1.8
+AMD:A:fit          season ADD (6 bins, both sides)                  cov 0.892  bias -0.0001  max|z| 2.3
+AMD:A:fit          season MKT (6 bins, both sides)                  cov 0.904  bias -0.0021  max|z| 2.6
+AMD:A:fit          ADD offset p(0,1,2 | d>=0), p(-1 | d>=-1), both sides cov 0.625  bias -0.0175  max|z| 98.6
+AMD:A:fit          planned hazard (8 cells per side)                cov 0.881  bias -0.0001  max|z| 1.6
+AMD:A:fit          reactive hazard (5 buckets, both sides)          cov 0.645  bias 908837.7596  max|z| 4.5
+AMD:A:fit          replace probability, same-size share             cov 0.525  bias -0.0018  max|z| 14.3
+AMD:A:fit          replace price change p(-1, 0, +1)                cov 0.217  bias 0.004  max|z| 10.6
+AMD:A:fit          MKT walk p(k = 0)                                cov 0.000  bias 0.003  max|z| 343.9
+AMD:A:fit          mu ADD (6 occupied unmerged cells per side)      cov 0.829  bias 0.0  max|z| 2.7
+AMD:A:fit          mu MKT (6 occupied unmerged cells per side)      cov 0.867  bias 0.0003  max|z| 1.5
+INTC:A:react       season ADD (6 bins, both sides)                  cov 0.887  bias -0.0002  max|z| 1.4
+INTC:A:react       season MKT (6 bins, both sides)                  cov 0.871  bias 0.0014  max|z| 2.2
+INTC:A:react       ADD offset p(0,1,2 | d>=0), p(-1 | d>=-1), both sides cov 0.631  bias -0.016  max|z| 53.0
+INTC:A:react       planned hazard (8 cells per side)                cov 0.831  bias 0.0001  max|z| 3.5
+INTC:A:react       reactive hazard (5 buckets, both sides)          cov 0.925  bias -0.0008  max|z| 1.4
+INTC:A:react       replace probability, same-size share             cov 0.787  bias -0.0006  max|z| 5.5
+INTC:A:react       replace price change p(-1, 0, +1)                cov 0.850  bias 0.0014  max|z| 2.4
+INTC:A:react       MKT walk p(k = 0)                                cov 0.000  bias 0.0028  max|z| 455.9
+INTC:A:react       mu ADD (6 occupied unmerged cells per side)      cov 0.850  bias -0.0002  max|z| 2.1
+INTC:A:react       mu MKT (6 occupied unmerged cells per side)      cov 0.871  bias 0.0017  max|z| 1.5

@@ -55,9 +55,15 @@ class Unit:
 
 
 def load_unit(
-    stem: str | Path, t0: int = T_0945, t1: int = T_1545, parts=("flow", "orders", "grid"), flow_cols=None
+    stem: str | Path,
+    t0: int = T_0945,
+    t1: int = T_1545,
+    parts=("flow", "orders", "grid"),
+    flow_cols=None,
+    orders_alive: bool = False,
 ) -> Unit:
-    """`flow_cols`: read only these flow columns (plus `ts`)."""
+    """`flow_cols`: read only these flow columns (plus `ts`). Orders are those born in [t0, t1); with `orders_alive`,
+    every order with a known birth alive at some time in [t0, t1) (born before t1, ending after t0)."""
     stem = Path(stem)
     summary = json.loads(Path(f"{stem}.flow.json").read_text())
     data = {}
@@ -71,6 +77,9 @@ def load_unit(
         d = _read(Path(f"{stem}.{part}.arrow"), cols)
         key = "birth" if part == "orders" else "ts"
         t = d[key]
-        keep = (t >= t0) & (t < t1)  # NaN births (orders resting at the start) are dropped
+        if part == "orders" and orders_alive:
+            keep = np.isfinite(t) & (t < t1) & (d["end_ts"] > t0)
+        else:
+            keep = (t >= t0) & (t < t1)  # NaN births (orders resting at the start) are dropped
         data[part] = {k: v[keep] for k, v in d.items()}
     return Unit(stem, t0, t1, summary, data["flow"], data["orders"], data["grid"])

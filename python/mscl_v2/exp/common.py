@@ -16,6 +16,10 @@ ERAS = {
     "C": ["2025-11-28", "2025-12-08", "2025-12-09", "2025-12-10", "2025-12-11", "2025-12-12", "2026-05-15",
           "2026-05-18", "2026-06-12"],
 }
+# Days whose regular session is not the full 09:30–16:00 (the D-D window 09:45–15:45 would contain extended hours):
+# excluded from the Stage 7 screens from increment 2 on.
+HALF_DAYS = {"2025-11-28": "early close 13:00 (day after Thanksgiving); 13:00–15:45 is post-close extended trading"}
+
 # Development stocks (experimental_protocol.md: 2 small-tick, 2 large-tick; EV-04)
 DEV = ["AMD", "MSFT", "INTC", "NVDA"]
 

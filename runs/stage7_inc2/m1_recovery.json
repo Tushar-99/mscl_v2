@@ -1,0 +1,770 @@
+{
+ "INTC:A:fit": {
+  "groups": {
+   "season ADD (6 bins, both sides)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8375,
+    "coverage_by_param": [
+     0.75,
+     0.7,
+     0.7,
+     0.95,
+     0.8,
+     0.85,
+     0.85,
+     0.85,
+     1.0,
+     0.9,
+     0.8,
+     0.9
+    ],
+    "mean_rel_bias": -0.00018962179038375446,
+    "max_abs_rel_bias": 0.0017422510161526645,
+    "rel_rmse": 0.0039708773045745785,
+    "max_abs_z_bias": 2.179825280821649,
+    "gate_coverage_ge_0.8": true
+   },
+   "season MKT (6 bins, both sides)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8333333333333334,
+    "coverage_by_param": [
+     0.6,
+     0.85,
+     0.95,
+     0.75,
+     0.9,
+     0.75,
+     0.9,
+     0.9,
+     0.85,
+     0.85,
+     0.9,
+     0.8
+    ],
+    "mean_rel_bias": 0.0014100457372706505,
+    "max_abs_rel_bias": 0.00834131709114856,
+    "rel_rmse": 0.024102384574948718,
+    "max_abs_z_bias": 2.230340216884567,
+    "gate_coverage_ge_0.8": true
+   },
+   "ADD offset p(0,1,2 | d>=0), p(-1 | d>=-1), both sides": {
+    "n_sets": 20,
+    "n_params": 8,
+    "coverage_90": 0.65625,
+    "coverage_by_param": [
+     0.85,
+     0.9,
+     0.9,
+     0.0,
+     0.9,
+     0.95,
+     0.75,
+     0.0
+    ],
+    "mean_rel_bias": -0.01268897182155752,
+    "max_abs_rel_bias": 0.050655866377032746,
+    "rel_rmse": 0.025536748419620586,
+    "max_abs_z_bias": 32.38303587368333,
+    "gate_coverage_ge_0.8": false
+   },
+   "planned hazard (8 cells per side)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "coverage_90": 0.875,
+    "coverage_by_param": [
+     0.85,
+     0.8,
+     1.0,
+     0.95,
+     0.85,
+     0.8,
+     0.9,
+     0.75,
+     0.85,
+     0.85,
+     0.9,
+     0.9,
+     0.9,
+     0.95,
+     0.9,
+     0.85
+    ],
+    "mean_rel_bias": -0.00017619507561963892,
+    "max_abs_rel_bias": 0.0013722108520656208,
+    "rel_rmse": 0.0023820838749263164,
+    "max_abs_z_bias": 2.4625926268056912,
+    "gate_coverage_ge_0.8": true
+   },
+   "reactive hazard (5 buckets, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.465,
+    "coverage_by_param": [
+     0.7,
+     0.15,
+     0.15,
+     0.3,
+     0.6,
+     0.8,
+     0.85,
+     0.8,
+     0.25,
+     0.05
+    ],
+    "mean_rel_bias": 1418.280165851246,
+    "max_abs_rel_bias": 8508.203706100141,
+    "rel_rmse": 5688.228054730107,
+    "max_abs_z_bias": 4.670581180574656,
+    "gate_coverage_ge_0.8": false
+   },
+   "replace probability, same-size share": {
+    "n_sets": 20,
+    "n_params": 4,
+    "coverage_90": 0.7875,
+    "coverage_by_param": [
+     0.8,
+     0.75,
+     0.85,
+     0.75
+    ],
+    "mean_rel_bias": -0.0004125162099183096,
+    "max_abs_rel_bias": 0.0009420821104833751,
+    "rel_rmse": 0.0010592336007321278,
+    "max_abs_z_bias": 3.486904471871003,
+    "gate_coverage_ge_0.8": false
+   },
+   "replace price change p(-1, 0, +1)": {
+    "n_sets": 20,
+    "n_params": 3,
+    "coverage_90": 0.7666666666666667,
+    "coverage_by_param": [
+     0.7,
+     0.75,
+     0.85
+    ],
+    "mean_rel_bias": 0.001405497196323835,
+    "max_abs_rel_bias": 0.0026019690143404854,
+    "rel_rmse": 0.003668911989096339,
+    "max_abs_z_bias": 3.227436535439839,
+    "gate_coverage_ge_0.8": false
+   },
+   "MKT walk p(k = 0)": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.0,
+    "coverage_by_param": [
+     0.0
+    ],
+    "mean_rel_bias": 0.002743990424876192,
+    "max_abs_rel_bias": 0.002743990424876192,
+    "rel_rmse": 0.002744202758696307,
+    "max_abs_z_bias": 350.3766132342025,
+    "gate_coverage_ge_0.8": false
+   },
+   "mu ADD (6 occupied unmerged cells per side)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8541666666666666,
+    "coverage_by_param": [
+     1.0,
+     0.85,
+     0.55,
+     0.75,
+     0.95,
+     0.85,
+     0.8,
+     0.85,
+     0.9,
+     0.95,
+     0.8,
+     1.0
+    ],
+    "mean_rel_bias": 0.00025324125242685304,
+    "max_abs_rel_bias": 0.0017152288222936276,
+    "rel_rmse": 0.0024843626746836474,
+    "max_abs_z_bias": 2.4474731726266716,
+    "gate_coverage_ge_0.8": true
+   },
+   "mu MKT (6 occupied unmerged cells per side)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8583333333333333,
+    "coverage_by_param": [
+     0.85,
+     0.95,
+     0.85,
+     0.9,
+     0.85,
+     0.8,
+     0.85,
+     0.9,
+     0.75,
+     0.95,
+     0.85,
+     0.8
+    ],
+    "mean_rel_bias": -0.0012243104451995668,
+    "max_abs_rel_bias": 0.012760334284699429,
+    "rel_rmse": 0.023088695680225927,
+    "max_abs_z_bias": 1.779570677494137,
+    "gate_coverage_ge_0.8": true
+   }
+  },
+  "n_sets": 20,
+  "days_per_set": 20,
+  "bootstrap_draws": 200,
+  "mu_cells": {
+   "add_0": [
+    24,
+    20,
+    4,
+    23,
+    22,
+    21
+   ],
+   "add_1": [
+    24,
+    20,
+    4,
+    23,
+    22,
+    21
+   ],
+   "mkt_0": [
+    24,
+    20,
+    4,
+    23,
+    22,
+    21
+   ],
+   "mkt_1": [
+    24,
+    20,
+    4,
+    23,
+    22,
+    21
+   ]
+  },
+  "reactive_share_fitted": [
+   6.0289493266263425e-05,
+   0.00028315081500404073
+  ],
+  "truth": "data/flow/params/m1/INTC/truth_A_fit.json"
+ },
+ "AMD:A:fit": {
+  "groups": {
+   "season ADD (6 bins, both sides)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8916666666666667,
+    "coverage_by_param": [
+     0.75,
+     0.9,
+     0.85,
+     0.95,
+     0.9,
+     0.95,
+     0.85,
+     0.9,
+     0.95,
+     0.9,
+     0.95,
+     0.85
+    ],
+    "mean_rel_bias": -5.286537184756711e-05,
+    "max_abs_rel_bias": 0.00145335794820287,
+    "rel_rmse": 0.0030274843725037774,
+    "max_abs_z_bias": 2.3304778179130534,
+    "gate_coverage_ge_0.8": true
+   },
+   "season MKT (6 bins, both sides)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.9041666666666667,
+    "coverage_by_param": [
+     0.9,
+     1.0,
+     0.95,
+     0.85,
+     0.95,
+     1.0,
+     0.95,
+     0.7,
+     0.95,
+     0.9,
+     0.9,
+     0.8
+    ],
+    "mean_rel_bias": -0.002080796812524201,
+    "max_abs_rel_bias": 0.011152703526295184,
+    "rel_rmse": 0.01800582978344028,
+    "max_abs_z_bias": 2.6072230191449703,
+    "gate_coverage_ge_0.8": true
+   },
+   "ADD offset p(0,1,2 | d>=0), p(-1 | d>=-1), both sides": {
+    "n_sets": 20,
+    "n_params": 8,
+    "coverage_90": 0.625,
+    "coverage_by_param": [
+     0.75,
+     0.85,
+     0.85,
+     0.0,
+     0.9,
+     0.8,
+     0.85,
+     0.0
+    ],
+    "mean_rel_bias": -0.01745005060115193,
+    "max_abs_rel_bias": 0.07076576841682228,
+    "rel_rmse": 0.03486434863764577,
+    "max_abs_z_bias": 98.56362993634436,
+    "gate_coverage_ge_0.8": false
+   },
+   "planned hazard (8 cells per side)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "coverage_90": 0.88125,
+    "coverage_by_param": [
+     0.9,
+     0.95,
+     0.8,
+     0.95,
+     0.85,
+     0.95,
+     0.8,
+     0.9,
+     0.8,
+     0.85,
+     0.9,
+     0.85,
+     0.85,
+     0.95,
+     0.9,
+     0.9
+    ],
+    "mean_rel_bias": -7.678591013463628e-05,
+    "max_abs_rel_bias": 0.0008389818892134424,
+    "rel_rmse": 0.00222009946037564,
+    "max_abs_z_bias": 1.555397709586899,
+    "gate_coverage_ge_0.8": true
+   },
+   "reactive hazard (5 buckets, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.645,
+    "coverage_by_param": [
+     0.95,
+     0.8,
+     0.05,
+     0.0,
+     0.95,
+     0.85,
+     0.85,
+     0.95,
+     0.6,
+     0.45
+    ],
+    "mean_rel_bias": 908837.7595640576,
+    "max_abs_rel_bias": 7264654.921874339,
+    "rel_rmse": 3585904.685265914,
+    "max_abs_z_bias": 4.474012770764276,
+    "gate_coverage_ge_0.8": false
+   },
+   "replace probability, same-size share": {
+    "n_sets": 20,
+    "n_params": 4,
+    "coverage_90": 0.525,
+    "coverage_by_param": [
+     0.1,
+     0.2,
+     0.9,
+     0.9
+    ],
+    "mean_rel_bias": -0.0017537576590982232,
+    "max_abs_rel_bias": 0.003784484829366432,
+    "rel_rmse": 0.0026287436388639047,
+    "max_abs_z_bias": 14.343890889992096,
+    "gate_coverage_ge_0.8": false
+   },
+   "replace price change p(-1, 0, +1)": {
+    "n_sets": 20,
+    "n_params": 3,
+    "coverage_90": 0.21666666666666667,
+    "coverage_by_param": [
+     0.05,
+     0.35,
+     0.25
+    ],
+    "mean_rel_bias": 0.004040405881162575,
+    "max_abs_rel_bias": 0.007252144763145693,
+    "rel_rmse": 0.006645468862468722,
+    "max_abs_z_bias": 10.605919856359519,
+    "gate_coverage_ge_0.8": false
+   },
+   "MKT walk p(k = 0)": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.0,
+    "coverage_by_param": [
+     0.0
+    ],
+    "mean_rel_bias": 0.00297447640325273,
+    "max_abs_rel_bias": 0.00297447640325273,
+    "rel_rmse": 0.0029747153924948944,
+    "max_abs_z_bias": 343.850109699102,
+    "gate_coverage_ge_0.8": false
+   },
+   "mu ADD (6 occupied unmerged cells per side)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8291666666666667,
+    "coverage_by_param": [
+     0.85,
+     0.9,
+     0.9,
+     0.65,
+     0.85,
+     0.8,
+     0.8,
+     0.85,
+     0.85,
+     0.9,
+     0.7,
+     0.9
+    ],
+    "mean_rel_bias": 5.236464407042338e-06,
+    "max_abs_rel_bias": 0.001132504741076585,
+    "rel_rmse": 0.0015672650475859577,
+    "max_abs_z_bias": 2.699179003114131,
+    "gate_coverage_ge_0.8": true
+   },
+   "mu MKT (6 occupied unmerged cells per side)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8666666666666667,
+    "coverage_by_param": [
+     0.85,
+     0.95,
+     0.8,
+     0.85,
+     0.85,
+     0.95,
+     0.9,
+     0.85,
+     0.9,
+     1.0,
+     0.8,
+     0.7
+    ],
+    "mean_rel_bias": 0.0002642986458162749,
+    "max_abs_rel_bias": 0.005868791452720802,
+    "rel_rmse": 0.011260424037431245,
+    "max_abs_z_bias": 1.5482850194558755,
+    "gate_coverage_ge_0.8": true
+   }
+  },
+  "n_sets": 20,
+  "days_per_set": 20,
+  "bootstrap_draws": 200,
+  "mu_cells": {
+   "add_0": [
+    24,
+    19,
+    23,
+    14,
+    22,
+    9
+   ],
+   "add_1": [
+    24,
+    19,
+    23,
+    14,
+    22,
+    9
+   ],
+   "mkt_0": [
+    24,
+    19,
+    23,
+    14,
+    22,
+    9
+   ],
+   "mkt_1": [
+    24,
+    19,
+    23,
+    14,
+    22,
+    9
+   ]
+  },
+  "reactive_share_fitted": [
+   0.000627764127245145,
+   0.002060608985366019
+  ],
+  "truth": "data/flow/params/m1/AMD/truth_A_fit.json"
+ },
+ "INTC:A:react": {
+  "groups": {
+   "season ADD (6 bins, both sides)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8875,
+    "coverage_by_param": [
+     0.95,
+     0.95,
+     0.85,
+     0.8,
+     0.85,
+     0.95,
+     0.95,
+     0.8,
+     0.85,
+     0.95,
+     0.95,
+     0.8
+    ],
+    "mean_rel_bias": -0.00021720883693734808,
+    "max_abs_rel_bias": 0.001222235147353821,
+    "rel_rmse": 0.003989371091429932,
+    "max_abs_z_bias": 1.4372690888834376,
+    "gate_coverage_ge_0.8": true
+   },
+   "season MKT (6 bins, both sides)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8708333333333333,
+    "coverage_by_param": [
+     0.7,
+     0.95,
+     0.9,
+     0.95,
+     0.8,
+     0.95,
+     0.9,
+     0.95,
+     0.95,
+     0.9,
+     0.7,
+     0.8
+    ],
+    "mean_rel_bias": 0.001429251508169118,
+    "max_abs_rel_bias": 0.011208724541277812,
+    "rel_rmse": 0.026823098130329032,
+    "max_abs_z_bias": 2.231545279873595,
+    "gate_coverage_ge_0.8": true
+   },
+   "ADD offset p(0,1,2 | d>=0), p(-1 | d>=-1), both sides": {
+    "n_sets": 20,
+    "n_params": 8,
+    "coverage_90": 0.63125,
+    "coverage_by_param": [
+     0.7,
+     0.8,
+     0.9,
+     0.0,
+     0.85,
+     0.85,
+     0.95,
+     0.0
+    ],
+    "mean_rel_bias": -0.015996594462338753,
+    "max_abs_rel_bias": 0.06642653893605263,
+    "rel_rmse": 0.0323228407212943,
+    "max_abs_z_bias": 53.04552320691753,
+    "gate_coverage_ge_0.8": false
+   },
+   "planned hazard (8 cells per side)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "coverage_90": 0.83125,
+    "coverage_by_param": [
+     0.75,
+     0.85,
+     0.9,
+     0.85,
+     0.75,
+     0.8,
+     0.85,
+     0.65,
+     0.9,
+     0.65,
+     0.85,
+     0.9,
+     0.95,
+     0.95,
+     0.85,
+     0.85
+    ],
+    "mean_rel_bias": 8.585200994812073e-05,
+    "max_abs_rel_bias": 0.002314972600350739,
+    "rel_rmse": 0.0026864110355281083,
+    "max_abs_z_bias": 3.462644694466459,
+    "gate_coverage_ge_0.8": true
+   },
+   "reactive hazard (5 buckets, both sides)": {
+    "n_sets": 20,
+    "n_params": 10,
+    "coverage_90": 0.925,
+    "coverage_by_param": [
+     0.95,
+     0.9,
+     1.0,
+     0.85,
+     0.9,
+     0.85,
+     0.95,
+     0.95,
+     0.9,
+     1.0
+    ],
+    "mean_rel_bias": -0.0007826453937114497,
+    "max_abs_rel_bias": 0.005408505858444465,
+    "rel_rmse": 0.010400635159205762,
+    "max_abs_z_bias": 1.3642506746414456,
+    "gate_coverage_ge_0.8": true
+   },
+   "replace probability, same-size share": {
+    "n_sets": 20,
+    "n_params": 4,
+    "coverage_90": 0.7875,
+    "coverage_by_param": [
+     0.8,
+     0.8,
+     0.7,
+     0.85
+    ],
+    "mean_rel_bias": -0.0005769093276195311,
+    "max_abs_rel_bias": 0.0012891444230717162,
+    "rel_rmse": 0.0012293245959490071,
+    "max_abs_z_bias": 5.475462157787928,
+    "gate_coverage_ge_0.8": false
+   },
+   "replace price change p(-1, 0, +1)": {
+    "n_sets": 20,
+    "n_params": 3,
+    "coverage_90": 0.85,
+    "coverage_by_param": [
+     0.85,
+     0.85,
+     0.85
+    ],
+    "mean_rel_bias": 0.0014495097427455368,
+    "max_abs_rel_bias": 0.002259523638814026,
+    "rel_rmse": 0.0038362595575994335,
+    "max_abs_z_bias": 2.436179706296059,
+    "gate_coverage_ge_0.8": true
+   },
+   "MKT walk p(k = 0)": {
+    "n_sets": 20,
+    "n_params": 1,
+    "coverage_90": 0.0,
+    "coverage_by_param": [
+     0.0
+    ],
+    "mean_rel_bias": 0.0027678762202605718,
+    "max_abs_rel_bias": 0.0027678762202605718,
+    "rel_rmse": 0.0027680027416364756,
+    "max_abs_z_bias": 455.87756396840757,
+    "gate_coverage_ge_0.8": false
+   },
+   "mu ADD (6 occupied unmerged cells per side)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.85,
+    "coverage_by_param": [
+     0.85,
+     0.95,
+     0.75,
+     0.85,
+     0.9,
+     0.85,
+     1.0,
+     0.75,
+     0.9,
+     0.7,
+     0.85,
+     0.85
+    ],
+    "mean_rel_bias": -0.00023183799428138662,
+    "max_abs_rel_bias": 0.0012812002783877802,
+    "rel_rmse": 0.0025689629566464805,
+    "max_abs_z_bias": 2.1067311458106692,
+    "gate_coverage_ge_0.8": true
+   },
+   "mu MKT (6 occupied unmerged cells per side)": {
+    "n_sets": 20,
+    "n_params": 12,
+    "coverage_90": 0.8708333333333333,
+    "coverage_by_param": [
+     0.8,
+     0.9,
+     0.9,
+     1.0,
+     1.0,
+     0.85,
+     0.85,
+     0.85,
+     0.85,
+     0.8,
+     0.8,
+     0.85
+    ],
+    "mean_rel_bias": 0.001674805048054585,
+    "max_abs_rel_bias": 0.0074984716970924415,
+    "rel_rmse": 0.019548920307118488,
+    "max_abs_z_bias": 1.5495130631729808,
+    "gate_coverage_ge_0.8": true
+   }
+  },
+  "n_sets": 20,
+  "days_per_set": 20,
+  "bootstrap_draws": 200,
+  "mu_cells": {
+   "add_0": [
+    24,
+    20,
+    23,
+    22,
+    4,
+    19
+   ],
+   "add_1": [
+    24,
+    20,
+    23,
+    22,
+    4,
+    19
+   ],
+   "mkt_0": [
+    24,
+    20,
+    23,
+    22,
+    4,
+    19
+   ],
+   "mkt_1": [
+    24,
+    20,
+    23,
+    22,
+    4,
+    19
+   ]
+  },
+  "reactive_share_fitted": [
+   0.031418485136260124,
+   0.03422648110133882
+  ],
+  "truth": "data/flow/params/m1/INTC/truth_A_react.json"
+ }
+}

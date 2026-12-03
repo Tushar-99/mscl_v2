@@ -1,0 +1,546 @@
+//! M1 generator tests. Every intensity of the simulation is checked against its exact compensator computed from the
+//! flow observer's tables, i.e. the same sufficient statistics the estimator (`calib/m1.py`) uses.
+//! * M1-1: parameter validation.
+//! * M1-2: free run (1 h, two season bins). ADD and MKT counts by side equal ∫ μ(x_t) s(t) dt over the observed
+//!   states; cancels of the population equal Σ h_P × (age-bin exposure) + Σ h_R × (drift exposure); planned and
+//!   reactive counts match their own compensators; the replace share matches its probability; ADD offsets follow the
+//!   truncated law; no background cancel is rejected; the run is deterministic.
+//! * M1-3: common random numbers and ownership: a silent subscriber leaves the flow identical; with a trading strategy
+//!   it is identical until the strategy's first order, and the background never cancels a strategy order.
+//! * M1-4: hidden adds arrive at their rate, rest behind or inside the displayed quotes and execute as hidden trades.
+//! * M1-5: warm start on a real day (PEP, 30 Dec 2019; skipped if absent): resting real orders of the population are
+//!   adopted, deep quotes are left alone, real orders are cancelled, the feed stays clean.
+//! * M1-6: the planned-lifetime inversion reproduces the survival function exp(−H(a)), also from a given age.
+
+use mscl_core::*;
+use mscl_flow::m0::Pmf;
+use mscl_flow::m1::*;
+use mscl_flow::observe::*;
+use mscl_kernel::latency::LatencyProfile;
+use mscl_kernel::rng::{streams, u01, Key};
+use mscl_kernel::testkit::ChaosAgent;
+use mscl_kernel::*;
+use mscl_profile::Profile;
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+
+const MID: Price = 1_000_000;
+const T0: TsNs = 34_200_000_000_000;
+const SEED_OWNER: OwnerId = 77;
+const NS: f64 = 1e-9;
+
+fn params() -> M1Params {
+    let queue_edges = vec![100, 300, 600, 1000];
+    let nc = (PROPOSAL_SPREAD_EDGES.len() + 2) * 25;
+    let (mut add, mut mkt) = ([vec![0.0; nc], vec![0.0; nc]], [vec![0.0; nc], vec![0.0; nc]]);
+    for c in 0..nc {
+        let (sb, qb, qa) = ((c / 25) as f64, ((c / 5) % 5) as f64, (c % 5) as f64);
+        add[0][c] = 12.0 * (1.0 + 0.3 * sb) / (1.0 + 0.5 * qb);
+        add[1][c] = 12.0 * (1.0 + 0.3 * sb) / (1.0 + 0.5 * qa);
+        mkt[0][c] = 0.4 + 0.3 * qa;
+        mkt[1][c] = 0.4 + 0.3 * qb;
+    }
+    let base = [30.0, 5.0, 1.0, 0.3, 0.1, 0.03, 0.02];
+    let nb = 5;
+    let planned: Vec<Vec<f64>> = (0..2 * nb)
+        .map(|cls| {
+            let f = (1.0 + 0.2 * (cls % nb) as f64) * if cls >= nb { 2.0 } else { 1.0 };
+            base.iter().map(|h| h * f).collect()
+        })
+        .collect();
+    M1Params {
+        provenance: serde_json::json!({"test": true}),
+        queue_edges,
+        spread_edges: PROPOSAL_SPREAD_EDGES.to_vec(),
+        season: Season {
+            from: T0,
+            step: 1800 * 1_000_000_000,
+            add: [vec![0.8, 1.2], vec![0.8, 1.2]],
+            mkt: [vec![1.2, 0.8], vec![1.2, 0.8]],
+            hadd: [vec![1.0, 1.0], vec![1.0, 1.0]],
+        },
+        add_rate: add,
+        mkt_rate: mkt,
+        off_lo: -3,
+        off_probs: [
+            vec![0.05, 0.08, 0.12, 0.3, 0.15, 0.08, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01, 0.005, 0.005],
+            vec![0.03, 0.07, 0.15, 0.3, 0.15, 0.08, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01, 0.005, 0.005],
+        ],
+        add_size: Pmf { values: vec![1, 50, 100, 300], probs: vec![0.1, 0.2, 0.6, 0.1] },
+        mkt_size: Pmf { values: vec![10, 100, 400], probs: vec![0.4, 0.5, 0.1] },
+        mkt_walk: vec![0.9, 0.08, 0.02],
+        hidden: Hidden { rate: [0.0, 0.0], placement: vec![1.0], size: Pmf { values: vec![100], probs: vec![1.0] } },
+        cancel: Cancel {
+            age_edges: vec![0.0, 1e-3, 1e-2, 0.1, 1.0, 10.0, 100.0],
+            birth_edges: vec![0, 1, 2, 5],
+            planned: [planned.clone(), planned],
+            drift_edges: vec![-1, 0, 1, 2, 4],
+            reactive: [vec![0.4, 0.2, 0.0, 0.6, 1.0, 1.6], vec![0.5, 0.2, 0.0, 0.6, 0.8, 1.8]],
+        },
+        replace: Replace {
+            prob: [0.3, 0.3],
+            dprice_lo: -2,
+            dprice_probs: vec![0.1, 0.2, 0.1, 0.4, 0.2],
+            same_size: [0.9, 0.9],
+        },
+        ref_rate: vec![],
+        max_dist: 200,
+    }
+}
+
+#[test]
+fn m1_01_validation() {
+    let p = params();
+    assert!(p.validate().is_ok());
+    let mut q = p.clone();
+    q.add_rate[0].pop();
+    assert!(q.validate().is_err());
+    let mut q = p.clone();
+    q.cancel.reactive[1][2] = 0.1; // the bucket of drift 0 must have no reactive hazard
+    assert!(q.validate().is_err());
+    let mut q = p.clone();
+    q.cancel.age_edges[0] = 1e-6;
+    assert!(q.validate().is_err());
+    let mut q = p.clone();
+    q.off_probs[0][0] += 0.1;
+    assert!(q.validate().is_err());
+    let mut q = p.clone();
+    q.spread_edges = vec![1, 3];
+    assert!(q.validate().is_err());
+    let mut q = p.clone();
+    q.replace.prob[0] = 1.5;
+    assert!(q.validate().is_err());
+    let mut q = p.clone();
+    q.cancel.planned[0].pop();
+    assert!(q.validate().is_err());
+    let mut q = p;
+    q.season.hadd[1].push(1.0);
+    assert!(q.validate().is_err());
+}
+
+#[derive(Default)]
+struct Watch {
+    bg_rejects: u64,
+    bg_cancels_of_foreign: u64,
+    owners: rustc_hash::FxHashMap<OrderId, OwnerId>,
+    bg_events: Vec<(TsNs, Event)>,
+    first_foreign: Option<TsNs>,
+    hidden_trades: u64,
+}
+
+impl Recorder for Watch {
+    fn engine(&mut self, evs: &[Envelope]) {
+        for e in evs {
+            match e.ev {
+                Event::Ack { id, owner } => {
+                    self.owners.insert(id, owner);
+                    if owner != BACKGROUND_OWNER && owner != SEED_OWNER && self.first_foreign.is_none() {
+                        self.first_foreign = Some(e.ts);
+                    }
+                }
+                Event::CancelReject { owner: BACKGROUND_OWNER, .. } | Event::Reject { owner: BACKGROUND_OWNER, .. } => {
+                    self.bg_rejects += 1
+                }
+                Event::CancelAck { id, owner: BACKGROUND_OWNER, .. }
+                    if self.owners.get(&id).is_some_and(|o| *o != BACKGROUND_OWNER) =>
+                {
+                    self.bg_cancels_of_foreign += 1;
+                }
+                Event::MdHiddenTrade { .. } => self.hidden_trades += 1,
+                _ => {}
+            }
+            if self.first_foreign.is_none() && e.ev.is_public() {
+                self.bg_events.push((e.ts, e.ev.clone()));
+            }
+        }
+    }
+}
+
+struct Run {
+    obs: FlowObserver<VecSink>,
+    watch: Watch,
+    stats: M1Stats,
+    acc: (TsNs, TsNs),
+}
+
+struct Silent;
+impl Agent for Silent {}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Who {
+    Nobody,
+    Silent,
+    Chaos,
+}
+
+fn seed_order(id: OrderId, side: Side, price: Price) -> TimedInbound {
+    TimedInbound {
+        ts: T0,
+        msg: Inbound::New(NewOrder {
+            id,
+            owner: SEED_OWNER,
+            side,
+            ord_type: OrdType::Limit,
+            price: Some(price),
+            qty: 100,
+            display: None,
+            tif: Tif::Day,
+            post_only: false,
+            non_displayed: false,
+            elo: false,
+            stp: None,
+        }),
+    }
+}
+
+/// Free run from two seed quotes (owner 77, cancelled after 1 s); the observer's window starts at T0 + 2 s.
+fn free_run(p: M1Params, seed: u64, who: Who, secs: i64) -> Run {
+    let pr = Profile::nasdaq_equity();
+    let t1 = T0 + secs * 1_000_000_000;
+    let mut sim = Sim::new(pr.clone(), SimConfig { seed, run: 0, start_ns: T0, first_order_id: 1000 });
+    let cancel = |id| TimedInbound { ts: T0 + 1_000_000_000, msg: Inbound::Cancel { owner: SEED_OWNER, id } };
+    sim.add_script(vec![
+        seed_order(1, Side::Buy, MID - 100),
+        seed_order(2, Side::Sell, MID + 100),
+        cancel(1),
+        cancel(2),
+    ]);
+    let key = Key::new(seed, 0);
+    let g = M1::new(
+        p,
+        pr.clone(),
+        key.stream(streams::LA_ARRIVALS, 0),
+        key.stream(streams::LA_MARKS, 0),
+        key.stream(streams::LA_MARKS, 1),
+        key.stream(streams::LA_MARKS, 2),
+    )
+    .unwrap();
+    let st = g.stats.clone();
+    sim.add_background(Box::new(g));
+    let lat = || LatencyProfile::builtin("colo_typical").unwrap();
+    match who {
+        Who::Chaos => {
+            let a = ChaosAgent::new(5_000_000.0, MID, 100, 0.05, false);
+            sim.add_agent(Box::new(a), AgentCfg { latency: lat(), sub: Subscription::Mbo });
+        }
+        Who::Silent => {
+            sim.add_agent(Box::new(Silent), AgentCfg { latency: lat(), sub: Subscription::Mbo });
+        }
+        Who::Nobody => {}
+    }
+    let acc = (T0 + 2_000_000_000, t1);
+    let cfg = ObsConfig {
+        grid_from: T0,
+        grid_to: t1,
+        grid_step: 1_000_000_000,
+        acc_from: acc.0,
+        acc_to: acc.1,
+        near_ticks: 5,
+        max_dist: 200,
+    };
+    let obs = Rc::new(RefCell::new(FlowObserver::new(pr, cfg, VecSink::default())));
+    let watch = Rc::new(RefCell::new(Watch::default()));
+    sim.set_recorder(Box::new(Fanout(vec![Box::new(obs.clone()), Box::new(watch.clone())])));
+    sim.run_until(t1);
+    sim.finish();
+    sim.engine().check_invariants().unwrap();
+    drop(sim);
+    let mut obs = Rc::try_unwrap(obs).ok().unwrap().into_inner();
+    obs.finish(t1);
+    let stats = st.borrow().clone();
+    Run { obs, watch: Rc::try_unwrap(watch).ok().unwrap().into_inner(), stats, acc }
+}
+
+/// ∫ over [lo, hi) of f(season bin), splitting at season edges.
+fn season_integral(s: &Season, lo: TsNs, hi: TsNs, f: impl Fn(usize) -> f64) -> f64 {
+    let mut a = lo;
+    let mut tot = 0.0;
+    while a < hi {
+        let j = s.bin(a);
+        let edge = s.from + (j as i64 + 1) * s.step;
+        let b = if j + 1 < s.add[0].len() { hi.min(edge) } else { hi };
+        tot += f(j) * (b - a) as f64 * NS;
+        a = b;
+    }
+    tot
+}
+
+/// Compensators of ADD and MKT per side over the window from the flow rows (state before row k holds since row k−1).
+fn arrival_compensators(r: &Run, p: &M1Params) -> ([f64; 2], [f64; 2]) {
+    let (mut ca, mut cm) = ([0.0; 2], [0.0; 2]);
+    let mut last: Option<TsNs> = None;
+    for row in &r.obs.sink.flow {
+        if let Some(l) = last {
+            let (lo, hi) = (l.max(r.acc.0), row.ts.min(r.acc.1));
+            if hi > lo {
+                let st = &row.st;
+                let spread = match (st.bid, st.ask) {
+                    (Some(b), Some(a)) => Some((a - b) / 100),
+                    _ => None,
+                };
+                let c = cell(spread, st.qb, st.qa, &p.queue_edges, &p.spread_edges);
+                for k in 0..2 {
+                    ca[k] += season_integral(&p.season, lo, hi, |j| p.add_rate[k][c] * p.season.add[k][j]);
+                    cm[k] += season_integral(&p.season, lo, hi, |j| p.mkt_rate[k][c] * p.season.mkt[k][j]);
+                }
+            }
+        }
+        last = Some(row.ts);
+    }
+    (ca, cm)
+}
+
+/// Planned-hazard compensator of the population's displayed orders over the window, per side.
+fn planned_compensator(r: &Run, p: &M1Params) -> [f64; 2] {
+    let c = &p.cancel;
+    let mut out = [0.0; 2];
+    for o in r.obs.sink.orders.iter().filter(|o| o.pop) {
+        let b = o.birth.unwrap();
+        let (lo, hi) = (b.max(r.acc.0), o.end_ts.min(r.acc.1));
+        if hi <= lo {
+            continue;
+        }
+        let k = if o.side > 0 { 0 } else { 1 };
+        let h = &c.planned[k][c.class(o.off, o.repl_born)];
+        for (j, e) in c.age_edges.iter().enumerate() {
+            let a0 = b + (e * 1e9).round() as TsNs;
+            let a1 = c.age_edges.get(j + 1).map_or(TsNs::MAX, |x| b + (x * 1e9).round() as TsNs);
+            let (x0, x1) = (a0.max(lo), a1.min(hi));
+            if x1 > x0 {
+                out[k] += h[j] * (x1 - x0) as f64 * NS;
+            }
+        }
+    }
+    out
+}
+
+fn reactive_compensator(r: &Run, p: &M1Params) -> [f64; 2] {
+    let c = &p.cancel;
+    let mut out = [0.0; 2];
+    for k in 0..2 {
+        for (i, e) in r.obs.exposure.pop_drift[k].iter().enumerate() {
+            let d = i as i32 - DRIFT_MAX;
+            out[k] += c.reactive[k][bucket(&c.drift_edges, d)] * e;
+        }
+    }
+    out
+}
+
+fn z(n: f64, mean: f64) -> f64 {
+    (n - mean) / mean.sqrt().max(1.0)
+}
+
+#[test]
+fn m1_02_free_run_compensators() {
+    let p = params();
+    let r = free_run(p.clone(), 11, Who::Nobody, 3600);
+    let f = &r.obs.sink.flow;
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0, "background cancels and replaces must target live background orders");
+    let inw = |t: TsNs| t >= r.acc.0 && t < r.acc.1;
+    // drifts in the reactive check: the drift edges are within ±DRIFT_MAX, so the observer's clipped histogram is exact
+    assert!(p.cancel.drift_edges.iter().all(|d| d.abs() < DRIFT_MAX));
+    // arrivals
+    let (ca, cm) = arrival_compensators(&r, &p);
+    for (k, sg) in [(0usize, 1i8), (1, -1)] {
+        let na = f.iter().filter(|x| x.kind == ADD && !x.repl && x.side == sg && inw(x.ts)).count() as f64;
+        let nm = f.iter().filter(|x| x.kind == MKT && x.side == sg && inw(x.ts)).count() as f64;
+        eprintln!("m1_02 side {k}: adds {na} vs {:.0}, mkts {nm} vs {:.0}", ca[k], cm[k]);
+        assert!(z(na, ca[k]).abs() < 5.0, "adds side {k}: {na} vs {}", ca[k]);
+        assert!(z(nm, cm[k]).abs() < 5.0, "mkts side {k}: {nm} vs {}", cm[k]);
+    }
+    // cancellations of the population (cancel rows include replace legs)
+    let cp = planned_compensator(&r, &p);
+    let cr = reactive_compensator(&r, &p);
+    for (k, sg) in [(0usize, 1i8), (1, -1)] {
+        let n = f.iter().filter(|x| x.kind == CANCEL && x.pop && x.side == sg && inw(x.ts)).count() as f64;
+        eprintln!("m1_02 side {k}: cancels {n} vs planned {:.0} + reactive {:.0}", cp[k], cr[k]);
+        assert!(z(n, cp[k] + cr[k]).abs() < 5.0, "cancels side {k}: {n} vs {}", cp[k] + cr[k]);
+        // by cause (generator counters cover the whole run, the compensators the window from T0 + 2 s)
+        let (np, nr) = (r.stats.planned[k] as f64, r.stats.reactive[k] as f64);
+        assert!((np - cp[k]).abs() < 5.0 * cp[k].sqrt() + 0.003 * cp[k], "planned side {k}: {np} vs {}", cp[k]);
+        assert!((nr - cr[k]).abs() < 5.0 * cr[k].sqrt() + 0.003 * cr[k], "reactive side {k}: {nr} vs {}", cr[k]);
+        assert!(nr > 1000.0 && np > 10_000.0);
+    }
+    // replace share
+    for k in 0..2 {
+        let n = (r.stats.planned[k] + r.stats.reactive[k]) as f64;
+        let x = r.stats.replaces[k] as f64;
+        let pr = p.replace.prob[k];
+        assert!(((x - n * pr) / (n * pr * (1.0 - pr)).sqrt()).abs() < 5.0, "replaces side {k}: {x} of {n}");
+    }
+    // replaces keep the size with probability `same_size` (a redrawn size is never the old one)
+    let pairs: Vec<(Qty, Qty)> = f
+        .windows(2)
+        .filter(|w| w[0].kind == CANCEL && w[0].repl && w[1].kind == ADD && w[1].repl)
+        .map(|w| (w[0].qty, w[1].qty))
+        .collect();
+    let same = pairs.iter().filter(|(a, b)| a == b).count() as f64;
+    let n = pairs.len() as f64;
+    let ps = p.replace.same_size[0];
+    assert!(n > 5000.0 && ((same - n * ps) / (n * ps * (1.0 - ps)).sqrt()).abs() < 5.0, "same size {same} of {n}");
+    // ADD offsets with a one-tick spread follow the law truncated to δ ≥ 0
+    for (k, sg) in [(0usize, 1i8), (1, -1)] {
+        let adds: Vec<i32> = f
+            .iter()
+            .filter(|x| x.kind == ADD && !x.repl && x.side == sg && inw(x.ts))
+            .filter(|x| matches!((x.st.bid, x.st.ask), (Some(b), Some(a)) if a - b == 100))
+            .map(|x| x.off.unwrap())
+            .collect();
+        let pr = &p.off_probs[k];
+        let mass: f64 = pr[3..].iter().sum();
+        let n = adds.len() as f64;
+        assert!(n > 10_000.0 && adds.iter().all(|d| *d >= 0));
+        for d in 0..=10 {
+            let obs = adds.iter().filter(|x| **x == d).count() as f64;
+            let exp = n * pr[(d + 3) as usize] / mass;
+            assert!(z(obs, exp).abs() < 5.0, "side {k} offset {d}: {obs} vs {exp}");
+        }
+    }
+    // determinism
+    let again = free_run(p, 11, Who::Nobody, 3600);
+    assert_eq!(r.obs.sink.flow, again.obs.sink.flow);
+    assert_eq!(r.obs.sink.orders, again.obs.sink.orders);
+    eprintln!("m1_02: {:?}; rows {:?}", r.stats, r.obs.counts.rows);
+}
+
+#[test]
+fn m1_03_common_random_numbers_and_ownership() {
+    let a = free_run(params(), 21, Who::Nobody, 600);
+    let s = free_run(params(), 21, Who::Silent, 600);
+    assert!(a.watch.bg_events.len() > 10_000);
+    assert_eq!(a.watch.bg_events, s.watch.bg_events, "a silent subscriber changed the background flow");
+    let b = free_run(params(), 21, Who::Chaos, 600);
+    let cut = b.watch.first_foreign.expect("the strategy traded");
+    let pre = |r: &Run| r.watch.bg_events.iter().filter(|(t, _)| *t < cut).cloned().collect::<Vec<_>>();
+    assert_eq!(pre(&a), pre(&b));
+    assert_eq!(b.watch.bg_cancels_of_foreign, 0, "the background never cancels a strategy order");
+    assert_eq!(b.watch.bg_rejects, 0);
+    assert_eq!(b.obs.counts.anomalies, 0);
+}
+
+#[test]
+fn m1_04_hidden_adds() {
+    let mut p = params();
+    p.hidden = Hidden {
+        rate: [3.0, 2.0],
+        placement: vec![0.5, 0.3, 0.2],
+        size: Pmf { values: vec![100, 200], probs: vec![0.5, 0.5] },
+    };
+    // wider spreads, so in-spread placements occur: adds rarely improve the best
+    p.off_probs = [
+        vec![0.0, 0.0, 0.01, 0.3, 0.2, 0.15, 0.1, 0.08, 0.06, 0.04, 0.03, 0.02, 0.005, 0.005],
+        vec![0.0, 0.0, 0.01, 0.3, 0.2, 0.15, 0.1, 0.08, 0.06, 0.04, 0.03, 0.02, 0.005, 0.005],
+    ];
+    let r = free_run(p.clone(), 31, Who::Nobody, 1800);
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0);
+    let secs = 1800.0;
+    for k in 0..2 {
+        let n = r.stats.hadds[k] as f64;
+        assert!(z(n, p.hidden.rate[k] * secs).abs() < 5.0, "hidden adds side {k}: {n}");
+    }
+    let f = &r.obs.sink.flow;
+    let hid_groups = f.iter().filter(|x| x.kind == MKT && x.hid_qty > 0).count();
+    let hid_only_inside = f
+        .iter()
+        .filter(|x| x.kind == MKT && x.vis_qty == 0 && x.side != 0)
+        .filter(|x| match (x.side, x.st.bid, x.st.ask) {
+            (1, _, Some(a)) => x.price < a,
+            (-1, Some(b), _) => x.price > b,
+            _ => false,
+        })
+        .count();
+    eprintln!(
+        "m1_04: {:?}; hidden trades {}, groups {hid_groups}, hidden-only inside {hid_only_inside}",
+        r.stats, r.watch.hidden_trades
+    );
+    assert!(r.watch.hidden_trades > 100 && hid_groups > 100 && hid_only_inside > 10);
+    // hidden orders are cancelled by C2 too (planned + reactive counters cover displayed and hidden orders)
+    let visible_cancels = f.iter().filter(|x| x.kind == CANCEL).count() as u64;
+    let gen_cancels: u64 = (0..2).map(|k| r.stats.planned[k] + r.stats.reactive[k]).sum();
+    assert!(gen_cancels > visible_cancels + 100, "{gen_cancels} vs {visible_cancels}");
+}
+
+#[test]
+fn m1_05_warm_start_on_real_day() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/nasdaq/itch/2019-12-30/PEP.arrow");
+    if !f.exists() {
+        eprintln!("skipped: {} not found", f.display());
+        return;
+    }
+    let t0: TsNs = T_0945;
+    let t1 = t0 + 20 * 60 * 1_000_000_000;
+    let pr = Profile::nasdaq_equity();
+    let mut sim = Sim::new(pr.clone(), SimConfig { seed: 5, run: 0, start_ns: 0, first_order_id: 1 });
+    sim.add_replay(Box::new(mscl_data::source::ItchSource::open(&f, Some(t0 - 1)).unwrap()));
+    sim.set_warm_start(t0);
+    let key = Key::new(5, 0);
+    let mut p = params();
+    p.season.from = t0;
+    p.add_rate = [p.add_rate[0].iter().map(|x| x / 6.0).collect(), p.add_rate[1].iter().map(|x| x / 6.0).collect()];
+    let g = M1::new(
+        p,
+        pr.clone(),
+        key.stream(streams::LA_ARRIVALS, 0),
+        key.stream(streams::LA_MARKS, 0),
+        key.stream(streams::LA_MARKS, 1),
+        key.stream(streams::LA_MARKS, 2),
+    )
+    .unwrap();
+    let st = g.stats.clone();
+    sim.add_background(Box::new(g));
+    let cfg = ObsConfig { acc_from: t0, acc_to: t1, ..ObsConfig::default() };
+    let obs = Rc::new(RefCell::new(FlowObserver::new(pr, cfg, VecSink::default())));
+    let watch = Rc::new(RefCell::new(Watch::default()));
+    sim.set_recorder(Box::new(Fanout(vec![Box::new(obs.clone()), Box::new(watch.clone())])));
+    sim.run_until(t1);
+    sim.finish();
+    sim.engine().check_invariants().unwrap();
+    drop(sim);
+    let mut obs = Rc::try_unwrap(obs).ok().unwrap().into_inner();
+    obs.finish(t1);
+    let watch = Rc::try_unwrap(watch).ok().unwrap().into_inner();
+    assert_eq!(obs.counts.anomalies, 0);
+    assert_eq!(watch.bg_rejects, 0);
+    let st = st.borrow();
+    eprintln!("m1_05: {st:?}");
+    assert!(st.adopted > 50 && st.adopt_frozen > 10 && st.adopt_unknown == 0, "{st:?}");
+    let real_cancelled = obs
+        .sink
+        .orders
+        .iter()
+        .filter(|o| matches!(o.end, END_CANCEL | END_REPLACE) && o.end_ts >= t0 && o.birth.is_some_and(|b| b < t0))
+        .count();
+    assert!(real_cancelled > 30, "{real_cancelled}");
+}
+
+#[test]
+fn m1_06_planned_lifetime_inversion() {
+    let c = params().cancel;
+    let h = &c.planned[0][3];
+    let cum = |a: f64| -> f64 {
+        let mut s = 0.0;
+        for (j, e) in c.age_edges.iter().enumerate() {
+            let hi = c.age_edges.get(j + 1).copied().unwrap_or(f64::INFINITY);
+            if a > *e {
+                s += h[j] * (a.min(hi) - e);
+            }
+        }
+        s
+    };
+    let key = Key::new(3, 0);
+    let st = key.stream(streams::LA_MARKS, 9);
+    for age in [0.0, 0.05, 3.0] {
+        let n = 200_000;
+        let draws: Vec<Option<f64>> =
+            (0..n).map(|i| c.residual(h, age, -libm::log(u01(st.block(i as u64)[0])))).collect();
+        for a in [1e-3, 0.02, 0.5, 5.0, 50.0, 500.0] {
+            let emp = draws.iter().filter(|d| d.is_none_or(|x| x > a)).count() as f64 / n as f64;
+            let th = (-(cum(age + a) - cum(age))).exp();
+            let se = (th * (1.0 - th) / n as f64).sqrt().max(1e-4);
+            assert!((emp - th).abs() < 5.0 * se, "age {age} horizon {a}: {emp} vs {th}");
+        }
+    }
+}

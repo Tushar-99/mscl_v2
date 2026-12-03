@@ -38,6 +38,7 @@ def _fake_stats(rng, n_grid=5000, n_flow=20000):
     F["of07"] = rng.integers(0, 400, (3, M.U_BINS)).astype(float)
     F["of11"] = rng.integers(0, 400, (3, 5)).astype(float)
     F["of01"] = rng.uniform(0, 3, (6, 72))
+    F["of01s"] = rng.normal(0, 0.5, (6, 72))
     F["of03"] = M._qs(rng.normal(-3, 1, n_flow))
     F["of04"] = rng.integers(0, 400, (2, len(M.SIZE_ATOMS) + 5)).astype(float)
     F["of06"] = np.sort(rng.uniform(0, 1, len(M.AGE_GRID)))[::-1]

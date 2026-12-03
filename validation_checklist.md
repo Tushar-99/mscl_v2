@@ -46,7 +46,7 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 | V-DATA-2 | Dataset comparison and recommendation | ✓ | `dataset_comparison.md` |
 | V-DATA-3 | **Acquisition decision** | ☐ | user decision (roadmap) |
 | V-DATA-4 | Converter extensions T-D1 implemented and tested | ☐ | S6 |
-| V-DATA-5 | Integrity reports for every ingested stock-day; quarantine list | ◐ | Nasdaq ITCH: integrity report for all 491 symbol-days, all clean (`runs/stage6_inc5/itch_summary.json`); flow tables for all 491, 0 anomalies (`runs/stage7_inc1/flow_extract_summary.json`). IEX / CHI-X open |
+| V-DATA-5 | Integrity reports for every ingested stock-day; quarantine list | ◐ | Nasdaq ITCH: integrity report for all 491 symbol-days, all clean (`runs/stage6_inc5/itch_summary.json`); flow tables for all 491, 0 anomalies (`runs/stage7_inc1/flow_extract_summary.json`), re-extracted in Stage 7 increment 2 with identical counts (`runs/stage7_inc2/flow_extract_summary.json`). IEX / CHI-X open |
 | V-DATA-6 | Split blocks defined; confirmation days untouched (access log) | ☐ | `calibration_methodology.md` §2 |
 | V-DATA-7 | Licences and redistribution terms recorded | ☐ | `reproducibility_protocol.md` §2 |
 
@@ -65,25 +65,25 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| V-CAL-1 | EXP-2a recovery: coverage ≥ 0.8 for identified groups | ◐ | M0 baseline: 20 datasets × 40 days × 2 regimes (INTC, AMD) through the engine; coverage 0.85–0.95 for every group, bias ≤ 0.1 % (`runs/stage7_inc1/m0_recovery.json`). Full EXP-2a for the selected model: Stage 7 increment 5 |
-| V-CAL-2 | Every parameter has a provenance record | ☐ | `calibration_methodology.md` §11 |
+| V-CAL-1 | EXP-2a recovery: coverage ≥ 0.8 for identified groups | ◐ | M0 baseline: 20 datasets × 40 days × 2 regimes (INTC, AMD) through the engine; coverage 0.85–0.95 for every group, bias ≤ 0.1 % (`runs/stage7_inc1/m0_recovery.json`). M1: 20 datasets × 20 days × 3 truths (INTC, AMD, INTC with reactive hazards on); coverage 0.83–0.93 and bias ≤ 0.2 % for rates, seasonality, planned and reactive hazards and the one-tick offset law; the two-tick quote-improvement probability (−5 to −7 %) and the replace marks (−0.04 to −0.4 %, coverage 0.22–0.79) are biased by what the feed hides (orders executing against hidden interest on arrival), and the market-order limit is not identified (`runs/stage7_inc2/m1_recovery.json`). Full EXP-2a for the selected model: Stage 7 increment 5 |
+| V-CAL-2 | Every parameter has a provenance record | ◐ | `calibration_methodology.md` §11. M0 and M1 parameter files carry their fit days, the SHA-256 of every input table, the code identity (commit, dirty flag), the estimator's settings and diagnostics (merges, EM / IPF convergence) (`calib/m0.py`, `calib/m1.py`); simulation summaries carry the parameter file's SHA-256 |
 | V-CAL-3 | Closed-loop diagnostics reported; indirect-inference corrections ≤ 1.5× or flagged | ☐ | |
 | V-CAL-4 | Simulated-moment J-statistics and moment fit tables | ☐ | |
 | V-CAL-5 | Bootstrap parameter draws available (K ≥ 20) | ☐ | |
 | V-CAL-6 | Flow-memory placebo test (time-shifted signs) non-significant | ☐ | `parameter_estimation.md` §5 |
-| V-CAL-7 | No silent caps; stability counters zero or reported | ☐ | DR-14 |
+| V-CAL-7 | No silent caps; stability counters zero or reported | ◐ | DR-14. M1 counts generated messages per minute against 5 × the real rate of the time of day and records exceedances, never capping: 0 runaway minutes in the 152 screen runs, largest minute 2.2× (`runs/stage7_inc2/m1_screen.json`) |
 
 ## V-BENCH: benchmark and experiments (G5, G9)
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
 | V-BENCH-1 | Every metric has a definition, motivation, data, estimation, simulation, comparison, acceptance and limitations | ✓ | `benchmark_metrics.md` (shared conventions + rows) |
-| V-BENCH-2 | R2R bands computed on held-out days | ◐ | Development bands (Stage 7 increment 1): 12 metrics × 4 development stocks × 2 eras on the 20 sample days (`runs/stage7_inc1/m0_screen.json`). One regime class per era (too few days for volatility terciles); confirmation bands need acquired days (G4) |
+| V-BENCH-2 | R2R bands computed on held-out days | ◐ | Development bands (Stage 7 increment 1): 12 metrics × 4 development stocks × 2 eras on the 20 sample days (`runs/stage7_inc1/m0_screen.json`); increment 2: 13 metrics (M-OF-01s added, not discriminating at 5-min resolution, to be redesigned) on 19 days (the early-close 28 Nov 2025 excluded) (`runs/stage7_inc2/m1_screen.json`). One regime class per era (too few days for volatility terciles); confirmation bands need acquired days (G4) |
 | V-BENCH-3 | Family feasibility check (minimum achievable adjusted p < α) | ☐ | `statistical_fidelity.md` §5 |
 | V-BENCH-4 | Pre-registration frozen (SHA-256) before confirmation runs | ☐ | `reproducibility_protocol.md` §5 |
 | V-BENCH-5 | Tier A metrics: pass / fail with power stated | ☐ | |
 | V-BENCH-6 | Validated envelope published | ☐ | |
-| V-BENCH-7 | Baselines compared through the same engine and metrics | ☐ | EXP-11 |
+| V-BENCH-7 | Baselines compared through the same engine and metrics | ◐ | EXP-11. Development: M0 and M1 through the same engine, observer, metrics and bands, plus a held-out likelihood comparison on common event sets (`runs/stage7_inc2/m1_screen.json`); external baselines (EXP-11) open |
 | V-BENCH-8 | Ablation results update the decision register | ☐ | EXP-12 |
 
 ## V-API: strategy interface (G8)

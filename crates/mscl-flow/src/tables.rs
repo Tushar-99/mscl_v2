@@ -56,6 +56,8 @@ pub fn flow_schema() -> SchemaRef {
         ("vis_qty", UInt64, false),
         ("hid_qty", UInt64, false),
         ("levels", UInt32, false),
+        ("pop", Boolean, false),
+        ("drift", Int32, true),
         ("bid", Int64, true),
         ("ask", Int64, true),
         ("qb", UInt64, false),
@@ -88,6 +90,8 @@ pub fn flow_batch(r: &[FlowRow]) -> RecordBatch {
         col!(UInt64Array, r, |x| x.vis_qty),
         col!(UInt64Array, r, |x| x.hid_qty),
         col!(UInt32Array, r, |x| x.levels),
+        col!(BooleanArray, r, |x| x.pop),
+        col!(Int32Array, r, |x| x.drift),
         col!(Int64Array, r, |x| x.st.bid),
         col!(Int64Array, r, |x| x.st.ask),
         col!(UInt64Array, r, |x| x.st.qb),
@@ -117,6 +121,9 @@ pub fn orders_schema() -> SchemaRef {
         ("q_same", UInt64, false),
         ("repl_born", Boolean, false),
         ("after_trade", Boolean, false),
+        ("pop", Boolean, false),
+        ("ref_best", Int64, true),
+        ("drift_end", Int32, true),
     ])
 }
 
@@ -136,6 +143,9 @@ pub fn orders_batch(r: &[OrderRow]) -> RecordBatch {
         col!(UInt64Array, r, |x| x.q_same),
         col!(BooleanArray, r, |x| x.repl_born),
         col!(BooleanArray, r, |x| x.after_trade),
+        col!(BooleanArray, r, |x| x.pop),
+        col!(Int64Array, r, |x| x.ref_best),
+        col!(Int32Array, r, |x| x.drift_end),
     ];
     RecordBatch::try_new(orders_schema(), cols).expect("orders batch")
 }

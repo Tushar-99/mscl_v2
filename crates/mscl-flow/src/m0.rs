@@ -51,7 +51,7 @@ impl Pmf {
         }
         Ok(())
     }
-    fn cumulative(&self) -> Vec<f64> {
+    pub(crate) fn cumulative(&self) -> Vec<f64> {
         let mut c = 0.0;
         self.probs
             .iter()
@@ -136,7 +136,7 @@ pub struct M0 {
     pub stats: Rc<RefCell<M0Stats>>,
 }
 
-fn sample(cum: &[f64], u: f64) -> usize {
+pub(crate) fn sample(cum: &[f64], u: f64) -> usize {
     let x = u * cum[cum.len() - 1];
     cum.partition_point(|c| *c <= x).min(cum.len() - 1)
 }

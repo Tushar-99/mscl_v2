@@ -3,13 +3,14 @@
 //! The flow observer records the whole stream, so the simulated part (T0…T1) is measured with the same code as
 //! the real day (`flow-extract`).
 //!
-//! Usage: flow-sim DAY_DIR SYM --model m0 --params PARAMS.json --from T0 --to T1 --seed N [--run R] --out STEM
+//! Usage: flow-sim DAY_DIR SYM --model m0|m1 --params PARAMS.json --from T0 --to T1 --seed N [--run R] --out STEM
 //! T0 / T1 in ns since midnight or as HH:MM. Writes STEM.{flow,orders,grid}.arrow and STEM.flow.json (exposure over
 //! T0…T1, model statistics, kernel and engine statistics, the parameter file's SHA-256).
 
 use mscl_data::source::ItchSource;
 use mscl_data::RawFile;
 use mscl_flow::m0::{M0Params, M0};
+use mscl_flow::m1::{M1Params, M1};
 use mscl_flow::observe::{FlowObserver, ObsConfig};
 use mscl_flow::tables::{write_summary, ArrowSink};
 use mscl_kernel::rng::{streams, Key};
@@ -40,7 +41,7 @@ fn main() {
     let need = |k: &str| opt(k).unwrap_or_else(|| panic!("missing {k}"));
     if a.len() < 2 {
         eprintln!(
-            "usage: flow-sim DAY_DIR SYM --model m0 --params P.json --from T0 --to T1 --seed N [--run R] --out STEM"
+            "usage: flow-sim DAY_DIR SYM --model m0|m1 --params P.json --from T0 --to T1 --seed N [--run R] --out STEM"
         );
         std::process::exit(2);
     }
@@ -60,13 +61,30 @@ fn main() {
     sim.set_warm_start(t0);
     let key = Key::new(seed, run);
     let text = std::fs::read_to_string(&params_path).unwrap();
-    let stats = match model.as_str() {
+    let bad = |e: serde_json::Error| -> ! { panic!("{}: {e}", params_path.display()) };
+    // model statistics, read after the run
+    let stats: Box<dyn Fn() -> serde_json::Value> = match model.as_str() {
         "m0" => {
-            let p: M0Params = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", params_path.display()));
+            let p: M0Params = serde_json::from_str(&text).unwrap_or_else(|e| bad(e));
             let g = M0::new(p, key.stream(streams::LA_ARRIVALS, 0), key.stream(streams::LA_MARKS, 0)).unwrap();
             let s = g.stats.clone();
             sim.add_background(Box::new(g));
-            s
+            Box::new(move || serde_json::to_value(&*s.borrow()).unwrap())
+        }
+        "m1" => {
+            let p: M1Params = serde_json::from_str(&text).unwrap_or_else(|e| bad(e));
+            let g = M1::new(
+                p,
+                profile.clone(),
+                key.stream(streams::LA_ARRIVALS, 0),
+                key.stream(streams::LA_MARKS, 0),
+                key.stream(streams::LA_MARKS, 1),
+                key.stream(streams::LA_MARKS, 2),
+            )
+            .unwrap_or_else(|e| panic!("{}: {e}", params_path.display()));
+            let s = g.stats.clone();
+            sim.add_background(Box::new(g));
+            Box::new(move || serde_json::to_value(&*s.borrow()).unwrap())
         }
         m => panic!("unknown model {m}"),
     };
@@ -90,7 +108,7 @@ fn main() {
         "seed": seed, "run": run, "from": t0, "to": t1,
         "params": {"path": params_path.display().to_string(), "sha256": sha(&params_path)},
         "input": {"path": table.display().to_string(), "sha256": sha(&table)},
-        "model_stats": *stats.borrow(), "kernel": kstats, "engine": estats,
+        "model_stats": stats(), "kernel": kstats, "engine": estats,
         "seconds": t.elapsed().as_secs_f64(),
     });
     summary.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
