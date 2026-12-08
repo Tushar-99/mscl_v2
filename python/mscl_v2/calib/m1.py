@@ -1481,3 +1481,69 @@ def heldout_ll(sm: dict, day: DayStatsM1) -> dict:
         if "c2qd" in m2 and day.NcD is not None:
             out["cancel"]["m2qd"] = c2qd
     return out
+
+
+def lone_stats(u: Unit) -> dict:
+    """Cancellations and exposure of population orders at the same-side best, split by whether the order is **alone**
+    at its level (one visible order; the cancel row's n_level, taken before the delete). Returns, per side, arrays
+    [class, age bin, z] (z as in `pop_best_age`): N_lone, N_all (cancels and replaces), E_lone, E_all (order-seconds).
+    Needs an observer with `pop_best_lone` (Stage 7 increment 6). `u` loaded with `orders_alive=True`."""
+    x = u.summary["exposure"]
+    if "pop_best_lone" not in x:
+        raise ValueError(f"{u.stem}: observer without pop_best_lone")
+    f, o = u.flow, u.orders
+    kind, side = f["kind"], f["side"]
+    po = o["pop"].astype(bool) & np.isfinite(o["birth"])
+    oend = np.where(((o["end"] == END_CANCEL) | (o["end"] == END_REPLACE)) & (o["end_ts"] >= u.t0) & (o["end_ts"] < u.t1))[0]
+    crow = np.where(kind == CANCEL)[0]
+    if len(oend) != len(crow):
+        raise ValueError(f"{u.stem}: lifetimes and cancel rows do not align")
+    at_best = f["off"][crow] == 0
+    nl = np.nan_to_num(f["n_level"][crow])
+    third = np.minimum(3 * np.nan_to_num(f["n_ahead"][crow]) // np.maximum(nl, 1), 2).astype(int)
+    sgc = side[crow]
+    own = np.where(sgc > 0, f["qb"][crow], f["qa"][crow]).astype(np.int64)
+    opp = np.where(sgc > 0, f["qa"][crow], f["qb"][crow]).astype(np.int64)
+    z = (third * N_IMB + imb_bin(own, opp)) * N_SIZE + size_bin(own)
+    sel = at_best & po[oend]
+    i = oend[sel]
+    cls = birth_class(o["off"][i], o["repl_born"][i])
+    ab = age_bin(o["end_ts"][i].astype(np.int64) - o["birth"][i].astype(np.int64))
+    sd = np.where(sgc[sel] > 0, 0, 1)
+    shape = (2, N_CLASS, N_AGE, N_Z)
+    N_all, N_lone = np.zeros(shape), np.zeros(shape)
+    np.add.at(N_all, (sd, cls, ab, z[sel]), 1)
+    lone = nl[sel] == 1
+    np.add.at(N_lone, (sd[lone], cls[lone], ab[lone], z[sel][lone]), 1)
+    E_all = np.array([np.asarray(x["pop_best_age"][k]).reshape(N_CLASS, N_AGE, N_Z) for k in range(2)])
+    E_lone = np.array([np.asarray(x["pop_best_lone"][k]).reshape(N_CLASS, N_AGE, N_Z) for k in range(2)])
+    return {"N_lone": N_lone, "N_all": N_all, "E_lone": E_lone, "E_all": E_all}
+
+
+def lone_oe(stats: list[dict], params: dict) -> dict:
+    """Observed / expected cancellations at the best under the fitted proportional hazard h_B(age | class) · r(z)
+    (`Cancel.best`), for lone orders and for the others, per side and by age group (< 0.1 s, 0.1–1 s, ≥ 1 s). The
+    reactive hazard and any misfit common to both groups cancel in the ratio O/E lone ÷ O/E others; a ratio far from 1
+    is a missing 'alone at the level' covariate."""
+    b = params["cancel"]["best"]
+    S = {k: sum(s[k] for s in stats) for k in ("N_lone", "N_all", "E_lone", "E_all")}
+    edges = np.asarray(AGE_EDGES, dtype=float)  # lower edge of each age bin (s)
+    groups = {"<0.1s": edges < 0.1, "0.1-1s": (edges >= 0.1) & (edges < 1), ">=1s": edges >= 1}
+    out = {}
+    for k in range(2):
+        h = np.asarray(b["planned"][k], dtype=float)  # [class, age]
+        r = np.asarray(b["mult"][k], dtype=float)
+        if r.size == N_ZP:  # without the size bin: broadcast over it
+            r = np.repeat(r, N_SIZE)
+        hz = h[:, :, None] * r[None, None, :]
+        for g, m in list(groups.items()) + [("all", np.ones(N_AGE, bool))]:
+            NL, NA = S["N_lone"][k][:, m].sum(), S["N_all"][k][:, m].sum()
+            EL = (S["E_lone"][k][:, m] * hz[:, m]).sum()
+            EA = (S["E_all"][k][:, m] * hz[:, m]).sum()
+            oe_l = NL / EL if EL > 0 else np.nan
+            oe_o = (NA - NL) / (EA - EL) if EA - EL > 0 else np.nan
+            out[f"{'bid' if k == 0 else 'ask'} {g}"] = {
+                "cancels_lone": int(NL), "expected_lone": float(EL), "oe_lone": float(oe_l),
+                "cancels_other": int(NA - NL), "oe_other": float(oe_o), "ratio": float(oe_l / oe_o),
+                "lone_exposure_share": float(S["E_lone"][k][:, m].sum() / max(S["E_all"][k][:, m].sum(), 1e-12))}
+    return out

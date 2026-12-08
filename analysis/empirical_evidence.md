@@ -385,3 +385,32 @@ within 1 s, cancellation 10–17 %), simulated ones by cancellation (53–67 %).
 1.6 × 10⁵ /s in the first 50 µs (AMD) to the stationary rate by 0.1 s; on NVDA it is about one joiner. **Consequence:**
 `M1Params.burst` reproduces the count but, added to the baseline, makes levels too sticky in closed loop (rejected for
 now; §4 of `reports/stage7_increment4.md`).
+
+## EV-22 Real new best levels are joined before their creator leaves; simulated ones are not (Stage 7 increment 6)
+
+INTC and AMD, 30 Dec 2019, 09:45–15:45, real feed against M3qdr with capped prior and refill (m3qdrc1r) and with the
+EV-20 burst (m3qdrc1rb), seed 3 (`runs/stage7_inc6/`):
+
+| | New levels | Median life | Ended by a better price | Joins over the life (median) | Never joined | Creator cancelled alone |
+|---|---|---|---|---|---|---|
+| INTC real | 3 009 | 1.67 s | 33 % | 28 | 9 % | 5 % of new levels |
+| INTC sim | 2 363 | 0.44 s | 15 % | 4 | 33 % | 55 % |
+| INTC sim + burst | 767 | 20.9 s | 39 % | 133 | 0 % | |
+| AMD real | 8 793 | 0.49 s | 35 % | 14 | 11 % | 10 % |
+| AMD sim | 6 738 | 0.09 s | 12 % | 1 | 39 % | 56 % |
+| AMD sim + burst | 2 382 | 4.9 s | 27 % | 55 | 2 % | |
+
+* **The cancellation hazard of a lone best order is not the cause.** Observed / expected cancels of orders alone at
+  their level under the fitted h_B · r(z): real 1.19–1.33 (INTC) and 0.92–1.00 (AMD), against 1.00 on the
+  simulated day (the estimator's check). Relative to the other best orders, the ratio is 1.26–1.48 and 0.85–0.94.
+* **The excess comes from how often the creator is alone.** The fleeting hazard of inside-spread births is estimated
+  on real creators, which are usually joined when they cancel, so the level survives. In simulation they are not,
+  and each fleeting cancel deletes the level: 2 014 creators cancelled alone at a median 5 ms (real 156 at 13 ms).
+* **Scaling the burst does not fix it.** β = 0.1 (INTC) or 0.3 (AMD) matches the joins and the never-joined share,
+  but then:
+  * the upper quartile of life is 18 s against 6.7 s real (INTC), 7.1 s against 2.2 s (AMD);
+  * only 40–55 % as many levels form;
+  * improvements end 19–24 % of levels against 33–35 %.
+
+**Consequence.** Adds and cancels at the best must depend on the level's age, jointly, not through a separate
+joiner burst on top of state-only rates.

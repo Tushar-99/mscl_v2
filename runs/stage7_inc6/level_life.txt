@@ -1,0 +1,14 @@
+INTC
+  real/INTC      levels  3009  life q25/50/75   153.5  1670.1   6719.1 ms  <1ms 0.11  >1s 0.59  improved 0.33  joins median 28 mean 40.0 zero 0.09
+  simr_INTC      levels  2363  life q25/50/75    13.6   435.0   7347.1 ms  <1ms 0.11  >1s 0.43  improved 0.15  joins median 4 mean 52.5 zero 0.33
+  simb0.03_INTC  levels  1997  life q25/50/75    19.7   872.0  10371.1 ms  <1ms 0.09  >1s 0.49  improved 0.18  joins median 8 mean 62.2 zero 0.20
+  simb0.1_INTC   levels  1606  life q25/50/75   145.3  2889.5  17853.2 ms  <1ms 0.06  >1s 0.61  improved 0.24  joins median 21 mean 79.2 zero 0.08
+  simb0.3_INTC   levels  1189  life q25/50/75  1587.9  8185.6  26307.9 ms  <1ms 0.02  >1s 0.80  improved 0.30  joins median 57 mean 113.7 zero 0.01
+  simrb_INTC     levels   767  life q25/50/75  6837.2 20924.6  46223.7 ms  <1ms 0.02  >1s 0.92  improved 0.39  joins median 133 mean 183.8 zero 0.00
+AMD
+  real/AMD       levels  8793  life q25/50/75    12.7   491.2   2241.0 ms  <1ms 0.15  >1s 0.39  improved 0.35  joins median 14 mean 22.5 zero 0.11
+  simr_AMD       levels  6738  life q25/50/75     1.7    91.1   1730.6 ms  <1ms 0.20  >1s 0.30  improved 0.12  joins median 1 mean 29.9 zero 0.39
+  simb0.03_AMD   levels  6256  life q25/50/75     3.0   145.7   2094.7 ms  <1ms 0.18  >1s 0.32  improved 0.12  joins median 2 mean 31.8 zero 0.32
+  simb0.1_AMD    levels  5204  life q25/50/75     7.9   323.3   3375.5 ms  <1ms 0.15  >1s 0.39  improved 0.15  joins median 5 mean 39.9 zero 0.22
+  simb0.3_AMD    levels  3844  life q25/50/75    73.1  1155.0   7059.7 ms  <1ms 0.09  >1s 0.52  improved 0.19  joins median 13 mean 57.1 zero 0.08
+  simrb_AMD      levels  2382  life q25/50/75  1127.1  4893.4  15288.5 ms  <1ms 0.04  >1s 0.76  improved 0.27  joins median 55 mean 103.2 zero 0.02

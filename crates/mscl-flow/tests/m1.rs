@@ -613,6 +613,11 @@ fn m1_07_stratified_best_hazard() {
             }
         }
         let x = &r.obs.exposure.pop_best_age[k];
+        // the lone part of the at-best exposure (increment 6) is a part of it, cell by cell, and occurs
+        let xl = &r.obs.exposure.pop_best_lone[k];
+        assert_eq!(xl.len(), x.len());
+        assert!(xl.iter().zip(x.iter()).all(|(l, t)| *l <= *t + 1e-9), "lone exposure within the at-best exposure");
+        assert!(xl.iter().sum::<f64>() > 0.0, "some lone exposure");
         // the observer keeps the estimator's fixed birth classes (observe::BIRTH_EDGES); the test model's buckets
         // are a prefix of them with the last one open
         let ob = BIRTH_EDGES.len() + 1;

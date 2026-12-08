@@ -1,0 +1,36 @@
+/var/tmp/s24124/store/lone/sim_INTC
+  bid <0.1s    lone   1041 exp     1063 O/E lone 0.98 other 1.00 ratio 0.98 lone-exp 0.007
+  bid 0.1-1s   lone    305 exp      316 O/E lone 0.96 other 1.01 ratio 0.96 lone-exp 0.005
+  bid >=1s     lone    150 exp      130 O/E lone 1.15 other 0.99 ratio 1.16 lone-exp 0.001
+  bid all      lone   1496 exp     1510 O/E lone 0.99 other 1.00 ratio 0.99 lone-exp 0.002
+  ask <0.1s    lone   1002 exp      977 O/E lone 1.03 other 1.00 ratio 1.03 lone-exp 0.007
+  ask 0.1-1s   lone    289 exp      314 O/E lone 0.92 other 1.01 ratio 0.91 lone-exp 0.006
+  ask >=1s     lone    174 exp      163 O/E lone 1.06 other 1.01 ratio 1.06 lone-exp 0.002
+  ask all      lone   1465 exp     1454 O/E lone 1.01 other 1.00 ratio 1.00 lone-exp 0.003
+/var/tmp/s24124/store/lone/real/INTC
+  bid <0.1s    lone    169 exp      162 O/E lone 1.04 other 1.06 ratio 0.98 lone-exp 0.001
+  bid 0.1-1s   lone    125 exp       87 O/E lone 1.43 other 0.80 ratio 1.80 lone-exp 0.002
+  bid >=1s     lone    113 exp       57 O/E lone 1.98 other 0.65 ratio 3.04 lone-exp 0.000
+  bid all      lone    407 exp      307 O/E lone 1.33 other 0.90 ratio 1.48 lone-exp 0.000
+  ask <0.1s    lone     98 exp      131 O/E lone 0.75 other 1.08 ratio 0.70 lone-exp 0.002
+  ask 0.1-1s   lone     96 exp       80 O/E lone 1.21 other 0.91 ratio 1.32 lone-exp 0.002
+  ask >=1s     lone    184 exp      108 O/E lone 1.71 other 0.69 ratio 2.49 lone-exp 0.001
+  ask all      lone    378 exp      318 O/E lone 1.19 other 0.94 ratio 1.26 lone-exp 0.001
+/var/tmp/s24124/store/lone/sim_AMD
+  bid <0.1s    lone   2132 exp     2090 O/E lone 1.02 other 0.99 ratio 1.03 lone-exp 0.014
+  bid 0.1-1s   lone    658 exp      653 O/E lone 1.01 other 1.00 ratio 1.01 lone-exp 0.010
+  bid >=1s     lone    232 exp      245 O/E lone 0.95 other 1.00 ratio 0.94 lone-exp 0.003
+  bid all      lone   3022 exp     2988 O/E lone 1.01 other 1.00 ratio 1.02 lone-exp 0.005
+  ask <0.1s    lone   2496 exp     2483 O/E lone 1.01 other 1.00 ratio 1.00 lone-exp 0.014
+  ask 0.1-1s   lone    772 exp      774 O/E lone 1.00 other 0.99 ratio 1.00 lone-exp 0.010
+  ask >=1s     lone    314 exp      303 O/E lone 1.04 other 1.00 ratio 1.04 lone-exp 0.003
+  ask all      lone   3582 exp     3561 O/E lone 1.01 other 1.00 ratio 1.01 lone-exp 0.005
+/var/tmp/s24124/store/lone/real/AMD
+  bid <0.1s    lone    533 exp      753 O/E lone 0.71 other 1.26 ratio 0.56 lone-exp 0.007
+  bid 0.1-1s   lone    485 exp      468 O/E lone 1.04 other 0.82 ratio 1.26 lone-exp 0.009
+  bid >=1s     lone    365 exp      277 O/E lone 1.32 other 0.79 ratio 1.66 lone-exp 0.003
+  bid all      lone   1383 exp     1498 O/E lone 0.92 other 1.08 ratio 0.85 lone-exp 0.004
+  ask <0.1s    lone    572 exp      776 O/E lone 0.74 other 1.27 ratio 0.58 lone-exp 0.006
+  ask 0.1-1s   lone    487 exp      453 O/E lone 1.08 other 0.72 ratio 1.49 lone-exp 0.007
+  ask >=1s     lone    498 exp      328 O/E lone 1.52 other 0.81 ratio 1.87 lone-exp 0.003
+  ask all      lone   1557 exp     1557 O/E lone 1.00 other 1.06 ratio 0.94 lone-exp 0.004

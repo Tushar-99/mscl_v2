@@ -219,6 +219,10 @@ pub struct Exposure {
     /// the joint exposure of the proportional-hazards modulation of cancellation at the best (Stage 7 increment 3).
     #[serde(default)]
     pub pop_best_age: [Vec<f64>; 2],
+    /// The part of `pop_best_age` during which the order is **alone** at the same-side best (the level holds one
+    /// visible order), same index (Stage 7 increment 6: is the cancellation of lone best orders mispredicted?).
+    #[serde(default)]
+    pub pop_best_lone: [Vec<f64>; 2],
     /// Order-seconds of P **behind** the same-side best by birth class × age bin × distance bin (`dist_bin` of the
     /// ticks behind the best), index (class · AGE_EDGES_NS.len() + age bin) · N_DIST + bin: the joint exposure of the
     /// distance covariate of cancellation away from the best (Stage 7 increment 3).
@@ -439,6 +443,8 @@ pub struct FlowObserver<S: ObsSink> {
     bcount: [[u64; 3]; 2],
     /// P orders at each side's best: (birth, birth class, queue third).
     blist: [Vec<(TsNs, u8, u8)>; 2],
+    /// Visible orders at each side's best (from `recount_best`).
+    bn: [u32; 2],
     bgrid: [usize; 2],
     bdirty: [bool; 2],
     /// P orders with a known birth, per side: (birth, birth class, price); their exposure behind the best is settled
@@ -488,6 +494,10 @@ impl<S: ObsSink> FlowObserver<S> {
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
             ],
+            pop_best_lone: [
+                vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
+                vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
+            ],
             pop_away_age: [
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_DIST],
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_DIST],
@@ -518,6 +528,7 @@ impl<S: ObsSink> FlowObserver<S> {
             dbest: [None, None],
             bcount: [[0; 3]; 2],
             blist: [Vec::new(), Vec::new()],
+            bn: [0, 0],
             bgrid: [0, 0],
             bdirty: [false, false],
             apop: [FxHashMap::default(), FxHashMap::default()],
@@ -531,10 +542,12 @@ impl<S: ObsSink> FlowObserver<S> {
         let k = side.idx();
         self.bcount[k] = [0; 3];
         self.blist[k].clear();
+        self.bn[k] = 0;
         let Some((p, q)) = self.book.best(side) else { return };
         self.bgrid[k] = qgrid_bin(q);
         let ids = self.book.orders_at(side, p);
         let n = ids.len() as u32;
+        self.bn[k] = n;
         for (r, (id, _)) in ids.iter().enumerate() {
             if let Some(l) = self.live.get(id).filter(|l| l.pop) {
                 let t = queue_third(r as u32, n);
@@ -773,14 +786,19 @@ impl<S: ObsSink> FlowObserver<S> {
             let opp = self.book.best(side.opposite()).map_or(0, |x| x.1);
             let (ib, sb) = (imb_bin(own, opp), size_bin(own));
             let na = AGE_EDGES_NS.len();
-            let out = &mut self.exposure.pop_best_age[k];
+            let lone = self.bn[k] == 1;
+            let x = &mut self.exposure;
             for &(b, cls, t) in &self.blist[k] {
                 let z = (t as usize * N_IMB + ib) * N_SIZE + sb;
                 let (mut a0, a1) = (lo - b, hi - b);
                 let mut j = AGE_EDGES_NS.partition_point(|e| *e <= a0).saturating_sub(1);
                 while a0 < a1 {
                     let end = if j + 1 < na { AGE_EDGES_NS[j + 1].min(a1) } else { a1 };
-                    out[(cls as usize * na + j) * N_Z + z] += (end - a0) as f64 * 1e-9;
+                    let i = (cls as usize * na + j) * N_Z + z;
+                    x.pop_best_age[k][i] += (end - a0) as f64 * 1e-9;
+                    if lone {
+                        x.pop_best_lone[k][i] += (end - a0) as f64 * 1e-9;
+                    }
                     a0 = end;
                     j += 1;
                 }
