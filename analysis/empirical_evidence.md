@@ -253,3 +253,85 @@ aggressor side then mislabelled by AS-30; or cross-venue routing artefacts. Task
 **Consequences:** the engine enforces displayed-before-hidden priority and has no locking hidden interest, so M1's
 hidden adds (AS-32) can produce mixed groups and hidden-only groups strictly inside the spread, not these. The
 level-0 share of M-OF-11 on one-tick stocks in 2019–21 is therefore partly out of reach of the model class.
+
+## EV-14 Order flow arrives in microsecond bursts (Stage 7 increment 3)
+
+Consecutive feed events of 30 Dec 2019 (whole day): 18–30 % of the gaps are below 10 µs and 50–59 % below 100 µs
+(AMD, INTC, AAPL). Among the gaps below 10 µs:
+
+| Pair (same side unless stated) | AMD | INTC | AAPL |
+|---|---|---|---|
+| ADD → ADD | 27 % (74 % at the same price) | 26 % (86 %) | 11 % (33 %) |
+| CANCEL → CANCEL | 21 % | 11 % | 12 % |
+| replace pair (cancel leg → add leg, 0 ns) | 10 % | 17 % | 34 % |
+| ADD → CANCEL (fleeting) | 8 % | 7 % | 3 % |
+
+**Consequence:** clustering is a 10–100 µs phenomenon of same-side, mostly same-price activity. The excitation grid of
+M3 reaches 10 µs (`order_flow_models.md` §5.3); the 0.35 ms fastest decay of `parameter_estimation.md` §4 cannot produce
+these gaps.
+
+## EV-15 Cancellation at the best is a different process (Stage 7 increment 3)
+
+Raw cancellation hazard of population orders by age, at the same-side best vs away from it (INTC and AMD bids, 30 Dec
+2019; order-seconds from the observer's joint exposure):
+
+| Age | INTC at best | INTC away | AMD at best | AMD away |
+|---|---|---|---|---|
+| 5.6–56 µs | 3,060 /s | 1,868 /s | 4,085 /s | 817 /s |
+| 0.56–5.6 ms | 45.5 /s | 5.3 /s | 54.5 /s | 6.2 /s |
+| 0.56–5.6 s | 0.17 /s | 0.14 /s | 0.26 /s | 0.17 /s |
+| 56–560 s | 0.049 /s | 0.0033 /s | 0.141 /s | 0.0025 /s |
+| ≥ 560 s | 0.04–0.11 /s | ≤ 0.0003 /s | 0.02–0.08 /s | ≤ 0.0001 /s |
+
+Away from the best the hazard decays with age; at the best it levels off. Within the best, per-share cancellation is
+U-shaped in the own-side imbalance (INTC bids: 1.03 /s when thin, 0.27–0.30 balanced, 0.48 heavy), so heavy queues
+shed volume. **Consequence:** one age curve for all orders lets queues at the best grow without bound in closed loop
+(M1, increment 2); M2 stratifies the hazard by location (`order_flow_models.md` §5.2).
+
+## EV-16 Behind the best, cancellation falls steeply with distance (Stage 7 increment 3)
+
+Per-share cancellation rate of the bid levels, INTC 30 Dec 2019, 09:45–15:45 (cancelled shares at the level over its
+time-averaged size):
+
+| | L1 | L2 | L3 | L4 | L5 |
+|---|---|---|---|---|---|
+| real | 0.343 /s | 0.075 /s | 0.027 /s | 0.023 /s | 0.010 /s |
+| M3 (stratified at-best hazard, pooled away curve) | 0.209 /s | 0.032 /s | 0.017 /s | 0.018 /s | 0.017 /s |
+
+The away-from-the-best hazard of M2 pools all distances; deep orders (100+ ticks) dominate its exposure, so an order one
+tick behind the best gets almost the deep orders' near-zero hazard, ages in place (M3: L2 3,485 shares vs 2,260 real) and
+is promoted into the best queue when the best is consumed. With the observer's exposure behind the best by birth class
+× age × distance (exact: at-best plus behind-best exposure equals the orders' lifetimes to 10⁻¹²), the Cox factor g(d)
+relative to the exposure-weighted mean of the away orders of the same class and age is (one day, in sample):
+
+| d (ticks behind) | 1 | 2 | 3–4 | 5–9 | 10–19 | 20–49 | ≥ 50 |
+|---|---|---|---|---|---|---|---|
+| INTC bids | 6.9 | 1.5 | 1.1 | 1.6 | 0.7 | 0.8 | 0.5 |
+| INTC asks | 10.7 | 3.0 | 2.6 | 1.9 | 1.6 | 1.2 | 0.7 |
+| AMD bids | 11.1 | 4.8 | 4.2 | 2.9 | 3.0 | 1.7 | 0.3 |
+| AMD asks | 7.1 | 1.5 | 1.3 | 1.1 | 1.2 | 0.4 | 1.0 |
+
+At the best, the per-share rate is U-shaped in the own L1 size as well as in the imbalance (INTC bids: 0.95 /s below 754
+shares, 0.26 at 1,760–2,432, 0.32–0.40 at 2,432–8,000), but given age and class the size factor is moderate (0.8 below
+250 shares, 1.2–1.3 above 4,000): long real queues shed volume mainly because they are young.
+
+**Consequence:** the distance behind the best is a covariate of the away hazard (M2qd, `order_flow_models.md` §5.2),
+and the own L1 size one of the at-best hazard. Classes and ages without at-best exposure in training must not get a zero
+hazard (an order there would never cancel at the best): the stratified hazards are shrunk to their class-pooled values.
+
+## EV-17 Orders one tick behind the best are repriced onto it (Stage 7 increment 3)
+
+Share of the population's cancels that are replace legs, by the order's location when cancelled, and the price change
+of the new order (ticks, + = more aggressive), 30 Dec 2019, 09:45–15:45:
+
+| | at the best | one tick behind | two or more behind |
+|---|---|---|---|
+| INTC: replace share (Δ > 0 among replaces) | 0.9 % (4 %) | 42.8 % (91 %) | 6.6 % (54 %) |
+| AMD | 0.4 % (45 %) | 33.5 % (97 %) | 3.4 % (63 %) |
+| M3q (one replace probability for all) | 9.2 % | 8.9 % | 9.5 % |
+
+A third to two fifths of the orders one tick behind the best leave it by joining the best; at the best replaces are
+rare. They are the replace-born orders that make up 10.5 % of INTC's at-best exposure (1.4 % in M3q), and much of the
+fast "cancellation" one tick behind (EV-16) is this repricing. **Consequence:** replace probability and Δ law depend on
+the location (`Replace::loc_prob`, `loc_dprice_probs`; M2qr, M2qdr); with a distance covariate but location-blind
+replaces, orders behind the best vanish instead of moving up, which thins the near book.

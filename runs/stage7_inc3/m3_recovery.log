@@ -1,0 +1,16 @@
+AMD   at-best rate h_B·r, 8 top cells per side (ratio to truth) cov 0.731  bias +0.0020  rmse 0.0041  max|z| 5.686271286210068
+AMD   behind-best rate h_P·g, 8 top cells per side (ratio to truth) cov 0.750  bias -0.0113  rmse 0.0343  max|z| 18.706760971605878
+AMD   at-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.800  bias +0.0002  rmse 0.0008  max|z| 1.2122128839444124
+AMD   behind-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.850  bias -0.0002  rmse 0.0009  max|z| 0.9471292900509826
+AMD   replace probability by location (3 per side) cov 0.550  bias -0.0214  rmse 0.0373  max|z| 27.554895141113626
+AMD   children per parent (6 parent types)         bias -0.0182  rmse 0.0296  max|z| 40.232806670567044
+AMD   alpha, 8 largest cells                       bias -0.0293  rmse 0.0442  max|z| 29.18265618068007
+AMD   spectral radius                              bias -0.0420  rmse 0.0421  max|z| 60.06468841174572
+INTC  at-best rate h_B·r, 8 top cells per side (ratio to truth) cov 0.713  bias +0.0037  rmse 0.0055  max|z| 5.497804396219831
+INTC  behind-best rate h_P·g, 8 top cells per side (ratio to truth) cov 0.294  bias -0.1541  rmse 0.2616  max|z| 214.95132038885583
+INTC  at-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.900  bias +0.0006  rmse 0.0011  max|z| 4.259498542662211
+INTC  behind-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.750  bias -0.0012  rmse 0.0017  max|z| 3.2897760083284067
+INTC  replace probability by location (3 per side) cov 0.633  bias -0.0076  rmse 0.0150  max|z| 14.802238485070154
+INTC  children per parent (6 parent types)         bias -0.0139  rmse 0.0237  max|z| 26.70655855283816
+INTC  alpha, 8 largest cells                       bias -0.0282  rmse 0.0439  max|z| 20.312492322251128
+INTC  spectral radius                              bias -0.0472  rmse 0.0474  max|z| 31.769238692989052

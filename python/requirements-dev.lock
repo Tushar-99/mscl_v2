@@ -1,7 +1,9 @@
 # Python development environment of mscl_v2 (.venv, Python 3.12.3), frozen 2026-12-02.
 # Recreate: python3 -m venv .venv && .venv/bin/python -m pip install -r python/requirements-dev.lock && .venv/bin/maturin develop --release
 iniconfig==2.3.1
+llvmlite==0.50.0
 maturin==1.16.0
+numba==0.68.1
 numpy==2.5.5
 packaging==26.4
 pluggy==1.7.0

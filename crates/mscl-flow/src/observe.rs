@@ -209,10 +209,135 @@ pub struct Exposure {
     /// Order-seconds of P by drift (`OrderRow::drift_end`), index drift + DRIFT_MAX, clipped to ±DRIFT_MAX.
     #[serde(default)]
     pub pop_drift: [Vec<f64>; 2],
+    /// Order-seconds of P **at the same-side best**, by queue third (rank among the level's visible orders r of n:
+    /// third = ⌊3r/n⌋, 0 = front) × level-size grid bin (`qgrid_bin`), index third · QGRID.len() + bin (Stage 7
+    /// increment 3, queue-reactive cancellation).
+    #[serde(default)]
+    pub pop_best: [Vec<f64>; 2],
+    /// Order-seconds of P at the same-side best by birth class × age bin × z, z = (queue third · N_IMB + imbalance bin
+    /// (`imb_bin`)) · N_SIZE + own L1 size bin (`size_bin`), index (class · AGE_EDGES_NS.len() + age bin) · N_Z + z:
+    /// the joint exposure of the proportional-hazards modulation of cancellation at the best (Stage 7 increment 3).
+    #[serde(default)]
+    pub pop_best_age: [Vec<f64>; 2],
+    /// Order-seconds of P **behind** the same-side best by birth class × age bin × distance bin (`dist_bin` of the
+    /// ticks behind the best), index (class · AGE_EDGES_NS.len() + age bin) · N_DIST + bin: the joint exposure of the
+    /// distance covariate of cancellation away from the best (Stage 7 increment 3).
+    #[serde(default)]
+    pub pop_away_age: [Vec<f64>; 2],
+}
+
+/// Fixed grids shared with the cancellation estimator (`python/mscl_v2/calib/m1.py`): age-bin edges (ns: 0, then
+/// 10^(k/4) s for k = −24 … 18, rounded), birth-offset buckets (× born from a replace), imbalance bins.
+pub const AGE_EDGES_NS: [i64; 44] = [
+    0,
+    1000,
+    1778,
+    3162,
+    5623,
+    10000,
+    17783,
+    31623,
+    56234,
+    100000,
+    177828,
+    316228,
+    562341,
+    1000000,
+    1778279,
+    3162278,
+    5623413,
+    10000000,
+    17782794,
+    31622777,
+    56234133,
+    100000000,
+    177827941,
+    316227766,
+    562341325,
+    1000000000,
+    1778279410,
+    3162277660,
+    5623413252,
+    10000000000,
+    17782794100,
+    31622776602,
+    56234132519,
+    100000000000,
+    177827941004,
+    316227766017,
+    562341325190,
+    1000000000000,
+    1778279410039,
+    3162277660168,
+    5623413251903,
+    10000000000000,
+    17782794100389,
+    31622776601684,
+];
+pub const BIRTH_EDGES: [i32; 5] = [0, 1, 2, 5, 20];
+pub const N_CLASS: usize = 2 * (BIRTH_EDGES.len() + 1);
+pub const N_IMB: usize = 5;
+/// Own-side L1 size bins (displayed shares) of the at-best cancellation covariate: edges 125 · 2^k, k = 0 … 6
+/// (queue-reactive state, [huang2015simulating]; the real per-share cancel rate at the best is U-shaped in it).
+pub const SIZE_EDGES: [Qty; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
+pub const N_SIZE: usize = SIZE_EDGES.len() + 1;
+/// Position × imbalance cells (queue third · N_IMB + imbalance bin): the at-best covariate of the first M2.
+pub const N_ZP: usize = 3 * N_IMB;
+/// Full at-best covariate z = (queue third · N_IMB + imbalance bin) · N_SIZE + size bin.
+pub const N_Z: usize = N_ZP * N_SIZE;
+
+/// Distance bins behind the same-side best (ticks ≥ 1): 1, 2, 3–4, 5–9, 10–19, 20–49, ≥ 50.
+pub const DIST_EDGES: [i32; 6] = [2, 3, 5, 10, 20, 50];
+pub const N_DIST: usize = DIST_EDGES.len() + 1;
+
+/// Distance bin of an order `d` ≥ 1 ticks behind its side's best.
+#[inline]
+pub fn dist_bin(d: i32) -> usize {
+    DIST_EDGES.partition_point(|e| *e <= d)
+}
+
+/// Size bin of the own side's L1 displayed size.
+#[inline]
+pub fn size_bin(q: Qty) -> usize {
+    SIZE_EDGES.partition_point(|e| *e <= q)
+}
+
+/// Birth class: offset bucket at birth (side empty → −1) + 6 × born from a replace.
+pub fn birth_class(off: Option<i32>, repl_born: bool) -> usize {
+    BIRTH_EDGES.partition_point(|e| *e <= off.unwrap_or(-1)) + if repl_born { BIRTH_EDGES.len() + 1 } else { 0 }
+}
+
+/// Imbalance bin of the own side's L1 queue against the opposite one, (o − p)/(o + p) cut at −3/5, −1/5, 1/5, 3/5
+/// (exact integer arithmetic: 0 = own side thin … 4 = own side heavy).
+pub fn imb_bin(own: Qty, opp: Qty) -> usize {
+    let (o, p) = (own as i128, opp as i128);
+    let (d, s) = (5 * (o - p), o + p);
+    [-3i128, -1, 1, 3].iter().filter(|k| d >= *k * s).count()
 }
 
 /// Drift exposures are kept for −DRIFT_MAX … DRIFT_MAX ticks (clipped).
 pub const DRIFT_MAX: i32 = 20;
+
+/// Level-size grid (shares): ⌈10^(k/8)⌉, k = 0 … 56, duplicates dropped. Stock-specific size bins are unions of grid
+/// bins, so exposures on the grid aggregate exactly.
+pub const QGRID: [u64; 56] = [
+    1, 2, 3, 4, 5, 6, 8, 10, 14, 18, 24, 32, 43, 57, 75, 100, 134, 178, 238, 317, 422, 563, 750, 1000, 1334, 1779,
+    2372, 3163, 4217, 5624, 7499, 10000, 13336, 17783, 23714, 31623, 42170, 56235, 74990, 100000, 133353, 177828,
+    237138, 316228, 421697, 562342, 749895, 1000000, 1333522, 1778280, 2371374, 3162278, 4216966, 5623414, 7498943,
+    10000000,
+];
+
+/// Grid bin of a level size (number of grid edges ≤ q, minus one; 0 for q < 1).
+#[inline]
+pub fn qgrid_bin(q: Qty) -> usize {
+    QGRID.partition_point(|e| *e <= q).saturating_sub(1)
+}
+
+/// Queue third of rank r (0 = first) among n orders.
+#[inline]
+pub fn queue_third(r: u32, n: u32) -> usize {
+    ((3 * r as u64) / n.max(1) as u64).min(2) as usize
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ObsCounts {
@@ -310,6 +435,17 @@ pub struct FlowObserver<S: ObsSink> {
     pop_total: [u64; 2],
     dcount: [Vec<u64>; 2],
     dbest: [Option<Price>; 2],
+    /// P orders at each side's best by queue third, the best level's grid bin, and whether to recount.
+    bcount: [[u64; 3]; 2],
+    /// P orders at each side's best: (birth, birth class, queue third).
+    blist: [Vec<(TsNs, u8, u8)>; 2],
+    bgrid: [usize; 2],
+    bdirty: [bool; 2],
+    /// P orders with a known birth, per side: (birth, birth class, price); their exposure behind the best is settled
+    /// lazily, from `aseg` (when the side's best last moved, `abest`) to the next move or the order's end.
+    apop: [FxHashMap<OrderId, (TsNs, u8, Price)>; 2],
+    abest: [Option<Price>; 2],
+    aseg: [TsNs; 2],
 }
 
 /// Order-seconds of population levels (from the best outward) by distance from the opposite best `o`.
@@ -347,6 +483,15 @@ impl<S: ObsSink> FlowObserver<S> {
             spread: vec![0.0; 64],
             pop_orders: [vec![0.0; n + 1], vec![0.0; n + 1]],
             pop_drift: [vec![0.0; 2 * DRIFT_MAX as usize + 1], vec![0.0; 2 * DRIFT_MAX as usize + 1]],
+            pop_best: [vec![0.0; 3 * QGRID.len()], vec![0.0; 3 * QGRID.len()]],
+            pop_best_age: [
+                vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
+                vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
+            ],
+            pop_away_age: [
+                vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_DIST],
+                vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_DIST],
+            ],
             ..Exposure::default()
         };
         FlowObserver {
@@ -371,6 +516,33 @@ impl<S: ObsSink> FlowObserver<S> {
             pop_total: [0, 0],
             dcount: [vec![0; 2 * DRIFT_MAX as usize + 1], vec![0; 2 * DRIFT_MAX as usize + 1]],
             dbest: [None, None],
+            bcount: [[0; 3]; 2],
+            blist: [Vec::new(), Vec::new()],
+            bgrid: [0, 0],
+            bdirty: [false, false],
+            apop: [FxHashMap::default(), FxHashMap::default()],
+            abest: [None, None],
+            aseg: [0, 0],
+        }
+    }
+
+    /// Recount the P orders at a side's best by queue third (after a message touched that level).
+    fn recount_best(&mut self, side: Side) {
+        let k = side.idx();
+        self.bcount[k] = [0; 3];
+        self.blist[k].clear();
+        let Some((p, q)) = self.book.best(side) else { return };
+        self.bgrid[k] = qgrid_bin(q);
+        let ids = self.book.orders_at(side, p);
+        let n = ids.len() as u32;
+        for (r, (id, _)) in ids.iter().enumerate() {
+            if let Some(l) = self.live.get(id).filter(|l| l.pop) {
+                let t = queue_third(r as u32, n);
+                self.bcount[k][t] += 1;
+                if let Some(b) = l.birth {
+                    self.blist[k].push((b, birth_class(l.off, l.repl_born) as u8, t as u8));
+                }
+            }
         }
     }
 
@@ -415,6 +587,55 @@ impl<S: ObsSink> FlowObserver<S> {
             } else {
                 self.dcount[k][j] -= 1;
             }
+        }
+    }
+
+    /// Exposure behind the best of one P order over [aseg, t) at its distance from `abest` (within the window).
+    fn settle_away(&mut self, k: usize, birth: TsNs, cls: u8, price: Price, t: TsNs) {
+        let Some(best) = self.abest[k] else { return };
+        let d = if k == 0 { self.ticks(best, price) } else { self.ticks(price, best) };
+        if d < 1 {
+            return;
+        }
+        let (lo, hi) = (self.aseg[k].max(birth).max(self.cfg.acc_from), t.min(self.cfg.acc_to));
+        if hi <= lo {
+            return;
+        }
+        let na = AGE_EDGES_NS.len();
+        let db = dist_bin(d);
+        let out = &mut self.exposure.pop_away_age[k];
+        let (mut a0, a1) = (lo - birth, hi - birth);
+        let mut j = AGE_EDGES_NS.partition_point(|e| *e <= a0).saturating_sub(1);
+        while a0 < a1 {
+            let end = if j + 1 < na { AGE_EDGES_NS[j + 1].min(a1) } else { a1 };
+            out[(cls as usize * na + j) * N_DIST + db] += (end - a0) as f64 * 1e-9;
+            a0 = end;
+            j += 1;
+        }
+    }
+
+    /// A P order leaves the book at `t`: settle its exposure behind the best.
+    fn away_end(&mut self, side: Side, id: OrderId, t: TsNs) {
+        let k = side.idx();
+        if let Some((b, c, p)) = self.apop[k].remove(&id) {
+            self.settle_away(k, b, c, p, t);
+        }
+    }
+
+    /// After every message: a side whose best moved settles all its P orders at the old distances.
+    fn refresh_away(&mut self, t: TsNs) {
+        for side in [Side::Buy, Side::Sell] {
+            let k = side.idx();
+            let cur = self.book.best(side).map(|x| x.0);
+            if cur == self.abest[k] {
+                continue;
+            }
+            let items: Vec<(TsNs, u8, Price)> = self.apop[k].values().copied().collect();
+            for (b, c, p) in items {
+                self.settle_away(k, b, c, p, t);
+            }
+            self.abest[k] = cur;
+            self.aseg[k] = t;
         }
     }
 
@@ -513,7 +734,7 @@ impl<S: ObsSink> FlowObserver<S> {
         let lo = last.max(self.cfg.acc_from);
         let hi = ts.min(self.cfg.acc_to);
         if hi > lo {
-            self.accumulate((hi - lo) as f64 * 1e-9);
+            self.accumulate(lo, hi);
         }
         self.last_ts = Some(ts);
     }
@@ -540,7 +761,31 @@ impl<S: ObsSink> FlowObserver<S> {
         r
     }
 
-    fn accumulate(&mut self, dt: f64) {
+    fn accumulate(&mut self, lo: TsNs, hi: TsNs) {
+        let dt = (hi - lo) as f64 * 1e-9;
+        // joint at-best exposure by birth class × age bin × (queue third, imbalance)
+        for side in [Side::Buy, Side::Sell] {
+            let k = side.idx();
+            if self.blist[k].is_empty() {
+                continue;
+            }
+            let own = self.book.best(side).map_or(0, |x| x.1);
+            let opp = self.book.best(side.opposite()).map_or(0, |x| x.1);
+            let (ib, sb) = (imb_bin(own, opp), size_bin(own));
+            let na = AGE_EDGES_NS.len();
+            let out = &mut self.exposure.pop_best_age[k];
+            for &(b, cls, t) in &self.blist[k] {
+                let z = (t as usize * N_IMB + ib) * N_SIZE + sb;
+                let (mut a0, a1) = (lo - b, hi - b);
+                let mut j = AGE_EDGES_NS.partition_point(|e| *e <= a0).saturating_sub(1);
+                while a0 < a1 {
+                    let end = if j + 1 < na { AGE_EDGES_NS[j + 1].min(a1) } else { a1 };
+                    out[(cls as usize * na + j) * N_Z + z] += (end - a0) as f64 * 1e-9;
+                    a0 = end;
+                    j += 1;
+                }
+            }
+        }
         let x = &mut self.exposure;
         x.secs += dt;
         let b = self.book.best(Side::Buy).map(|v| v.0);
@@ -559,6 +804,11 @@ impl<S: ObsSink> FlowObserver<S> {
             for (j, n) in self.dcount[k].iter().enumerate() {
                 if *n > 0 {
                     x.pop_drift[k][j] += dt * *n as f64;
+                }
+            }
+            for (t, n) in self.bcount[k].iter().enumerate() {
+                if *n > 0 {
+                    x.pop_best[k][t * QGRID.len() + self.bgrid[k]] += dt * *n as f64;
                 }
             }
             let Some(o) = opp else {
@@ -667,6 +917,19 @@ impl<S: ObsSink> FlowObserver<S> {
     fn on_msg(&mut self, ts: TsNs, seq: Seq, m: &MdMsg) {
         self.advance(ts);
         self.just_closed = None;
+        // a message at or better than a side's best changes that side's at-best counts (so does a best that moves)
+        let best0 = [self.book.best(Side::Buy).map(|x| x.0), self.book.best(Side::Sell).map(|x| x.0)];
+        match *m {
+            MdMsg::Add { side, price, .. }
+            | MdMsg::Execute { side, price, .. }
+            | MdMsg::Reduce { side, price, .. }
+            | MdMsg::Delete { side, price, .. }
+                if best0[side.idx()].is_none_or(|b| b == price || side.better(price, b)) =>
+            {
+                self.bdirty[side.idx()] = true;
+            }
+            _ => {}
+        }
         // a pending delete becomes a replace leg if this is an add on the same side at the same nanosecond
         if let Some((d, _)) = &self.pend_del {
             let is_repl = matches!(*m, MdMsg::Add { side, .. } if ts == d.ts && sgn(side) == d.side);
@@ -722,6 +985,7 @@ impl<S: ObsSink> FlowObserver<S> {
                 let rb = self.book.best(side).map(|x| x.0);
                 if pop {
                     self.pop_change(side, price, rb.unwrap_or(price), true);
+                    self.apop[side.idx()].insert(id, (ts, birth_class(off, repl) as u8, price));
                 }
                 self.live.insert(
                     id,
@@ -774,6 +1038,7 @@ impl<S: ObsSink> FlowObserver<S> {
                     l.exec += qty;
                 }
                 if self.book.order(id).is_none() {
+                    self.away_end(side, id, ts);
                     if let Some(mut l) = self.live.remove(&id) {
                         if l.pop {
                             self.pop_change(side, l.price, l.ref_best.unwrap_or(l.price), false);
@@ -857,6 +1122,7 @@ impl<S: ObsSink> FlowObserver<S> {
                     drift_end: None,
                 });
                 if full {
+                    self.away_end(side, id, ts);
                     if l.pop {
                         self.pop_change(side, l.price, l.ref_best.unwrap_or(l.price), false);
                     }
@@ -879,6 +1145,14 @@ impl<S: ObsSink> FlowObserver<S> {
         }
         self.update_mid(ts);
         self.refresh_drift();
+        self.refresh_away(ts);
+        for side in [Side::Buy, Side::Sell] {
+            let k = side.idx();
+            if self.bdirty[k] || self.book.best(side).map(|x| x.0) != best0[k] {
+                self.bdirty[k] = false;
+                self.recount_best(side);
+            }
+        }
     }
 
     /// End of the stream at `end_ts`: remaining grid samples and exposure up to `end_ts`, pending rows, and
@@ -889,6 +1163,12 @@ impl<S: ObsSink> FlowObserver<S> {
         }
         self.flush_delete(false);
         self.close_group();
+        for k in 0..2 {
+            let items: Vec<(TsNs, u8, Price)> = self.apop[k].drain().map(|(_, v)| v).collect();
+            for (b, c, p) in items {
+                self.settle_away(k, b, c, p, end_ts);
+            }
+        }
         let mut rest: Vec<(OrderId, Live)> = self.live.drain().collect();
         rest.sort_by_key(|(id, l)| (l.birth.is_some(), l.born_seq, *id));
         for (_, mut l) in rest {

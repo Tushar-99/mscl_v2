@@ -69,7 +69,7 @@ def truth(sym: str, era: str) -> None:
     q["provenance"]["purpose"] = "recovery truth, reactive hazards set to REACT"
     m1.save(q, truth_path(sym, era, "react"))
     T = sum(d.T for d in ds).sum(axis=1)
-    Nc = sum(d.Nc for d in ds).sum(axis=3)  # [side, class, age]
+    Nc = sum(d.Nc for d in ds).reshape(2, m1.N_CLASS, m1.N_AGE, -1).sum(axis=3)  # [side, class, age]
     checks = {
         "top_cells": [int(c) for c in np.argsort(-T)[:6]],
         "top_c2": [[[int(a), int(b)] for a, b in zip(*np.unravel_index(np.argsort(-Nc[k].ravel())[:8], Nc[k].shape))] for k in range(2)],

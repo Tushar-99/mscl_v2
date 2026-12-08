@@ -14,6 +14,10 @@ a commitment.
 * Stage 7 increment 2 (M1: queue-reactive arrivals with seasonality, cancellation C2, replace marks, hidden adds;
   recovery through the engine; held-out likelihood against M0; screen) is delivered in `crates/mscl-flow/src/m1.rs`,
   `python/mscl_v2/{calib/m1.py,exp/m1_*.py}` and `reports/stage7_increment2.md`.
+* Stage 7 increment 3 (M2: stratified cancellation hazard with covariates and shrinkage, replace marks by location; M3:
+  Hawkes excitation with SQUAREM; ablations, held-out ladder, recovery, screen of five M3 variants) is delivered in
+  `crates/mscl-flow/src/{observe,m1}.rs`, `python/mscl_v2/{calib/hawkes.py,calib/m1.py,exp/m2_ablation.py,
+  exp/m3_recovery.py}` and `reports/stage7_increment3.md`.
 
 ## Stage overview
 
@@ -49,7 +53,7 @@ Each increment ends with its tests, a report (`reports/stage7_increment<n>.md`) 
 |---|---|---|
 | 1 | Flow observer (`mscl-flow::observe`): event, order-lifetime and grid tables from public events, identical for real and simulated streams; `flow-extract`, `flow-sim`; first metrics (Tier A M-BS-01…04, 10, M-OF-05, 07, 11; Tier B M-OF-01, 03, 04, 06) and R2R bands; M0 generator, estimator, recovery and development screen | O-1…O-3, M0-1…M0-4, PF-1…PF-5; M0 recovery (EXP-2a in miniature); M0 screen against R2R bands |
 | 2 | M1: seasonality s_e, queue-reactive baselines μ_e(x) on state cells (occupation-time MLE), cancellation C2 (planned lifetimes, fleeting and patient mixture, reactive hazard), hidden adds (HADD) with AS-09 lifetimes, unconditional marks with replace pairs; thinning sampler with stability counters. **Done** (`reports/stage7_increment2.md`); as built: exact time change instead of thinning (intensities are piecewise constant until M3), non-parametric planned hazard, pooled rates without day effects, stock-era spread bins (`order_flow_models.md` §5.1) | Recovery of μ, s, C2 through the engine; held-out likelihood M1 vs M0; screen |
-| 3 | M2–M4: state-dependent marks (eq. 7), Hawkes excitation on the fixed decay grid with branching EM, flow memory M_t (θ_e) with the placebo test; ρ(Γ) check, runaway monitor | Recovery; held-out likelihood ladder; time-rescaling GOF; screen |
+| 3 | M2–M4: state-dependent marks (eq. 7), Hawkes excitation on the fixed decay grid with branching EM, flow memory M_t (θ_e) with the placebo test; ρ(Γ) check, runaway monitor. **As built** (`reports/stage7_increment3.md`, `order_flow_models.md` §5.2–5.3): the marks were tested and dropped (no closed-loop gain); M2 became the stratified proportional cancellation hazard at the best (brought forward from increment 4's C1/C2 work, because the queue drift of increment 2 came from it); M3 = M2 + excitation on a grid reaching 10 µs (EM accelerated by SQUAREM); then, from the screen's diagnosis, Gamma shrinkage of the stratified hazards, the distance behind the best as a covariate of the away hazard, replace marks by location and the own queue size at the best (M3qdr, the candidate carried forward; M3 the fallback). Out of sample Tier A failures 22 → 15–16 of 64 against M1. M4 deferred to increment 4 with the impact and sign metrics that can judge it. **Done** | Recovery; held-out likelihood ladder; time-rescaling GOF; screen |
 | 4 | Closed-loop calibration: S2 diagnostics, S3 indirect inference of scale parameters, hidden flow by simulated moments (eq. 9); C1 vs C2 by queue-advance curves (EXP-5 preview) | Correction sizes (≤ 1.5×), J-statistics |
 | 5 | EXP-2a in full (20 datasets × 2 regimes, S1–S6 with bootstrap); development screens EXP-2 / 3 for M0–M4; model selection (`order_flow_models.md` §8) → G7 | G7 |
 | 6 | L-B metaorders and L-C market makers, only if the screen shows sign-memory or withdrawal failures (Experiment 12 rule) | EXP-12 screen |

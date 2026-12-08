@@ -112,6 +112,13 @@ All 491 symbol-days were extracted on n65, all clean (`runs/stage7_inc1/flow_ext
 * exact exposures of P by current distance from the opposite best (with "beyond 200" and "no reference" classes)
   and by drift (`pop_orders`, `pop_noref`, `pop_drift` in `flow.json`).
 
+**Increment 3 additions** (all 491 symbol-days re-extracted again; existing columns unchanged): exposures of P at the
+same-side best by queue third × level size (`pop_best`), by birth class × age bin × (queue third × imbalance bin × own
+L1 size bin) (`pop_best_age`) and behind the best by birth class × age bin × distance bin (`pop_away_age`, settled
+lazily when the side's best moves or the order ends): the joint exposures of the stratified cancellation hazard
+(`order_flow_models.md` §5.2). At-best plus behind-best exposure equals the population's lifetimes from the orders
+table (to 10⁻¹² relative on the local days).
+
 **Storage.** Raw files stay read-only where they are (`/wd/users/s24124/BRACE/data/...` on n65). Derived event
 tables live in `mscl_v2/data/<venue>/<stock>/<date>.parquet` with a manifest of hashes.
 

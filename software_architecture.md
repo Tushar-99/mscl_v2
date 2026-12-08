@@ -40,9 +40,9 @@ mscl_v2/
 ├── python/mscl_v2/
 │   ├── api/                     Strategy protocol, Context wrapper, reference strategies, Gymnasium adapter
 │   ├── data/                    ingestion → event tables, integrity checks, manifests (pipeline steps 1–5)
-│   ├── calib/                   seasonality, EM (QR + Hawkes), flow memory, marks, Cox / competing risks, SMM, bootstrap (increment 1: `m0.py`; increment 2: `m1.py`)
+│   ├── calib/                   seasonality, EM (QR + Hawkes), flow memory, marks, Cox / competing risks, SMM, bootstrap (increment 1: `m0.py`; increment 2: `m1.py`; increment 3: `hawkes.py`)
 │   ├── bench/                   metric implementations (M-*), R2R bands, scorecards, plots (increment 1: `tables.py`, `metrics.py`, `r2r.py`; increment 2: M-OF-01s)
-│   ├── exp/                     experiment drivers EXP-1…13, pre-registration helpers (increment 1: `m0_screen.py`, `m0_recovery.py`; increment 2: `m1_screen.py`, `m1_recovery.py`)
+│   ├── exp/                     experiment drivers EXP-1…13, pre-registration helpers (increment 1: `m0_screen.py`, `m0_recovery.py`; increment 2: `m1_screen.py`, `m1_recovery.py`; increment 3: `m3_recovery.py`)
 │   ├── ref_engine/              pure-Python reference matching engine (oracle)
 │   └── cluster/                 SLURM array launchers, task pools (patterns from mscl_lob/scripts)
 ├── configs/                     profiles/, latency/, fees/, experiments/
@@ -116,7 +116,11 @@ loop:
   Increment 2 adds each order's population flag, reference best and drift, and the exposures of the cancellation
   models' risk set (`data_requirements.md`, steps 3–5). The generators live beside it: `m0` (B-POI) and `m1` (B-QR:
   queue-reactive arrivals with seasonality, cancellation C2, replace marks, hidden adds; `order_flow_models.md`
-  §5.1); `flow-sim --model m0|m1` runs either from a warm start.
+  §5.1); `flow-sim --model m0|m1` runs either from a warm start. Increment 3 extends `m1` with the optional
+  components of M2 (stratified cancellation at and behind the best) and M3 (excitation by branching), selected by the
+  parameter file; `flow-sim --model m2|m3` runs them and refuses a parameter file whose optional blocks do not match the
+  name. Event times are computed with `m0::after`, which returns "never" beyond the representable horizon. The
+  excitation estimator (`calib/hawkes.py`) uses numba (pinned in `python/requirements-dev.lock`).
 * **Exports.** LOBSTER-format message + 10-level book files from any log, for LOB-Bench comparability (M-DG-02) and
   for the external-baseline scoring path inherited from `mscl_lob/baselines/common/lobbook.py`.
 * **Implemented** (Stage 6 increment 4, `crates/mscl-io`; `reports/stage6_increment4.md`).

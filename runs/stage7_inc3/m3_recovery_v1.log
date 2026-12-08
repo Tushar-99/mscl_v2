@@ -1,0 +1,10 @@
+INTC  at-best planned hazard (8 cells per side)    cov 0.531  bias -0.0051  rmse 0.0092  max|z| 9.70576404462901
+INTC  at-best multiplier r(z) (15 per side)        cov 0.583  bias +0.0044  rmse 0.0113  max|z| 15.888867082505021
+INTC  children per parent (6 parent types)         bias -0.0036  rmse 0.0290  max|z| 66.76058596686667
+INTC  alpha, 8 largest cells                       bias -0.0024  rmse 0.0083  max|z| 3.0096093332587563
+INTC  spectral radius                              bias +0.0070  rmse 0.0082  max|z| 4.760796110415719
+AMD   at-best planned hazard (8 cells per side)    cov 0.625  bias +0.0047  rmse 0.0057  max|z| 10.954473058655994
+AMD   at-best multiplier r(z) (15 per side)        cov 0.620  bias -0.0045  rmse 0.0064  max|z| 8.904866266728893
+AMD   children per parent (6 parent types)         bias -0.0079  rmse 0.0390  max|z| 88.9582929763555
+AMD   alpha, 8 largest cells                       bias -0.0024  rmse 0.0054  max|z| 5.100855196627292
+AMD   spectral radius                              bias +0.0092  rmse 0.0094  max|z| 16.87855109455042

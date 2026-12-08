@@ -74,6 +74,15 @@ queue position, distance) are computed exactly from the reconstructed MBO book.
 * **Stability.** ρ(Γ) is computed. If ρ(Γ) > 0.95, the fit is flagged. It is not capped silently; the penalty is
   raised and the change reported (DR-14).
 * **Marks in excitation.** Optional size-weighted increments (v/v̄)^ζ for MKT events, tested in ablation.
+* **Implemented for M3** (Stage 7 increment 3, `calib/hawkes.py`): grid ω = 10⁵ … 1 s⁻¹ (EV-14 needs 10 µs), no penalty
+  (spectral radius ≈ 0.6 on the development fits), EM jointly with the occupation-time baseline; one fit per stock-era
+  and warm-started leave-one-day-out folds; numba E-step in parallel over days (one exp per decay and gap, α
+  denominators computed once per day: 2.9× faster than the first version, identical bit for bit).
+  **Convergence (deviation from the rule above).** Plain EM gains < 0.01 nats per iteration long before the excitation's
+  split between add and cancel parents settles (an add and a cancel at the same instant are interchangeable parents):
+  a recovery refit stopped at 400 iterations put 3–6 % of the cancel parents' children on the add parents. The fits use
+  SQUAREM (scheme S3, extrapolation on log θ, monotone fallback) [varadhan2008simple], which reaches the plain-EM limit
+  (3,200 iterations) in 400–800 E-steps: 800 for the all-days fit, 200 for each warm-started fold.
 
 ## 5. Flow memory
 
@@ -132,6 +141,13 @@ The end is a cancellation (event), an execution (censored) or the session end (c
   bucket) and the two marginal exposures: by (class, age bin) from the lifetimes, by drift from the observer.
 * EM over the latent cause; both M-steps are counts / exposure. Recovery: `tests/test_m1.py` PM1-3 (synthetic) and
   `exp/m1_recovery.py` (through the engine).
+
+**Stratified form for M2** (Stage 7 increment 3; EV-15, EV-16): behind the best h_P(age | class) · g(distance bin) (g ≡ 1
+unless the distance covariate is used); at the best a separate age baseline h_B(age | class) × r_p(queue third ×
+imbalance) × r_s(own L1 size bin) (r_s ≡ 1 unless the size covariate is used); each factor of exposure-weighted mean 1;
+ECM with the observer's joint exposures at the best (class × age × third × imbalance × size) and behind it (class × age
+× distance). h_P and h_B are MAP with Gamma priors of weight 1 order-second around their class-pooled values (empty
+cells would otherwise get a zero hazard).
 
 **Selection (DR-05).** C1 vs C2 by held-out partial likelihood. Then, decisively, by queue-advance curves against
 exact replay (Experiment 5).

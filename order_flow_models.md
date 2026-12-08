@@ -152,9 +152,9 @@ simulation:
 |---|---|---|
 | M0 | Poisson / CST: rates by distance from the best; uniform-random cancellation; unconditional sizes [cont2010stochastic; smith2003statistical]. **Implemented** (Stage 7 increment 1, `crates/mscl-flow/src/m0.rs`): distances in ticks from the *opposite* best as in CST, so adds never cross and the total add rate is state-free; whole-order cancels at a per-order rate θ_s(i); market orders walk the book | Baseline B-POI |
 | M1 | Order-level QR: μ_e(x) on queue states; C1 or C2 cancellations; unconditional marks [huang2015simulating]. **Implemented** (Stage 7 increment 2, `crates/mscl-flow/src/m1.rs`, estimator `python/mscl_v2/calib/m1.py`), with C2; details in §5.1 | Baseline B-QR |
-| M2 | M1 + state-dependent marks (offsets, sizes, MKT sizes) [bodor2024novel] | |
-| M3 | M2 + Hawkes excitation (QR-Hawkes) [wu2019queue; morariupatrichi2022state] | |
-| **M4** | **M3 + signed-flow memory M_t** [noble2026bridging] | **Primary candidate** |
+| M2 | M1 + state-dependent marks (offsets, sizes, MKT sizes) [bodor2024novel]. **As built** (Stage 7 increment 3, §5.2): M1 + a stratified proportional cancellation hazard (at the best: age baseline × position, imbalance and size factors; behind it: age baseline × distance factor; Gamma shrinkage) and replace marks by location (M2qdr); the planned state-dependent marks were built and tested, and dropped because they did not improve the closed loop | |
+| M3 | M2 + Hawkes excitation (QR-Hawkes) [wu2019queue; morariupatrichi2022state]. **Implemented** (Stage 7 increment 3, §5.3): M3qdr is the candidate carried into increment 4 (out of sample 15/13 failures of 64/40 against 22/15 for M1), plain M3 (stratified hazard without covariates) the fallback | |
+| **M4** | **M3 + signed-flow memory M_t** [noble2026bridging]. Deferred to increment 4 with the impact and sign-memory metrics that can judge it (no current metric measures it) | **Primary candidate** |
 | M5 | M4 + metaorder population L-B (`background_agents.md`) | Long memory, persistent pressure |
 | M6 | M5 + exogenous reference-price covariate (DR-22) | Only if Experiment 4 shows away-market effects |
 | G | Deep generative baseline (LOBS5 / TRADES) through v2's engine | External comparison (Experiment 11) |
@@ -182,6 +182,62 @@ Each choice below is either the plan of §2–§4 or a recorded deviation from i
 | Simulation | Exact time change on one Exp(1) budget per Poisson-type event; planned cancels scheduled; wake-ups at season edges; common random numbers by event and by birth counter | **Deviation from §7:** no thinning is needed while intensities are piecewise constant; thinning (or an exact inversion of the exponential-kernel compensator) arrives with M3 |
 | Warm start | The generator mirrors the replayed morning and adopts the resting population orders at 09:45 with their exact ages, birth classes and reference bests (residual planned lives from the conditional law) | — |
 | Stability | Generated messages per minute against 5 × the real rate of the time of day; exceedances recorded, never capped | DR-14 |
+
+### 5.2 M2 as built (Stage 7 increment 3)
+
+**What was tried, in order, and kept or dropped** (local closed-loop runs on INTC and AMD, 30 Dec 2019, in sample,
+`exp/m2_ablation.py`, then the out-of-sample screen; `reports/stage7_increment3.md` §2):
+
+| Component | Result | Decision |
+|---|---|---|
+| Conditional ADD offsets (spread bin × own-queue bin, Dirichlet prior on M1's law, eq. 7) | Small held-out gain (+0.02–0.11 nats per add out of sample); in closed loop longer queues | Dropped (kept as option `m2m`) |
+| MKT templates (real groups of the same spread × opposite-queue state, scaled to the current queue) | Sizes worse (M-OF-04 ×3–14), more price moves | Dropped (`m2m`) |
+| Additive queue-reactive cancel hazard (third × level size) | Explains 7–9 % of cancels, but its hazard falls with queue size; closed loop unchanged | Replaced |
+| Finer queue bins (deciles) for the arrival cells | Queues no closer | Not adopted |
+| Proportional at-best modulation r(z) of M1's planned hazard (Cox) | Fixes cancel position partly; thin queues flicker | Replaced by the stratified form |
+| Stratified proportional hazard at the best, z = queue third × imbalance (EV-15) | Out of sample with excitation (M3): cancel position, book shape and imbalance pass far more often; alone (M2) the closed loop is unstable on a one-tick stock (thin levels flicker without the excitation that refills them) | **Adopted** (as part of M3) |
+| Gamma shrinkage of the stratified hazards to class-pooled values | Without it 35–47 % of the (class, age) cells of h_B were 0: an order there never cancels at the best (a held-out INTC day scored −122 nats per cancel) | **Adopted** |
+| Own L1 size bin as a further at-best covariate (Cox main effect; EV-16) | Moderate factor (0.8 … 1.3); queue size somewhat closer in sample | Screened (M2q / M3q) |
+| Distance behind the same-side best as a covariate of the away hazard (EV-16) | Strong factor (7–11 at one tick); fixes the L2 under-cancellation, but with closed-loop activity 20–30 % low it thins the near book (spread opens, AMD book shape worse in sample) | Screened (M2qd / M3qd) |
+| Replace marks by location (at the best, one behind, further; EV-17) | Real replaces one tick behind are 34–43 % of cancels and move onto the best; location-blind marks made them vanish; in sample the L1 queue gets closer (INTC M3qdr 2,477 vs 2,013 real; M3q 2,929) | Screened (M2qr, M2qdr / M3qr, M3qdr) |
+
+**Why stratification** (EV-15). Cancellation hazards by age differ in shape at the best and away from it: after a
+minute an order at the best is still cancelled at 0.05–0.14 /s, an order elsewhere at 0.0003–0.003 /s. M1's single
+age curve, dominated by the far more numerous deep orders, gave old orders at the best the deep orders' hazard, so they
+accumulated and queues grew without bound (the closed-loop drift of increment 2).
+
+**The cancellation hazard of M2** (C1/C2 combined; [cox1972regression] with time-varying strata and covariates):
+
+    behind the best (d ticks):  h = h_P(age | class) · g(d) + h_R(drift)          (g ≡ 1 without the distance covariate)
+    at the best:                h = h_B(age | class) · r_p(third, imbalance) · r_s(own L1 size) + h_R(drift)
+                                                                                    (r_s ≡ 1 without the size covariate)
+
+each factor with exposure-weighted mean 1; h_P and h_B MAP with Gamma priors of weight 1 order-second around their
+class-pooled values ([clayton1987empirical]; an age bin with less than 1 order-second of pooled exposure borrows the next
+younger bin's value). Estimated by ECM on exact sufficient statistics: cancels by class × age × drift × cell (at-best
+cell or distance bin), the observer's joint exposures at the best (class × age × third × imbalance × size) and behind it
+(class × age × distance), which add up to the orders' lifetimes exactly. Simulated exactly: each order keeps its
+remaining Exp(1) budget; when it enters or leaves the best, its at-best cell changes or (behind the best) the best
+moves, the generator charges the budget used and reschedules its planned cancel on the new curve (M1-7, M1-10). A
+planned cancel beyond the representable horizon (≈ 292 years) never happens (M1-9; the unchecked conversion once wrapped
+to a negative time and cancelled such orders at once).
+
+### 5.3 M3 as built (Stage 7 increment 3)
+
+* **Excitation** of the arrival processes ADD bid/ask and MKT buy/sell by population ADDs, CANCELs (incl. replace legs)
+  and MKTs, exponential kernels on the fixed grid ω = 10⁵, 10⁴, 10³, 10², 10, 1 s⁻¹ (mean delays 10 µs … 1 s).
+  **Deviations from `parameter_estimation.md` §4:** the grid reaches 10 µs, because the real bursts live there (EV-14);
+  excitation is not multiplied by the seasonality; parents at the same nanosecond do not excite (mechanical pairs).
+* **Estimation:** EM with branching [veen2008estimation] jointly with the queue-reactive baseline and seasonality
+  (`calib/hawkes.py`), accelerated by SQUAREM [varadhan2008simple] (plain EM crawls along the ridge where an add and a
+  cancel at the same instant are interchangeable parents; SQUAREM reaches the same maximum 4–8× faster); one fit per
+  stock-era (800 E-steps), leave-one-day-out folds warm-started from it (200). No penalty (the spectral radius of the
+  child-to-child branching is about 0.6; with the cancel pathway, add → its cancel → children, the effective branching
+  is near 0.85).
+* **Simulation:** exact, by the branching representation [hawkes1974cluster]. Every public population event (from the background, the
+  strategy or the real warm-start stream after 09:45) draws Poisson(α) children with Exp(ω) delays, scheduled like
+  planned cancels; children are arrivals with state-dependent marks at their time. A strategy's visible orders
+  therefore excite the background like anyone else's (AS-06).
 
 ## 6. Small-tick versus large-tick (EV-04)
 

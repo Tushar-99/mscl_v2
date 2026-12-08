@@ -3,7 +3,7 @@
 //! The flow observer records the whole stream, so the simulated part (T0…T1) is measured with the same code as
 //! the real day (`flow-extract`).
 //!
-//! Usage: flow-sim DAY_DIR SYM --model m0|m1 --params PARAMS.json --from T0 --to T1 --seed N [--run R] --out STEM
+//! Usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params PARAMS.json --from T0 --to T1 --seed N [--run R] --out STEM
 //! T0 / T1 in ns since midnight or as HH:MM. Writes STEM.{flow,orders,grid}.arrow and STEM.flow.json (exposure over
 //! T0…T1, model statistics, kernel and engine statistics, the parameter file's SHA-256).
 
@@ -41,7 +41,7 @@ fn main() {
     let need = |k: &str| opt(k).unwrap_or_else(|| panic!("missing {k}"));
     if a.len() < 2 {
         eprintln!(
-            "usage: flow-sim DAY_DIR SYM --model m0|m1 --params P.json --from T0 --to T1 --seed N [--run R] --out STEM"
+            "usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params P.json --from T0 --to T1 --seed N [--run R] --out STEM"
         );
         std::process::exit(2);
     }
@@ -71,8 +71,20 @@ fn main() {
             sim.add_background(Box::new(g));
             Box::new(move || serde_json::to_value(&*s.borrow()).unwrap())
         }
-        "m1" => {
+        // M2 and M3 are the M1 generator with optional parameter blocks; the name must match the blocks present
+        "m1" | "m2" | "m3" => {
             let p: M1Params = serde_json::from_str(&text).unwrap_or_else(|e| bad(e));
+            let blocks = (p.cancel.best.is_some(), p.hawkes.is_some());
+            let expect = match model.as_str() {
+                "m1" => (false, false),
+                "m2" => (true, false),
+                _ => (true, true),
+            };
+            assert!(
+                blocks == expect,
+                "{}: --model {model} but (at-best hazard, excitation) present = {blocks:?}",
+                params_path.display()
+            );
             let g = M1::new(
                 p,
                 profile.clone(),
@@ -80,6 +92,7 @@ fn main() {
                 key.stream(streams::LA_MARKS, 0),
                 key.stream(streams::LA_MARKS, 1),
                 key.stream(streams::LA_MARKS, 2),
+                [key.stream(streams::LA_MARKS, 3), key.stream(streams::LA_MARKS, 4)],
             )
             .unwrap_or_else(|e| panic!("{}: {e}", params_path.display()));
             let s = g.stats.clone();

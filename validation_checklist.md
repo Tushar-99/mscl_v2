@@ -71,7 +71,7 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 | V-CAL-4 | Simulated-moment J-statistics and moment fit tables | ☐ | |
 | V-CAL-5 | Bootstrap parameter draws available (K ≥ 20) | ☐ | |
 | V-CAL-6 | Flow-memory placebo test (time-shifted signs) non-significant | ☐ | `parameter_estimation.md` §5 |
-| V-CAL-7 | No silent caps; stability counters zero or reported | ◐ | DR-14. M1 counts generated messages per minute against 5 × the real rate of the time of day and records exceedances, never capping: 0 runaway minutes in the 152 screen runs, largest minute 2.2× (`runs/stage7_inc2/m1_screen.json`) |
+| V-CAL-7 | No silent caps; stability counters zero or reported | ◐ | DR-14. M1 counts generated messages per minute against 5 × the real rate of the time of day and records exceedances, never capping: 0 runaway minutes in the 152 screen runs, largest minute 2.2× (`runs/stage7_inc2/m1_screen.json`). Increment 3: M3 and its variants (excitation by branching) likewise: 0 runaway minutes in 760 screen runs, largest minute 2.8× the real rate (`runs/stage7_inc3/m3_screen.json`); planned cancels beyond the representable horizon are "never" (`m0::after`, M1-9) instead of a wrapped negative time |
 
 ## V-BENCH: benchmark and experiments (G5, G9)
 
@@ -83,8 +83,8 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 | V-BENCH-4 | Pre-registration frozen (SHA-256) before confirmation runs | ☐ | `reproducibility_protocol.md` §5 |
 | V-BENCH-5 | Tier A metrics: pass / fail with power stated | ☐ | |
 | V-BENCH-6 | Validated envelope published | ☐ | |
-| V-BENCH-7 | Baselines compared through the same engine and metrics | ◐ | EXP-11. Development: M0 and M1 through the same engine, observer, metrics and bands, plus a held-out likelihood comparison on common event sets (`runs/stage7_inc2/m1_screen.json`); external baselines (EXP-11) open |
-| V-BENCH-8 | Ablation results update the decision register | ☐ | EXP-12 |
+| V-BENCH-7 | Baselines compared through the same engine and metrics | ◐ | EXP-11. Development: M0 and M1 through the same engine, observer, metrics and bands, plus a held-out likelihood comparison on common event sets (`runs/stage7_inc2/m1_screen.json`); external baselines (EXP-11) open; increment 3: M3, M3q, M3qd, M3qr, M3qdr beside M0 and M1, and the held-out ladder M2 − M1, M3 − M2, M2q − M2, M2qd − M2q (`runs/stage7_inc3/m3_screen.json`) |
+| V-BENCH-8 | Ablation results update the decision register | ◐ | EXP-12. Development ablations of Stage 7 increment 3 (in sample, `runs/stage7_inc3/m2_ablation.json`, `m2q_ablation.json`) decided which M2 components to build and screen; the decisions with their evidence are in `order_flow_models.md` §5.2 (table) and `reports/stage7_increment3.md` §2; the confirmatory ablations (EXP-12) are open |
 
 ## V-API: strategy interface (G8)
 

@@ -77,15 +77,22 @@ fn params() -> M1Params {
             planned: [planned.clone(), planned],
             drift_edges: vec![-1, 0, 1, 2, 4],
             reactive: [vec![0.4, 0.2, 0.0, 0.6, 1.0, 1.6], vec![0.5, 0.2, 0.0, 0.6, 0.8, 1.8]],
+            best: None,
+            away: None,
         },
         replace: Replace {
             prob: [0.3, 0.3],
             dprice_lo: -2,
             dprice_probs: vec![0.1, 0.2, 0.1, 0.4, 0.2],
             same_size: [0.9, 0.9],
+            loc_prob: None,
+            loc_dprice_probs: None,
         },
         ref_rate: vec![],
         max_dist: 200,
+        off_cond: None,
+        hawkes: None,
+        mkt_templates: None,
     }
 }
 
@@ -214,6 +221,7 @@ fn free_run(p: M1Params, seed: u64, who: Who, secs: i64) -> Run {
         key.stream(streams::LA_MARKS, 0),
         key.stream(streams::LA_MARKS, 1),
         key.stream(streams::LA_MARKS, 2),
+        [key.stream(streams::LA_MARKS, 3), key.stream(streams::LA_MARKS, 4)],
     )
     .unwrap();
     let st = g.stats.clone();
@@ -487,6 +495,7 @@ fn m1_05_warm_start_on_real_day() {
         key.stream(streams::LA_MARKS, 0),
         key.stream(streams::LA_MARKS, 1),
         key.stream(streams::LA_MARKS, 2),
+        [key.stream(streams::LA_MARKS, 3), key.stream(streams::LA_MARKS, 4)],
     )
     .unwrap();
     let st = g.stats.clone();
@@ -543,4 +552,356 @@ fn m1_06_planned_lifetime_inversion() {
             assert!((emp - th).abs() < 5.0 * se, "age {age} horizon {a}: {emp} vs {th}");
         }
     }
+}
+
+/// M1-7: the stratified at-best hazard (M2). Away from the best the planned hazard is `cancel.planned`; at the best it
+/// is `best.planned · mult(z)`. Cancels of the population at and away from the best equal their compensators, the
+/// at-best one from the observer's joint exposure by class × age × z (aggregated to the model's age bins).
+#[test]
+fn m1_07_stratified_best_hazard() {
+    let mut p = params();
+    let nb = p.cancel.n_birth();
+    p.cancel.reactive = [vec![0.0; 6], vec![0.0; 6]];
+    let mode = std::env::var("M1_07_MODE").unwrap_or_default();
+    let best: Vec<Vec<f64>> = if mode == "same" || mode == "mult" || mode == "none" {
+        p.cancel.planned[0].clone()
+    } else {
+        p.cancel.planned[0].iter().map(|h| h.iter().map(|x| 3.0 * x + 0.5).collect()).collect()
+    };
+    let mult: Vec<f64> = if mode == "same" || mode == "curve" || mode == "none" {
+        vec![1.0; N_Z]
+    } else {
+        (0..N_Z).map(|z| 0.4 + 0.15 * z as f64).collect()
+    };
+    p.cancel.best =
+        Some(BestMult { planned: [best.clone(), best], mult: [mult.clone(), mult.iter().rev().cloned().collect()] });
+    let r = if mode == "none" {
+        let mut q = p.clone();
+        q.cancel.best = None;
+        free_run(q, std::env::var("M1_07_SEED").map_or(41, |s| s.parse().unwrap()), Who::Nobody, 1800)
+    } else {
+        free_run(p.clone(), std::env::var("M1_07_SEED").map_or(41, |s| s.parse().unwrap()), Who::Nobody, 1800)
+    };
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0);
+    let c = &p.cancel;
+    let bm = c.best.as_ref().unwrap();
+    let na = AGE_EDGES_NS.len();
+    // model age bin of each observer age bin (every model edge is on the observer's grid)
+    let medges: Vec<i64> = c.age_edges.iter().map(|e| (e * 1e9).round() as i64).collect();
+    assert!(medges.iter().all(|e| AGE_EDGES_NS.contains(e)));
+    let mbin: Vec<usize> = AGE_EDGES_NS.iter().map(|e| medges.partition_point(|m| *m <= *e) - 1).collect();
+    let inw = |t: TsNs| t >= r.acc.0 && t < r.acc.1;
+    for (k, sg) in [(0usize, 1i8), (1, -1)] {
+        // exposure of the population by class × model age bin (all) and at the best by class × age × z
+        let mut ep = vec![vec![0.0; c.age_edges.len()]; 2 * nb];
+        for o in r.obs.sink.orders.iter().filter(|o| o.pop && o.side == sg) {
+            let b = o.birth.unwrap();
+            let (lo, hi) = (b.max(r.acc.0), o.end_ts.min(r.acc.1));
+            for (j, e) in medges.iter().enumerate() {
+                let a1 = medges.get(j + 1).map_or(TsNs::MAX, |x| b + x);
+                let (x0, x1) = ((b + e).max(lo), a1.min(hi));
+                if x1 > x0 {
+                    ep[c.class(o.off, o.repl_born)][j] += (x1 - x0) as f64 * NS;
+                }
+            }
+        }
+        let x = &r.obs.exposure.pop_best_age[k];
+        // the observer keeps the estimator's fixed birth classes (observe::BIRTH_EDGES); the test model's buckets
+        // are a prefix of them with the last one open
+        let ob = BIRTH_EDGES.len() + 1;
+        let mcls = |oc: usize| (oc % ob).min(nb - 1) + nb * (oc / ob);
+        let (mut comp_best, mut comp_away) = (0.0, 0.0);
+        for oc in 0..N_CLASS {
+            let cls = mcls(oc);
+            for a in 0..na {
+                let mut tot_b = 0.0;
+                for z in 0..N_Z {
+                    let e = x[(oc * na + a) * N_Z + z];
+                    comp_best += bm.planned[k][cls][mbin[a]] * bm.mult[k][z] * e;
+                    tot_b += e;
+                }
+                ep[cls][mbin[a]] -= tot_b;
+            }
+        }
+        for cls in 0..2 * nb {
+            for (a, e) in ep[cls].iter().enumerate() {
+                comp_away += c.planned[k][cls][a] * e.max(0.0);
+            }
+        }
+        // independent at-best exposure: each population order's time at a price equal to its side's best, from the
+        // best-price path of the flow rows (state before row k holds since row k − 1)
+        let fl = &r.obs.sink.flow;
+        let mut alt = 0.0;
+        for o in r.obs.sink.orders.iter().filter(|o| o.pop && o.side == sg) {
+            let (lo, hi) = (o.birth.unwrap().max(r.acc.0), o.end_ts.min(r.acc.1));
+            if hi <= lo {
+                continue;
+            }
+            let i0 = fl.partition_point(|f| f.ts <= lo);
+            let mut t = lo;
+            for f in &fl[i0..] {
+                let t1 = f.ts.min(hi);
+                let best = if sg > 0 { f.st.bid } else { f.st.ask };
+                if t1 > t && best == Some(o.price) {
+                    alt += (t1 - t) as f64 * NS;
+                }
+                t = t.max(t1);
+                if f.ts >= hi {
+                    break;
+                }
+            }
+        }
+        let eb: f64 = x.iter().sum();
+        let old: Vec<(TsNs, Price, bool)> = r
+            .obs
+            .sink
+            .orders
+            .iter()
+            .filter(|o| {
+                o.side == sg && o.end == END_CENSORED && o.birth.is_some_and(|b| o.end_ts - b > 600_000_000_000)
+            })
+            .map(|o| ((o.end_ts - o.birth.unwrap()) / 1_000_000_000, o.price, o.pop))
+            .collect();
+        eprintln!("m1_07 side {k}: censored orders older than 600 s: {} {:?}", old.len(), &old[..old.len().min(8)]);
+        eprintln!("m1_07 side {k}: at-best exposure observer {eb:.3} vs from rows {alt:.3}");
+        let rows = r.obs.sink.flow.iter().filter(|f| f.kind == CANCEL && f.pop && f.side == sg && inw(f.ts));
+        let (n_best, n_away) =
+            rows.fold((0.0, 0.0), |(b, a), f| if f.off == Some(0) { (b + 1.0, a) } else { (b, a + 1.0) });
+        if std::env::var("M1_07_DEBUG").is_ok() {
+            // by class: observed at-best cancels (k-th cancel order ↔ k-th cancel row) vs expected
+            let co: Vec<&OrderRow> = r
+                .obs
+                .sink
+                .orders
+                .iter()
+                .filter(|o| matches!(o.end, END_CANCEL | END_REPLACE) && inw(o.end_ts))
+                .collect();
+            let cr: Vec<&FlowRow> = r.obs.sink.flow.iter().filter(|f| f.kind == CANCEL && inw(f.ts)).collect();
+            assert_eq!(co.len(), cr.len());
+            let mut obs_c = vec![0.0; 2 * nb];
+            let mut obs_a = [[0.0; 4]; 1];
+            for (o, f) in co.iter().zip(&cr) {
+                if f.pop && f.side == sg && f.off == Some(0) {
+                    obs_c[c.class(o.off, o.repl_born)] += 1.0;
+                    let age = (o.end_ts - o.birth.unwrap()) as f64 * NS;
+                    obs_a[0][if age < 1e-3 {
+                        0
+                    } else if age < 0.1 {
+                        1
+                    } else if age < 10.0 {
+                        2
+                    } else {
+                        3
+                    }] += 1.0;
+                }
+            }
+            let mut exp_c = vec![0.0; 2 * nb];
+            let mut exp_a = [0.0; 4];
+            for oc in 0..N_CLASS {
+                let cls = mcls(oc);
+                for a in 0..na {
+                    let e: f64 = (0..N_Z).map(|z| x[(oc * na + a) * N_Z + z]).sum();
+                    let v = bm.planned[k][cls][mbin[a]] * e;
+                    exp_c[cls] += v;
+                    let age = AGE_EDGES_NS[a] as f64 * NS;
+                    exp_a[if age < 1e-3 {
+                        0
+                    } else if age < 0.1 {
+                        1
+                    } else if age < 10.0 {
+                        2
+                    } else {
+                        3
+                    }] += v;
+                }
+            }
+            eprintln!(
+                "   by class obs {obs_c:?}\n   by class exp {:?}",
+                exp_c.iter().map(|v| v.round()).collect::<Vec<_>>()
+            );
+            eprintln!("   by age (<1ms, <0.1s, <10s, ≥10s) obs {:?} exp {:?}", obs_a[0], exp_a.map(|v| v.round()));
+        }
+        eprintln!(
+            "m1_07 side {k}: at best {n_best} vs {comp_best:.0}, away {n_away} vs {comp_away:.0}; {:?}",
+            r.stats.rescheduled
+        );
+        assert!(z(n_best, comp_best).abs() < 5.0, "at best side {k}: {n_best} vs {comp_best}");
+        assert!(z(n_away, comp_away).abs() < 5.0, "away side {k}: {n_away} vs {comp_away}");
+    }
+}
+
+/// M1-8: excitation (M3) by its branching representation. The generator's parents are exactly the observer's
+/// population adds and cancels and its market-order groups; children spawned equal Σ_parents α-mass (Poisson); every
+/// spawned child fires.
+#[test]
+fn m1_08_hawkes_branching() {
+    let mut p = params();
+    let decays = vec![1e4, 1e2, 1.0];
+    let alpha: Vec<Vec<Vec<f64>>> = (0..4)
+        .map(|c| (0..6).map(|par| decays.iter().map(|_| 0.02 + 0.01 * ((c + par) % 3) as f64).collect()).collect())
+        .collect();
+    p.hawkes = Some(Hawkes { decays, alpha: alpha.clone() });
+    // hidden adds, half of them one tick inside the spread: market orders that fill only hidden interest are parents
+    // too (the observer counts them, with the side inferred from their price, AS-30)
+    p.hidden =
+        Hidden { rate: [0.4, 0.4], placement: vec![0.5, 0.5], size: Pmf { values: vec![100], probs: vec![1.0] } };
+    let r = free_run(p, 51, Who::Nobody, 600);
+    eprintln!("m1_08: hidden-only market-order groups {}", r.obs.counts.hidden_only_groups);
+    assert!(r.obs.counts.hidden_only_groups > 20, "the test needs hidden-only groups");
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0);
+    let f = &r.obs.sink.flow;
+    let mut np = [0f64; 6];
+    for x in f {
+        let s = if x.side > 0 { 0 } else { 1 };
+        match x.kind {
+            ADD if x.pop => np[s] += 1.0,
+            CANCEL if x.pop => np[2 + s] += 1.0,
+            MKT if x.side != 0 => np[4 + s] += 1.0,
+            _ => {}
+        }
+    }
+    let total: f64 = np.iter().sum();
+    eprintln!(
+        "m1_08: parents observer {np:?} = {total}; generator {}; children {} fired {}",
+        r.stats.parents, r.stats.children, r.stats.children_fired
+    );
+    assert_eq!(r.stats.parents as f64, total, "parents seen by the generator ≠ the observer's population events");
+    let expect: f64 = (0..6).map(|par| np[par] * alpha.iter().map(|c| c[par].iter().sum::<f64>()).sum::<f64>()).sum();
+    assert!(z(r.stats.children as f64, expect).abs() < 5.0, "children {} vs {expect}", r.stats.children);
+    assert!(r.stats.children - r.stats.children_fired < 50);
+}
+
+/// M1-9: planned cancels beyond the representable horizon never happen. With a planned hazard of 1e-20 /s every
+/// residual life is ≈ 10^14 s or more; converting it to a nanosecond time once saturated the cast and wrapped the
+/// sum to a negative time, so the order was cancelled at once (increment 3: old deep orders under M2's away curve).
+/// Checked on the M1 path (birth draws) and on the M2 path (rescheduling at and away from the best).
+#[test]
+fn m1_09_planned_cancel_beyond_horizon() {
+    for stratified in [false, true] {
+        let mut p = params();
+        p.cancel.reactive = [vec![0.0; 6], vec![0.0; 6]];
+        for side in p.cancel.planned.iter_mut() {
+            for h in side.iter_mut() {
+                h.iter_mut().for_each(|x| *x = 1e-20);
+            }
+        }
+        if stratified {
+            let tiny = p.cancel.planned[0].clone();
+            p.cancel.best = Some(BestMult { planned: [tiny.clone(), tiny], mult: [vec![2.0; N_Z], vec![0.5; N_Z]] });
+        }
+        let r = free_run(p, 43, Who::Nobody, 300);
+        assert_eq!(r.obs.counts.anomalies, 0);
+        assert_eq!(r.stats.planned, [0, 0], "stratified {stratified}: planned cancels with a 1e-20 /s hazard");
+        assert!(r.stats.events > 1000, "the run must generate arrivals");
+        if stratified {
+            assert!(r.stats.rescheduled > 0, "the M2 path must have been exercised");
+        }
+    }
+}
+
+/// M1-10: the distance covariate (M2 with `cancel.away`). A displayed order d ≥ 1 ticks behind its side's best has
+/// planned hazard `planned · g(dist_bin(d))`; the population's cancels behind the best, per distance bin, equal their
+/// compensators from the observer's joint exposure behind the best (class × age × distance bin).
+#[test]
+fn m1_10_distance_covariate() {
+    let mut p = params();
+    let nb = p.cancel.n_birth();
+    p.cancel.reactive = [vec![0.0; 6], vec![0.0; 6]];
+    let g: Vec<f64> = vec![3.0, 2.0, 1.5, 1.0, 0.7, 0.5, 0.3];
+    assert_eq!(g.len(), N_DIST);
+    let best = p.cancel.planned[0].clone();
+    p.cancel.best = Some(BestMult { planned: [best.clone(), best], mult: [vec![1.0; N_ZP], vec![1.0; N_ZP]] });
+    p.cancel.away = Some([g.clone(), g.iter().rev().cloned().collect()]);
+    let r = free_run(p.clone(), std::env::var("M1_10_SEED").map_or(47, |s| s.parse().unwrap()), Who::Nobody, 1800);
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0);
+    let c = &p.cancel;
+    let am = c.away.as_ref().unwrap();
+    let na = AGE_EDGES_NS.len();
+    let medges: Vec<i64> = c.age_edges.iter().map(|e| (e * 1e9).round() as i64).collect();
+    let mbin: Vec<usize> = AGE_EDGES_NS.iter().map(|e| medges.partition_point(|m| *m <= *e) - 1).collect();
+    let ob = BIRTH_EDGES.len() + 1;
+    let mcls = |oc: usize| (oc % ob).min(nb - 1) + nb * (oc / ob);
+    let inw = |t: TsNs| t >= r.acc.0 && t < r.acc.1;
+    let mut bins_tested = 0;
+    for (k, sg) in [(0usize, 1i8), (1, -1)] {
+        let x = &r.obs.exposure.pop_away_age[k];
+        let mut comp = [0.0; N_DIST];
+        for oc in 0..N_CLASS {
+            for a in 0..na {
+                for (db, cp) in comp.iter_mut().enumerate() {
+                    *cp += c.planned[k][mcls(oc)][mbin[a]] * am[k][db] * x[(oc * na + a) * N_DIST + db];
+                }
+            }
+        }
+        let mut n = [0.0; N_DIST];
+        for f in r.obs.sink.flow.iter().filter(|f| f.kind == CANCEL && f.pop && f.side == sg && inw(f.ts)) {
+            if let Some(d) = f.off.filter(|d| *d >= 1) {
+                n[dist_bin(d)] += 1.0;
+            }
+        }
+        eprintln!(
+            "m1_10 side {k}: cancels behind the best by distance bin {n:?} vs {:?}",
+            comp.iter().map(|v| v.round()).collect::<Vec<_>>()
+        );
+        for db in 0..N_DIST {
+            if comp[db] > 20.0 {
+                bins_tested += 1;
+                assert!(z(n[db], comp[db]).abs() < 5.0, "side {k} bin {db}: {} vs {}", n[db], comp[db]);
+            }
+        }
+        let (nt, ct): (f64, f64) = (n.iter().sum(), comp.iter().sum());
+        assert!(z(nt, ct).abs() < 5.0, "side {k} total: {nt} vs {ct}");
+    }
+    assert!(bins_tested >= 6, "distance bins with enough cancels: {bins_tested}");
+}
+
+/// M1-11: replace marks by location (`Replace::loc_prob`, `loc_dprice_probs`). The observer's population cancels at
+/// the best, one tick behind and further are replaces in the configured proportions, and the Δ law of the location
+/// applies (here: replaces one tick behind always move one tick up, onto the best).
+#[test]
+fn m1_11_replace_by_location() {
+    let mut p = params();
+    let probs = [0.02, 0.8, 0.3];
+    p.replace.loc_prob = Some([probs, probs]);
+    // support Δ = −2 … 2: at the best Δ = 0, one behind Δ = +1, further the pooled law
+    p.replace.loc_dprice_probs =
+        Some([vec![0.0, 0.0, 1.0, 0.0, 0.0], vec![0.0, 0.0, 0.0, 1.0, 0.0], p.replace.dprice_probs.clone()]);
+    let r = free_run(p, 53, Who::Nobody, 1800);
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0);
+    let inw = |t: TsNs| t >= r.acc.0 && t < r.acc.1;
+    let fl = &r.obs.sink.flow;
+    let (mut n, mut nr, mut up) = ([0.0f64; 3], [0.0f64; 3], [0.0f64; 3]);
+    for (i, f) in fl.iter().enumerate() {
+        if f.kind != CANCEL || !f.pop || !inw(f.ts) {
+            continue;
+        }
+        let loc = match f.off {
+            Some(0) => 0,
+            Some(1) => 1,
+            _ => 2,
+        };
+        n[loc] += 1.0;
+        if f.repl {
+            nr[loc] += 1.0;
+            if let Some(g) = fl.get(i + 1) {
+                let d = (g.price - f.price) * f.side as i64;
+                if d > 0 {
+                    up[loc] += 1.0;
+                }
+            }
+        }
+    }
+    eprintln!("m1_11: cancels by location {n:?}, replaces {nr:?}, moved up {up:?}");
+    for loc in 0..3 {
+        assert!(n[loc] > 200.0, "location {loc}: {} cancels", n[loc]);
+        let (ph, pt) = (nr[loc] / n[loc], probs[loc]);
+        let se = (pt * (1.0 - pt) / n[loc]).sqrt();
+        assert!((ph - pt).abs() < 5.0 * se, "location {loc}: replace share {ph} vs {pt}");
+    }
+    assert!(up[1] >= 0.99 * nr[1], "one tick behind: {} of {} replaces moved up", up[1], nr[1]);
+    assert_eq!(up[0], 0.0, "at the best Δ = 0");
 }

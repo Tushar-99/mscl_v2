@@ -68,6 +68,37 @@ DP_LO, DP_HI = -20, 20
 H_MAX = 6  # hidden placement j = 0 … H_MAX − 1
 MIN_EXPOSURE, MIN_EVENTS = 60.0, 50
 QGRID = np.unique(np.round(np.logspace(0, 7, 400)).astype(np.int64))  # queue-occupation histogram grid (shares)
+N_IMB = 5
+SIZE_EDGES = np.array([125, 250, 500, 1000, 2000, 4000, 8000])  # own L1 size bins (`observe::SIZE_EDGES`)
+N_SIZE = len(SIZE_EDGES) + 1
+N_ZP = 3 * N_IMB  # at-best cells queue third × imbalance bin (`observe::imb_bin`)
+N_Z = N_ZP * N_SIZE  # × own L1 size bin: z = (third · N_IMB + imbalance) · N_SIZE + size bin (`observe::N_Z`)
+N_ZC = 1 + N_Z  # cancellation cells: 0 = not at the best
+KAPPA_H = 1.0  # order-seconds: Gamma prior weight of the stratified planned hazards (M2), see `pooled_hazard`
+E_MIN = 1.0  # order-seconds of pooled exposure below which an age bin borrows the next younger bin's hazard
+
+
+DIST_EDGES = np.array([2, 3, 5, 10, 20, 50])  # ticks behind the same-side best (`observe::DIST_EDGES`)
+N_DIST = len(DIST_EDGES) + 1
+
+
+def dist_bin(d: np.ndarray) -> np.ndarray:
+    """Distance bin of an order d ≥ 1 ticks behind its side's best (`observe::dist_bin`)."""
+    return np.searchsorted(DIST_EDGES, np.asarray(d), side="right")
+
+
+def size_bin(q: np.ndarray) -> np.ndarray:
+    """Own L1 size bin (`observe::size_bin`)."""
+    return np.searchsorted(SIZE_EDGES, np.asarray(q), side="right")
+
+
+def collapse_size(Nc: np.ndarray | None = None, EB: np.ndarray | None = None):
+    """Sum the at-best cells over the size bins: Nc cells 1 + N_Z → 1 + N_ZP (cell axis last), EB z N_Z → N_ZP."""
+    N = None if Nc is None else np.concatenate([Nc[..., :1], Nc[..., 1:].reshape(Nc.shape[:-1] + (N_ZP, N_SIZE)).sum(-1)], axis=-1)
+    E = None if EB is None else EB.reshape(EB.shape[:-1] + (N_ZP, N_SIZE)).sum(-1)
+    return N, E
+KAPPA_OFF = 100.0  # prior weight of the pooled offset law in the conditional (M2) offset laws, eq. 7
+TPL_MIN, TPL_MAX = 30, 300  # market-order templates per mark state: fewer → pooled; more → subsampled
 
 
 def n_spread(bins: dict) -> int:
@@ -75,8 +106,20 @@ def n_spread(bins: dict) -> int:
     return len(bins["spread"]) + 2
 
 
+def n_q(bins: dict) -> int:
+    """Queue bins per side (quantile bins of the displayed L1 queue)."""
+    return len(bins["queue"]) + 1
+
+
 def n_cells(bins: dict) -> int:
-    return n_spread(bins) * Q_BINS * Q_BINS
+    return n_spread(bins) * n_q(bins) * n_q(bins)
+
+
+def imb_bin(own: np.ndarray, opp: np.ndarray) -> np.ndarray:
+    """`observe::imb_bin` in exact integer arithmetic: (o − p)/(o + p) cut at −3/5, −1/5, 1/5, 3/5."""
+    o, p_ = np.asarray(own, dtype=np.int64), np.asarray(opp, dtype=np.int64)
+    d, s_ = 5 * (o - p_), o + p_
+    return sum((d >= k * s_).astype(int) for k in (-3, -1, 1, 3))
 
 
 def spread_bin(s: np.ndarray, spread_edges: list[int]) -> np.ndarray:
@@ -92,7 +135,8 @@ def cells(f: dict, bins: dict) -> np.ndarray:
     sp = (f["ask"] - f["bid"]) / TICK
     qb = np.searchsorted(qe, f["qb"], side="right")
     qa = np.searchsorted(qe, f["qa"], side="right")
-    return spread_bin(sp, bins["spread"]) * Q_BINS * Q_BINS + qb * Q_BINS + qa
+    nq = n_q(bins)
+    return spread_bin(sp, bins["spread"]) * nq * nq + qb * nq + qa
 
 
 def season_bin(ts: np.ndarray) -> np.ndarray:
@@ -150,12 +194,13 @@ def bins_from(units_q: list[np.ndarray], units_s: list[np.ndarray]) -> dict:
     return {"queue": queue_edges_from(units_q), "spread": spread_edges_from(units_s)}
 
 
-def queue_edges_from(hists: list[np.ndarray]) -> list[int]:
-    """Time-weighted quintiles of the L1 queue, pooled over days and both sides, as strictly ascending integers."""
+def queue_edges_from(hists: list[np.ndarray], n_bins: int = Q_BINS) -> list[int]:
+    """Time-weighted quantile bins (n_bins) of the L1 queue, pooled over days and both sides, as strictly ascending
+    integers."""
     h = np.sum(hists, axis=0)
     c = np.cumsum(h) / h.sum()
     lo = np.concatenate([[0], QGRID])
-    e = [int(lo[np.searchsorted(c, q)]) for q in np.arange(1, Q_BINS) / Q_BINS]
+    e = [int(lo[np.searchsorted(c, q)]) for q in np.arange(1, n_bins) / n_bins]
     out: list[int] = []
     for x in e:
         out.append(max(x, out[-1] + 1) if out else max(x, 1))
@@ -175,14 +220,22 @@ class DayStatsM1:
     walk: np.ndarray  # [WALK_MAX + 1]
     repl: np.ndarray  # [side, 3]: cancels, replaces, same size
     dp: np.ndarray  # [side, dmax index 0…(DP_HI − DP_LO + 1), Δ − DP_LO]; dmax index DP_HI − DP_LO + 1 = unbounded
-    Nc: np.ndarray  # [side, class, age bin, drift bucket]
+    Nc: np.ndarray  # [side, class, age bin, drift bucket, at-best cell] (cell 0 = not at the best, then 1 + z)
     EP: np.ndarray  # [side, class, age bin]
     ER: np.ndarray  # [side, drift bucket]
+    EB: np.ndarray  # [side, class, age bin, z]: at-best exposure (the joint exposure of the M2 modulation)
+    off_q: np.ndarray  # [side, own-queue bin, spread 1…S_CAP, δ − OFF_LO]: `off` by own-queue bin (M2 marks)
+    mkt_tpl: np.ndarray  # [n, 5] float32: side, mark state z, r = visible / opposite L1, levels, hidden (M2 marks)
     hid: dict
     m0c: dict  # statistics of the common-event-set M0 (held-out comparison)
     rows_per_bin: np.ndarray  # all rows per season bin (reference rate)
     dropped: dict = field(default_factory=dict)
     input_sha256: str | None = None
+    bins: dict | None = None
+    repl_loc: np.ndarray | None = None  # [side, location 0 best / 1 one behind / 2 further, (cancels, replaces)]
+    dp_loc: np.ndarray | None = None  # [side, location, dmax index, Δ − DP_LO]
+    NcD: np.ndarray | None = None  # [side, class, age bin, drift bucket, distance bin]: cancels behind the best
+    ED: np.ndarray | None = None  # [side, class, age bin, distance bin]: exposure behind the best
 
 
 def _occupation(u: Unit, cell: np.ndarray, nc: int) -> np.ndarray:
@@ -241,6 +294,16 @@ def day_stats(u: Unit, bins: dict, name: str | None = None) -> DayStatsM1:
     ao = a & np.isfinite(off) & np.isfinite(sp)
     offc = np.zeros((2, S_CAP, OFF_HI - OFF_LO + 1))
     np.add.at(offc, (sidx[ao], np.clip(sp[ao], 1, S_CAP).astype(int) - 1, (off[ao] - OFF_LO).astype(int)), 1)
+    qe = np.asarray(bins["queue"])
+    own_q = np.where(side > 0, f["qb"], f["qa"])
+    off_q = np.zeros((2, n_q(bins), S_CAP, OFF_HI - OFF_LO + 1))
+    np.add.at(off_q, (sidx[ao], np.searchsorted(qe, own_q[ao], side="right"), np.clip(sp[ao], 1, S_CAP).astype(int) - 1,
+                      (off[ao] - OFF_LO).astype(int)), 1)
+    # market-order templates: mark state z = spread bin × opposite-queue bin (two-sided book, opposite queue > 0)
+    opp_q = np.where(side > 0, f["qa"], f["qb"]).astype(float)
+    tm = mk & np.isfinite(sp) & (opp_q > 0)
+    z = spread_bin(sp[tm], bins["spread"]) * n_q(bins) + np.searchsorted(qe, opp_q[tm], side="right")
+    mkt_tpl = np.stack([sidx[tm], z, f["vis_qty"][tm] / opp_q[tm], f["levels"][tm], f["hid_qty"][tm]], axis=1).astype(np.float32)
     # sizes, walk
     add_sizes = np.unique(f["qty"][a].astype(np.int64), return_counts=True)
     mkt_sizes = np.unique(f["qty"][mk].astype(np.int64), return_counts=True)
@@ -261,6 +324,14 @@ def day_stats(u: Unit, bins: dict, name: str | None = None) -> DayStatsM1:
     dmax_idx = np.where(np.isfinite(dmax) & (dmax < DP_HI), np.clip(dmax - DP_LO, 0, nd - 1), nd).astype(int)
     dp = np.zeros((2, nd + 1, nd))
     np.add.at(dp, (sidx[i], dmax_idx, (np.clip(dprice, DP_LO, DP_HI) - DP_LO).astype(int)), 1)
+    # the same by the order's location when cancelled (`m1::replace_loc`: 0 at the best, 1 one tick behind, 2 further)
+    loc_of = lambda ix: np.where(f["off"][ix] == 0, 0, np.where(f["off"][ix] == 1, 1, 2))  # noqa: E731
+    ci = np.where(can)[0]
+    repl_loc = np.zeros((2, 3, 2))  # [side, location, (cancels, replaces)]
+    np.add.at(repl_loc[:, :, 0], (sidx[ci], loc_of(ci)), 1)
+    np.add.at(repl_loc[:, :, 1], (sidx[i], loc_of(i)), 1)
+    dp_loc = np.zeros((2, 3, nd + 1, nd))
+    np.add.at(dp_loc, (sidx[i], loc_of(i), dmax_idx, (np.clip(dprice, DP_LO, DP_HI) - DP_LO).astype(int)), 1)
 
     # C2 on the population's orders alive in the window
     po = o["pop"].astype(bool) & np.isfinite(o["birth"])
@@ -272,8 +343,32 @@ def day_stats(u: Unit, bins: dict, name: str | None = None) -> DayStatsM1:
     dr = o["drift_end"][po]
     dropped["cancels_unknown_drift"] = int((ended & ~np.isfinite(dr)).sum())
     ev = ended & np.isfinite(dr)
-    Nc = np.zeros((2, N_CLASS, N_AGE, N_DRIFT))
-    np.add.at(Nc, (osd[ev], cls[ev], age_bin(end[ev] - birth[ev]), drift_bucket(dr[ev])), 1)
+    # queue cell at the cancel, from the cancel row: the k-th order ending by cancel or replace in the window is the
+    # k-th CANCEL row of the window (both are written when the delete resolves)
+    oend = np.where(((o["end"] == END_CANCEL) | (o["end"] == END_REPLACE)) & (o["end_ts"] >= u.t0) & (o["end_ts"] < u.t1))[0]
+    crow = np.where(kind == CANCEL)[0]
+    if len(oend) != len(crow) or not np.array_equal(o["end_ts"][oend].astype(np.int64), f["ts"][crow].astype(np.int64)):
+        raise ValueError(f"{u.stem}: lifetimes and cancel rows do not align")
+    at_best = f["off"][crow] == 0
+    third = np.minimum(3 * np.nan_to_num(f["n_ahead"][crow]) // np.maximum(np.nan_to_num(f["n_level"][crow]), 1), 2).astype(int)
+    sgc = side[crow]
+    own = np.where(sgc > 0, f["qb"][crow], f["qa"][crow]).astype(np.int64)
+    opp = np.where(sgc > 0, f["qa"][crow], f["qb"][crow]).astype(np.int64)
+    qc_row = np.where(at_best, 1 + (third * N_IMB + imb_bin(own, opp)) * N_SIZE + size_bin(own), 0)
+    qcell_all = np.zeros(len(o["end"]), dtype=int)
+    qcell_all[oend] = qc_row
+    qcell = qcell_all[po]
+    Nc = np.zeros((2, N_CLASS, N_AGE, N_DRIFT, N_ZC))
+    np.add.at(Nc, (osd[ev], cls[ev], age_bin(end[ev] - birth[ev]), drift_bucket(dr[ev]), qcell[ev]), 1)
+    # cancels behind the best by distance bin (ticks behind the same-side best before the cancel)
+    dcell_all = np.full(len(o["end"]), -1)
+    behind = ~at_best & np.isfinite(f["off"][crow]) & (f["off"][crow] >= 1)
+    dcell_all[oend[behind]] = dist_bin(f["off"][crow][behind])
+    dcell = dcell_all[po]
+    evd = ev & (dcell >= 0)
+    dropped["cancels_away_unknown_distance"] = int((ev & (qcell == 0) & (dcell < 0)).sum())
+    NcD = np.zeros((2, N_CLASS, N_AGE, N_DRIFT, N_DIST))
+    np.add.at(NcD, (osd[evd], cls[evd], age_bin(end[evd] - birth[evd]), drift_bucket(dr[evd]), dcell[evd]), 1)
     EP = np.zeros((2, N_CLASS, N_AGE))
     lo, hi = np.maximum(birth, u.t0), np.minimum(end, u.t1)
     alive = hi > lo
@@ -287,6 +382,15 @@ def day_stats(u: Unit, bins: dict, name: str | None = None) -> DayStatsM1:
     d = np.arange(-DRIFT_MAX, DRIFT_MAX + 1)
     for k in range(2):
         np.add.at(ER[k], drift_bucket(d), np.asarray(x["pop_drift"][k]))
+    EB = np.zeros((2, N_CLASS, N_AGE, N_Z))
+    ED = np.zeros((2, N_CLASS, N_AGE, N_DIST))
+    for k in range(2):
+        pb = x.get("pop_best_age")
+        if pb is not None:
+            EB[k] = np.asarray(pb[k]).reshape(N_CLASS, N_AGE, N_Z)
+        pa = x.get("pop_away_age")
+        if pa is not None:
+            ED[k] = np.asarray(pa[k]).reshape(N_CLASS, N_AGE, N_DIST)
 
     # hidden executions (first pass)
     hq = f["hid_qty"].astype(float)
@@ -346,65 +450,75 @@ def day_stats(u: Unit, bins: dict, name: str | None = None) -> DayStatsM1:
         walk=walk.astype(float),
         repl=repl,
         dp=dp,
+        repl_loc=repl_loc,
+        dp_loc=dp_loc,
         Nc=Nc,
+        NcD=NcD,
+        ED=ED,
         EP=EP,
         ER=ER,
+        EB=EB,
+        off_q=off_q,
+        mkt_tpl=mkt_tpl,
         hid=hid,
         m0c=m0c,
         rows_per_bin=rows_per_bin,
         dropped=dropped,
         input_sha256=u.summary.get("input", {}).get("sha256"),
+        bins=dict(bins),
     )
 
 
 # ---------------------------------------------------------------------------------------------- estimators
 
 
-def _neighbours(c: int, order: list[int], ns: int) -> list[list[int]]:
+def _neighbours(c: int, order: list[int], ns: int, nq: int) -> list[list[int]]:
     """Cells adjacent to c along each dimension in `order` (0 = spread, 1 = bid queue, 2 = ask queue); `ns` spread
     bins (the last, a side empty, is adjacent to the widest)."""
-    s, b, a = c // (Q_BINS * Q_BINS), (c // Q_BINS) % Q_BINS, c % Q_BINS
+    s, b, a = c // (nq * nq), (c // nq) % nq, c % nq
     out = []
     for dim in order:
         nb = []
         for step in (-1, 1):
             v = [s, b, a]
             v[dim] += step
-            if 0 <= v[dim] < (ns if dim == 0 else Q_BINS):
-                nb.append(v[0] * Q_BINS * Q_BINS + v[1] * Q_BINS + v[2])
+            if 0 <= v[dim] < (ns if dim == 0 else nq):
+                nb.append(v[0] * nq * nq + v[1] * nq + v[2])
         out.append(nb)
     return out
 
 
-def merge_cells(T: np.ndarray, N: np.ndarray, order: list[int]) -> tuple[np.ndarray, list]:
-    ns = len(T) // (Q_BINS * Q_BINS)
+def merge_cells(T: np.ndarray, N: np.ndarray, order: list[int], nq: int = Q_BINS) -> tuple[np.ndarray, list]:
     """Group label per cell so that every group has ≥ MIN_EXPOSURE s and ≥ MIN_EVENTS events: the failing group with
     the least exposure is merged into the neighbour group (first dimension of `order` with any neighbour; the
-    neighbour with the most exposure). Returns labels and the merge log."""
+    neighbour with the most exposure). Returns labels and the merge log. `nq` queue bins per side."""
     nc = len(T)
+    ns = nc // (nq * nq)
     lab = np.arange(nc)
+    gt = {k: float(T[k]) for k in range(nc)}
+    gn = {k: float(N[k]) for k in range(nc)}
+    members = {k: [k] for k in range(nc)}
+    nbrs = [_neighbours(c, order, ns, nq) for c in range(nc)]
     log = []
-    while True:
-        g = np.unique(lab)
-        if len(g) == 1:
-            break
-        gt = {k: T[lab == k].sum() for k in g}
-        gn = {k: N[lab == k].sum() for k in g}
-        bad = [k for k in g if gt[k] < MIN_EXPOSURE or gn[k] < MIN_EVENTS]
+    while len(members) > 1:
+        bad = [k for k in members if gt[k] < MIN_EXPOSURE or gn[k] < MIN_EVENTS]
         if not bad:
             break
         k = min(bad, key=lambda z: (gt[z], z))
-        members = np.where(lab == k)[0]
         target = None
         for d in range(len(order)):
-            cand = {lab[n] for c in members for n in _neighbours(int(c), order, ns)[d] if lab[n] != k}
+            cand = {lab[n] for c in members[k] for n in nbrs[c][d] if lab[n] != k}
             if cand:
                 target = max(cand, key=lambda z: (gt[z], -z))
                 break
         if target is None:  # isolated (cannot happen on the full grid)
-            target = max((z for z in g if z != k), key=lambda z: (gt[z], -z))
-        lab[lab == k] = target
-        log.append({"from": [int(c) for c in members], "into": int(target), "exposure_s": float(gt[k]), "events": int(gn[k])})
+            target = max((z for z in members if z != k), key=lambda z: (gt[z], -z))
+        log.append({"from": [int(c) for c in members[k]], "into": int(target), "exposure_s": gt[k], "events": int(gn[k])})
+        for c in members[k]:
+            lab[c] = target
+        members[target] += members.pop(k)
+        gt[target] += gt.pop(k)
+        gn[target] += gn.pop(k)
     return lab, log
 
 
@@ -441,10 +555,14 @@ def ipf(N: np.ndarray, T: np.ndarray, lab: np.ndarray, day_effects: bool = False
     return {"mu": mu[gi], "season": s, "day": uu, "loglik": ll, "iterations": it + 1}
 
 
-def truncated_categorical(counts: np.ndarray, lo_index: np.ndarray, tol: float = 1e-12, iters: int = 5000) -> np.ndarray:
+def truncated_categorical(counts: np.ndarray, lo_index: np.ndarray, tol: float = 1e-12, iters: int = 5000,
+                          prior: np.ndarray | None = None, kappa: float = 0.0) -> np.ndarray:
     """MLE of p over categories 0…K−1 when observation group g only allows categories ≥ lo_index[g] (counts[g, k]).
-    Fixed point p_k ∝ n_k / Σ_g N_g 1{k ≥ lo_g} / Z_g."""
+    Fixed point p_k ∝ n_k / Σ_g N_g 1{k ≥ lo_g} / Z_g. With a Dirichlet prior of mean `prior` and weight `kappa`, the
+    MAP: p_k = (n_k + κ prior_k) / (Σ_g N_g 1{k ≥ lo_g} / Z_g + κ)."""
     n = counts.sum(axis=0)
+    if prior is not None and kappa > 0:
+        return _truncated_map(counts, lo_index, np.asarray(prior, float)[: counts.shape[1]], kappa, tol, iters)
     Ng = counts.sum(axis=1)
     K = counts.shape[1]
     allowed = np.arange(K)[None, :] >= lo_index[:, None]
@@ -461,6 +579,24 @@ def truncated_categorical(counts: np.ndarray, lo_index: np.ndarray, tol: float =
     return p
 
 
+def _truncated_map(counts, lo_index, prior, kappa, tol, iters):
+    n = counts.sum(axis=0)
+    Ng = counts.sum(axis=1)
+    K = counts.shape[1]
+    prior = prior / prior.sum()
+    allowed = np.arange(K)[None, :] >= lo_index[:, None]
+    p = (n + kappa * prior) / (n.sum() + kappa)
+    for _ in range(iters):
+        Z = (allowed * p[None, :]).sum(axis=1)
+        den = (allowed * (Ng / np.where(Z > 0, Z, 1))[:, None]).sum(axis=0) + kappa
+        new = (n + kappa * prior) / den
+        new /= new.sum()
+        if np.max(np.abs(new - p)) < tol:
+            return new
+        p = new
+    return p
+
+
 def truncated_categorical_upper(counts: np.ndarray, hi_index: np.ndarray) -> np.ndarray:
     """As `truncated_categorical`, group g allowing categories ≤ hi_index[g] (reversed problem)."""
     K = counts.shape[1]
@@ -473,30 +609,149 @@ def choose_d1(off: np.ndarray, coverage: float = 0.995) -> int:
     return int(np.clip(np.searchsorted(c, coverage) + OFF_LO, 1, OFF_HI))
 
 
-def em_c2(Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, tol: float = 1e-11, iters: int = 20000) -> dict:
-    """One side. Nc [class, age, drift], EP [class, age], ER [drift]. h = h_P(class, age) + h_R(drift), h_R(ANCHOR) = 0."""
-    nP = Nc.sum(axis=2)
-    hP = np.where(EP > 0, nP / np.where(EP > 0, EP, 1), 0.0)
-    hR = np.zeros(N_DRIFT)
-    nR = Nc.sum(axis=(0, 1))
-    hR = np.where(ER > 0, 0.1 * nR / np.where(ER > 0, ER, 1), 0.0)
+def pooled_hazard(N: np.ndarray, E: np.ndarray) -> np.ndarray:
+    """Prior mean of a stratified planned hazard by age: cancels over exposure pooled across birth classes (N, E
+    [class, age]); an age bin with less than E_MIN order-seconds or no cancels takes the next younger bin's value (the
+    oldest bins of rare classes are empty, and a zero there makes an order at the best immortal in simulation)."""
+    Nt, Et = N.sum(axis=0), E.sum(axis=0)
+    ok = (Et >= E_MIN) & (Nt > 0)
+    h = np.zeros(len(Et))
+    if not ok.any():
+        return h
+    last = Nt[ok][0] / Et[ok][0]
+    for a in range(len(Et)):
+        if ok[a]:
+            last = Nt[a] / Et[a]
+        h[a] = last
+    return h
+
+
+def em_c2(Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, EB: np.ndarray | None = None, tol: float = 1e-11,
+          iters: int = 20000, size: bool = False, NcD: np.ndarray | None = None, ED: np.ndarray | None = None) -> dict:
+    """One side. Nc [class, age, drift] or [class, age, drift, cell] (cell 0 = away from the best, 1 + z at it), EP
+    [class, age] (all), ER [drift], EB [class, age, z] (at the best); NcD [class, age, drift, d], ED [class, age, d]
+    (behind the best by distance bin, for the distance covariate).
+    * M1 (no EB): h = h_P(class, age) + h_R(drift).
+    * M2: stratified proportional hazards, h = h_P(class, age) + h_R(drift) away from the best and
+      h_B(class, age) · r(z) + h_R(drift) at it, z = queue third × imbalance (N_ZP cells; full-size inputs are summed
+      over the size bins), r with exposure-weighted mean 1 (identifies h_B).
+    * M2q (`size`): r(z) = r_p(third × imbalance) · r_s(own L1 size bin), Cox main effects on the N_Z cells, each
+      factor with exposure-weighted mean 1; `mult` is the full N_Z table.
+    * distance covariate (NcD, ED given): away from the best h = h_P(class, age) · g(d) + h_R(drift), d = distance
+      bin behind the same-side best, g with exposure-weighted mean 1 (`dist_mult`).
+    h_R(ANCHOR) = 0. ECM: the E-step splits each cancel between the planned and the reactive part; h_P, g, h_B, the r
+    factors and h_R are then updated in turn, each in closed form.
+    The stratified models are MAP estimates: h_P(c, a) and h_B(c, a) have Gamma priors of weight KAPPA_H
+    order-seconds around the class-pooled hazards of their stratum (`pooled_hazard`), Gamma–Poisson shrinkage of rates
+    [clayton1987empirical]: cells with much exposure are left to their data, cells without exposure get the pooled
+    value instead of 0."""
+    if Nc.ndim == 4 and EB is None:
+        Nc = Nc.sum(axis=3)
+    if Nc.ndim == 3:
+        Nc = Nc[..., None]
+    if EB is not None and EB.shape[-1] == N_Z and not size:
+        Nc, EB = collapse_size(Nc, EB)
+    strat = Nc.shape[3] > 1
+    dist = NcD is not None
+    if dist:
+        assert strat and ED is not None
+        NA, EA = NcD, ED  # away cells by distance bin
+    elif strat:
+        NA, EA = Nc[..., :1], np.maximum(EP - EB.sum(axis=2), 0.0)[..., None]
+    else:
+        NA, EA = Nc, EP[..., None]
+    NB = Nc[..., 1:] if strat else None  # at-best cells by z
+    nd = NA.shape[3]
+    g = np.ones(nd)
+    wd = EA.sum(axis=(0, 1))
+    hP = np.where(EA.sum(axis=2) > 0, NA.sum(axis=(2, 3)) / np.where(EA.sum(axis=2) > 0, EA.sum(axis=2), 1), 0.0)
+    if strat:
+        nz = NB.shape[3]
+        Eb = EB.sum(axis=2)
+        hB = np.where(Eb > 0, NB.sum(axis=(2, 3)) / np.where(Eb > 0, Eb, 1), 0.0)
+        r = np.ones(nz)
+        wz = EB.sum(axis=(0, 1))
+        if size:
+            assert EB.shape[-1] == N_Z and nz == N_Z
+            EB4 = EB.reshape(EB.shape[:2] + (N_ZP, N_SIZE))
+            rp, rs = np.ones(N_ZP), np.ones(N_SIZE)
+            wp, ws = EB4.sum(axis=(0, 1, 3)), EB4.sum(axis=(0, 1, 2))
+    hR = np.where(ER > 0, 0.1 * (NA.sum(axis=(0, 1, 3)) + (NB.sum(axis=(0, 1, 3)) if strat else 0)) / np.where(ER > 0, ER, 1), 0.0)
     hR[ANCHOR] = 0.0
+    kap = KAPPA_H if strat else 0.0
+    if strat:
+        h0A = pooled_hazard(NA.sum(axis=(2, 3)), EA.sum(axis=2))[None, :]
+        h0B = pooled_hazard(NB.sum(axis=(2, 3)), EB.sum(axis=2))[None, :]
+
+    def log_prior():
+        if not kap:
+            return 0.0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            lpA = np.where(h0A > 0, kap * h0A * np.log(np.where(hP > 0, hP, 1e-300)), 0.0) - kap * hP
+            lpB = np.where(h0B > 0, kap * h0B * np.log(np.where(hB > 0, hB, 1e-300)), 0.0) - kap * hB
+        return float(lpA.sum() + lpB.sum())
+
+    def split(N, lp):
+        """E-step on cells: counts N [c, a, drift, cell], planned rate lp [c, a, cell] → planned share of N, log λ term."""
+        tot = lp[:, :, None, :] + hR[None, None, :, None]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            pi = np.where(tot > 0, lp[:, :, None, :] / np.where(tot > 0, tot, 1.0), 1.0)
+            lg = float(np.sum(np.where(N > 0, N * np.log(np.where(tot > 0, tot, 1.0)), 0.0)))
+        return N * pi, lg
+
     prev = -np.inf
     for it in range(iters):
-        tot = hP[:, :, None] + hR[None, None, :]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            pi = np.where(tot > 0, hP[:, :, None] / tot, 1.0)
-        pi[:, :, ANCHOR] = 1.0
-        hP = np.where(EP > 0, (Nc * pi).sum(axis=2) / np.where(EP > 0, EP, 1), 0.0)
-        hR = np.where(ER > 0, (Nc * (1 - pi)).sum(axis=(0, 1)) / np.where(ER > 0, ER, 1), 0.0)
+        nPA, _ = split(NA, hP[:, :, None] * g[None, None, :])
+        if strat:
+            nPB, _ = split(NB, hB[:, :, None] * r[None, None, :])
+            hP = (nPA.sum(axis=(2, 3)) + kap * h0A) / ((EA * g[None, None, :]).sum(axis=2) + kap)
+            if dist:
+                dd = (hP[:, :, None] * EA).sum(axis=(0, 1))
+                g = np.maximum(np.where(dd > 0, nPA.sum(axis=(0, 1, 2)) / np.where(dd > 0, dd, 1), 1.0), 1e-6)
+                sc = (g * wd).sum() / max(wd.sum(), 1e-300)
+                g, hP = g / sc, hP * sc
+            den = (EB * r[None, None, :]).sum(axis=2)
+            hB = (nPB.sum(axis=(2, 3)) + kap * h0B) / (den + kap)
+            if size:
+                nb4 = nPB.sum(axis=2).reshape(hB.shape + (N_ZP, N_SIZE))
+                dp_ = np.einsum("ca,capq,q->p", hB, EB4, rs)
+                rp = np.maximum(np.where(dp_ > 0, nb4.sum(axis=(0, 1, 3)) / np.where(dp_ > 0, dp_, 1), 1.0), 1e-6)
+                ds_ = np.einsum("ca,capq,p->q", hB, EB4, rp)
+                rs = np.maximum(np.where(ds_ > 0, nb4.sum(axis=(0, 1, 2)) / np.where(ds_ > 0, ds_, 1), 1.0), 1e-6)
+                sp_ = (rp * wp).sum() / max(wp.sum(), 1e-300)
+                ss_ = (rs * ws).sum() / max(ws.sum(), 1e-300)
+                rp, rs, hB = rp / sp_, rs / ss_, hB * sp_ * ss_
+                r = np.outer(rp, rs).ravel()
+            else:
+                dz = (hB[:, :, None] * EB).sum(axis=(0, 1))
+                r = np.maximum(np.where(dz > 0, nPB.sum(axis=(0, 1, 2)) / np.where(dz > 0, dz, 1), 1.0), 1e-6)
+                sc = (r * wz).sum() / max(wz.sum(), 1e-300)
+                r, hB = r / sc, hB * sc
+            nreact = (NA - nPA).sum(axis=(0, 1, 3)) + (NB - nPB).sum(axis=(0, 1, 3))
+        else:
+            hP = np.where(EA[..., 0] > 0, nPA.sum(axis=(2, 3)) / np.where(EA[..., 0] > 0, EA[..., 0], 1), 0.0)
+            nreact = (NA - nPA).sum(axis=(0, 1, 3))
+        hR = np.where(ER > 0, nreact / np.where(ER > 0, ER, 1), 0.0)
         hR[ANCHOR] = 0.0
-        tot = hP[:, :, None] + hR[None, None, :]
-        with np.errstate(divide="ignore"):
-            ll = float(np.sum(np.where(Nc > 0, Nc * np.log(np.where(tot > 0, tot, 1.0)), 0.0)) - (hP * EP).sum() - (hR * ER).sum())
-        if abs(ll - prev) <= tol * max(1.0, abs(ll)):
+        _, ll = split(NA, hP[:, :, None] * g[None, None, :])
+        comp = (hP[:, :, None] * g[None, None, :] * EA).sum() + (hR * ER).sum()
+        if strat:
+            _, lb = split(NB, hB[:, :, None] * r[None, None, :])
+            ll += lb
+            comp += (hB[:, :, None] * r[None, None, :] * EB).sum()
+        ll -= float(comp)
+        obj = ll + log_prior()  # MAP objective (= ll for M1)
+        if abs(obj - prev) <= tol * max(1.0, abs(obj)):
             break
-        prev = ll
-    return {"planned": hP, "reactive": hR, "loglik": ll, "iterations": it + 1}
+        prev = obj
+    out = {"planned": hP, "reactive": hR, "loglik": ll, "iterations": it + 1}
+    if strat:
+        out.update(planned_best=hB, mult=r)
+    if size:
+        out.update(mult_pos=rp, mult_size=rs)
+    if dist:
+        out.update(dist_mult=g)
+    return out
 
 
 def _pmf(hists: list[tuple]) -> dict:
@@ -524,9 +779,20 @@ def fit(
     provenance: dict | None = None,
     d1: int | None = None,
     labels: dict | None = None,
+    model: str = "m1",
 ) -> dict:
     """Pooled estimate over days → an `M1Params` JSON object (with a `diagnostics` entry in the provenance).
-    `labels`: cell-merge labels per table ("add_0", …) to reuse (bootstrap draws), instead of merging afresh."""
+    `labels`: cell-merge labels per table ("add_0", …) to reuse (bootstrap draws), instead of merging afresh.
+    `model`: "m1" (increment 2); "m2" (M1 with the stratified proportional cancellation hazard at the best;
+    `order_flow_models.md` §5.2); "m2q" (M2 with the own L1 size bin as a further at-best covariate, Cox main
+    effects); "m2qd" (M2q with the distance behind the same-side best as a covariate of the hazard away from it);
+    "m2qr", "m2qdr" (M2q, M2qd with the replace marks by location: probability and Δ law at the best, one tick behind
+    and further, EV-17); "m2m" (M2 with the conditional offset laws and market-order templates of the
+    planned M2 marks, kept for the ablation: they did not improve the closed loop, `reports/stage7_increment3.md`)."""
+    if model not in ("m1", "m2", "m2m", "m2q", "m2qd", "m2qr", "m2qdr"):
+        raise ValueError(model)
+    rloc = model in ("m2qr", "m2qdr")
+    base = model[:-1] if rloc else model
     if not days:
         raise ValueError("no days")
     T = np.stack([d.T for d in days])
@@ -538,7 +804,7 @@ def fit(
             if labels is not None:
                 lab, log = np.asarray(labels[f"{typ}_{k}"]), []
             else:
-                lab, log = merge_cells(T.sum(axis=(0, 2)), N.sum(axis=(0, 2)), MERGE_ORDER[(typ, k)])
+                lab, log = merge_cells(T.sum(axis=(0, 2)), N.sum(axis=(0, 2)), MERGE_ORDER[(typ, k)], n_q(bins))
             r = ipf(N, T, lab)
             rates[(typ, k)] = r["mu"]
             season[(typ, k)] = r["season"]
@@ -560,13 +826,32 @@ def fit(
     nd = DP_HI - DP_LO + 1
     hi = np.array([min(i, nd - 1) for i in range(nd + 1)])
     dprice = truncated_categorical_upper(dp.sum(axis=0), hi)
-    # C2
+    if rloc:
+        if any(d.repl_loc is None for d in days):
+            raise ValueError(f"{model} needs day statistics with the replace marks by location")
+        rl, dl = sum(d.repl_loc for d in days), sum(d.dp_loc for d in days)
+        loc_prob = [[float(rl[k, j, 1] / max(rl[k, j, 0], 1)) for j in range(3)] for k in range(2)]
+        loc_dprice = [truncated_categorical_upper(dl[:, j].sum(axis=0), hi) if dl[:, j].sum() > 0 else dprice for j in range(3)]
+    # C2 (M2: with the queue-reactive part at the best)
     Nc, EP, ER = sum(d.Nc for d in days), sum(d.EP for d in days), sum(d.ER for d in days)
-    c2 = [em_c2(Nc[k], EP[k], ER[k]) for k in range(2)]
+    EB = sum(d.EB for d in days)
+    NcD = ED = None
+    if base == "m2qd":
+        if any(d.NcD is None for d in days):
+            raise ValueError("m2qd needs day statistics with the exposure behind the best (re-extracted tables)")
+        NcD, ED = sum(d.NcD for d in days), sum(d.ED for d in days)
+    c2 = [em_c2(Nc[k], EP[k], ER[k], EB[k] if model != "m1" else None, size=base in ("m2q", "m2qd"),
+                NcD=NcD[k] if NcD is not None else None, ED=ED[k] if ED is not None else None) for k in range(2)]
     diag["c2"] = [{"iterations": c["iterations"], "loglik": c["loglik"]} for c in c2]
-    diag["reactive_share"] = [
-        float(1 - (Nc[k] * _pi(c2[k])).sum() / max(Nc[k].sum(), 1)) for k in range(2)
-    ]
+    shares = [_cause_shares(c2[k], Nc[k], EP[k], EB[k], NcD[k] if NcD is not None else None, ED[k] if ED is not None else None)
+              for k in range(2)]
+    diag["reactive_share"] = [s_[1] for s_ in shares]
+    diag["at_best_mult"] = [c2[k]["mult"].tolist() for k in range(2)] if model != "m1" else None
+    if base == "m2qd":
+        diag["away_dist_mult"] = {"mult": [c2[k]["dist_mult"].tolist() for k in range(2)], "dist_edges": DIST_EDGES.tolist()}
+    if base in ("m2q", "m2qd"):
+        diag["at_best_mult_factors"] = [{"position_imbalance": c2[k]["mult_pos"].tolist(), "size": c2[k]["mult_size"].tolist(),
+                                         "size_edges": SIZE_EDGES.tolist()} for k in range(2)]
     # hidden first pass
     hv = np.sum([d.hid["volume_by_j"] for d in days], axis=0)
     exq = np.sum([d.hid["exec_qty_qty_by_j"] for d in days], axis=0)
@@ -593,7 +878,7 @@ def fit(
     rows = sum(d.rows_per_bin for d in days) / (len(days) * SEASON_STEP / NS)
     walk = sum(d.walk for d in days)
     prov = {
-        "model": "m1",
+        "model": model,
         "estimator": "python/mscl_v2/calib/m1.py",
         "days": [d.name for d in days],
         "inputs_sha256": [d.input_sha256 for d in days],
@@ -606,7 +891,7 @@ def fit(
     }
     prov.update(provenance or {})
     hadd_season = [season[("add", k)].tolist() for k in range(2)]
-    return {
+    out = {
         "provenance": prov,
         "queue_edges": [int(q) for q in bins["queue"]],
         "spread_edges": [int(q) for q in bins["spread"]],
@@ -641,15 +926,103 @@ def fit(
         "ref_rate": rows.tolist(),
         "max_dist": MAX_DIST,
     }
+    if model == "m1":
+        return out
+    out["cancel"]["best"] = {"planned": [c2[k]["planned_best"].tolist() for k in range(2)],
+                             "mult": [c2[k]["mult"].tolist() for k in range(2)]}
+    if base == "m2qd":
+        out["cancel"]["away"] = [c2[k]["dist_mult"].tolist() for k in range(2)]
+    if rloc:
+        out["replace"]["loc_prob"] = loc_prob
+        out["replace"]["loc_dprice_probs"] = [np.asarray(x).tolist() for x in loc_dprice]
+        diag["replace_by_location"] = {"cancels": rl[..., 0].tolist(), "replaces": rl[..., 1].tolist()}
+    if model == "m2m":
+        out["off_cond"] = off_cond(days, bins, d1, np.asarray(off_probs))
+        out["mkt_templates"], diag["mkt_templates"] = mkt_templates(days, bins)
+    return out
 
 
-def _pi(c2: dict) -> np.ndarray:
-    hP, hR = c2["planned"], c2["reactive"]
-    tot = hP[:, :, None] + hR[None, None, :]
+def off_cond(days: list[DayStatsM1], bins: dict, d1: int, pooled: np.ndarray) -> list:
+    """M2 offset laws per side and mark state z = spread bin × own-queue bin: truncated-multinomial MAP with the pooled
+    law as a Dirichlet prior of weight KAPPA_OFF (eq. 7)."""
+    off_q = sum(d.off_q for d in days)  # [side, own-q bin, spread, δ]
+    K = d1 - OFF_LO + 1
+    s_bin = spread_bin(np.arange(1, S_CAP + 1, dtype=float), bins["spread"])
+    lo = np.array([max(0, (1 - s) - OFF_LO) for s in range(1, S_CAP + 1)])
+    out = []
+    for k in range(2):
+        laws = []
+        for sb in range(len(bins["spread"]) + 1):
+            rows = s_bin == sb
+            for q in range(n_q(bins)):
+                c = off_q[k, q][rows][:, :K]
+                laws.append(truncated_categorical(c, lo[rows], prior=pooled[k], kappa=KAPPA_OFF).tolist())
+        out.append(laws)
+    return out
+
+
+def mkt_templates(days: list[DayStatsM1], bins: dict) -> tuple[list, dict]:
+    """M2 market-order templates per side and mark state (spread bin × opposite-queue bin): the real groups of that
+    state ([r, levels, hidden]); with fewer than TPL_MIN, those of the same spread bin, else of the side; at most
+    TPL_MAX, subsampled with a fixed seed."""
+    t = np.concatenate([d.mkt_tpl for d in days]) if days else np.zeros((0, 5), np.float32)
+    rng = np.random.default_rng(0)
+    nq = n_q(bins)
+    nz = (len(bins["spread"]) + 1) * nq
+    out, filled = [], [0, 0]
+    for k in range(2):
+        tk = t[t[:, 0] == k]
+        cells = []
+        for z in range(nz):
+            rows = tk[tk[:, 1] == z]
+            if len(rows) < TPL_MIN:
+                rows = tk[(tk[:, 1] // nq) == z // nq]
+                filled[k] += 1
+            if len(rows) < TPL_MIN:
+                rows = tk
+            if len(rows) > TPL_MAX:
+                rows = rows[rng.choice(len(rows), TPL_MAX, replace=False)]
+            if not len(rows):
+                rows = np.array([[k, z, 1.0, 1.0, 0.0]], np.float32)
+            cells.append([[round(float(r[2]), 6), float(r[3]), float(r[4])] for r in rows])
+        out.append(cells)
+    return out, {"states_filled_from_wider": filled, "groups": [int((t[:, 0] == k).sum()) for k in range(2)]}
+
+
+def _match_cells(c2: dict, N: np.ndarray, EB: np.ndarray | None = None):
+    """Counts (cell axis last) and at-best exposure on the fit's cells: summed over the size bins for an N_ZP fit."""
+    if "mult" in c2 and len(c2["mult"]) == N_ZP and N.shape[-1] == 1 + N_Z:
+        return collapse_size(N, EB)
+    return N, EB
+
+
+def _layout(c: dict, Nc: np.ndarray, EP: np.ndarray, EB: np.ndarray | None = None, NcD: np.ndarray | None = None,
+            ED: np.ndarray | None = None):
+    """One side on an `em_c2` fit's cells: counts N [class, age, drift, cell], planned rate [class, age, cell] and
+    exposure [class, age, cell]; away cells first (one, or one per distance bin for a fit with `dist_mult`), then the
+    fit's at-best cells."""
+    N = Nc if Nc.ndim == 4 else Nc[..., None]
+    if "mult" not in c:
+        return N.sum(axis=3, keepdims=True), c["planned"][:, :, None], EP[..., None]
+    N, EB = _match_cells(c, N, EB)
+    lpB = c["planned_best"][:, :, None] * np.asarray(c["mult"])[None, None, :]
+    if "dist_mult" in c:
+        NA, EA = NcD, ED
+        lpA = c["planned"][:, :, None] * np.asarray(c["dist_mult"])[None, None, :]
+    else:
+        NA, EA, lpA = N[..., :1], np.maximum(EP - EB.sum(axis=2), 0.0)[..., None], c["planned"][:, :, None]
+    return np.concatenate([NA, N[..., 1:]], axis=3), np.concatenate([lpA, lpB], axis=2), np.concatenate([EA, EB], axis=2)
+
+
+def _cause_shares(c2: dict, Nc: np.ndarray, EP: np.ndarray, EB: np.ndarray | None = None, NcD: np.ndarray | None = None,
+                  ED: np.ndarray | None = None) -> list[float]:
+    """Shares of cancellations attributed to the planned and the reactive part (expected over the latent cause)."""
+    N, lp, _ = _layout(c2, Nc, EP, EB, NcD, ED)
+    tot = lp[:, :, None, :] + c2["reactive"][None, None, :, None]
     with np.errstate(divide="ignore", invalid="ignore"):
-        pi = np.where(tot > 0, hP[:, :, None] / tot, 1.0)
-    pi[:, :, ANCHOR] = 1.0
-    return pi
+        piP = np.where(tot > 0, lp[:, :, None, :] / np.where(tot > 0, tot, 1), 1.0)
+    n = max(N.sum(), 1)
+    return [float((N * piP).sum() / n), float((N * (1 - piP)).sum() / n)]
 
 
 def merge_labels(params: dict) -> dict:
@@ -678,11 +1051,15 @@ def save(params: dict, path: str | Path) -> None:
 PSEUDO = 0.5  # pseudo-count of the smoothed fits used only in the likelihood comparison
 
 
-def fit_smoothed(days: list[DayStatsM1], d1: int) -> dict:
-    """Training-day fits of the components of both models on the common event sets, with PSEUDO pseudo-counts so
-    no held-out event has probability 0. M1: QR × seasonality (IPF), truncated offsets, C2 (EM). M0 (common-event-set
-    version of the increment-1 baseline): constant rates for ADD and MKT, add placement ∝ λ(i) by distance i from
-    the opposite best, per-order cancel rate θ(i) by current distance (with classes beyond 200 and no reference)."""
+def fit_smoothed(days: list[DayStatsM1], d1: int, bins: dict | None = None) -> dict:
+    """Training-day fits of the components of M0, M1 and M2 on common event sets, with PSEUDO pseudo-counts so no
+    held-out event has probability 0.
+    * M1: QR × seasonality (IPF), truncated offsets, C2 (EM: planned + reactive).
+    * M2: M1 plus the conditional offset laws (prior: M1's smoothed law) and the queue-reactive cancellation part
+      (needs `bins`).
+    * M0 (common-event-set version of the increment-1 baseline): constant rates for ADD and MKT, add placement ∝ λ(i)
+      by distance i from the opposite best, per-order cancel rate θ(i) by current distance (with classes beyond 200
+      and no reference)."""
     T = np.stack([d.T for d in days])
     m1: dict = {"rate": {}, "season": {}}
     m0: dict = {"rate": {}}
@@ -690,17 +1067,17 @@ def fit_smoothed(days: list[DayStatsM1], d1: int) -> dict:
     for typ, key in (("add", "N_add"), ("mkt", "N_mkt")):
         for k in range(2):
             N = np.stack([getattr(d, key)[k] for d in days])
-            lab, _ = merge_cells(T.sum(axis=(0, 2)), N.sum(axis=(0, 2)), MERGE_ORDER[(typ, k)])
+            lab, _ = merge_cells(T.sum(axis=(0, 2)), N.sum(axis=(0, 2)), MERGE_ORDER[(typ, k)], n_q(bins) if bins else Q_BINS)
             r = ipf(N + PSEUDO / N[0].size, T, lab)
             m1["rate"][(typ, k)], m1["season"][(typ, k)] = r["mu"], r["season"]
             m0["rate"][(typ, k)] = (N.sum() + PSEUDO) / secs
     off = sum(d.off for d in days)
     K = d1 - OFF_LO + 1
+    lo = np.array([max(0, (1 - s) - OFF_LO) for s in range(1, S_CAP + 1)])
     m1["off"] = []
     m0["place"] = []
     for k in range(2):
         c = off[k][:, :K] + PSEUDO / K
-        lo = np.array([max(0, (1 - s) - OFF_LO) for s in range(1, S_CAP + 1)])
         m1["off"].append(truncated_categorical(c, lo))
         # M0 placement by distance i = δ + s (1 … MAX_DIST)
         li = np.zeros(MAX_DIST + 1)
@@ -711,24 +1088,71 @@ def fit_smoothed(days: list[DayStatsM1], d1: int) -> dict:
         li[1:] += PSEUDO / MAX_DIST
         m0["place"].append(li / li[1:].sum())
     Nc, EP, ER = sum(d.Nc for d in days), sum(d.EP for d in days), sum(d.ER for d in days)
-    m1["c2"] = []
+    EB = sum(d.EB for d in days)
+    m1["c2"], m2c2, m2qc2, m2qdc2 = [], [], [], []
+    have_d = all(d.NcD is not None for d in days)
+    if have_d:
+        NcD, ED = sum(d.NcD for d in days), sum(d.ED for d in days)
     for k in range(2):
-        nrm = PSEUDO / Nc[k].size
-        m1["c2"].append(em_c2(Nc[k] + nrm * (EP[k][:, :, None] > 0), EP[k], ER[k]))
+        nk = Nc[k] if Nc[k].ndim == 4 else Nc[k][..., None]
+        sm = nk + PSEUDO / nk.size * (EP[k][:, :, None, None] > 0)
+        m1["c2"].append(em_c2(sm.sum(axis=3), EP[k], ER[k]))
+        m2c2.append(em_c2(sm, EP[k], ER[k], EB[k]))
+        if EB[k].shape[-1] == N_Z:
+            m2qc2.append(em_c2(sm, EP[k], ER[k], EB[k], size=True))
+            if have_d:
+                smd = NcD[k] + PSEUDO / NcD[k].size * (ED[k][:, :, None, :] > 0)
+                m2qdc2.append(em_c2(sm, EP[k], ER[k], EB[k], size=True, NcD=smd, ED=ED[k]))
     n0 = sum(d.m0c["cancel_n"] for d in days)
     e0 = sum(d.m0c["cancel_e"] for d in days)
     m0["theta"] = np.where(e0 > 0, (n0 + PSEUDO * (e0 > 0)) / np.where(e0 > 0, e0, 1), 0.0)
-    return {"m1": m1, "m0": m0, "d1": d1}
+    out = {"m1": m1, "m0": m0, "d1": d1}
+    if bins is not None:
+        off_q = sum(d.off_q for d in days)
+        s_bin = spread_bin(np.arange(1, S_CAP + 1, dtype=float), bins["spread"])
+        laws = []
+        for k in range(2):
+            lk = []
+            for sb in range(len(bins["spread"]) + 1):
+                rows = s_bin == sb
+                for q in range(n_q(bins)):
+                    c = off_q[k, q][rows][:, :K] + PSEUDO / K
+                    lk.append(truncated_categorical(c, lo[rows], prior=m1["off"][k], kappa=KAPPA_OFF))
+            laws.append(lk)
+        out["m2"] = {"off_cond": laws, "c2": m2c2, "spread_edges": list(bins["spread"]), "nq": n_q(bins)}
+        if m2qc2:
+            out["m2"]["c2q"] = m2qc2
+        if m2qdc2:
+            out["m2"]["c2qd"] = m2qdc2
+    return out
+
+
+def _place_ll(p: np.ndarray, cnt: np.ndarray, s: int, K: int) -> tuple[float, np.ndarray]:
+    """Log-likelihood of offset counts `cnt` (support index 0…K−1) at spread s under law p truncated to δ ≥ 1 − s."""
+    c1 = np.cumsum(p[::-1])[::-1]
+    j0 = max(0, (1 - s) - OFF_LO)
+    dd = np.arange(K) + OFF_LO + s
+    ok = (cnt > 0) & (np.arange(K) >= j0) & (dd >= 1) & (dd <= MAX_DIST)
+    return float(np.sum(cnt[ok] * (np.log(p[ok]) - np.log(c1[j0])))), ok
+
+
+def _c2_ll(c: dict, Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, EB: np.ndarray | None, NcD: np.ndarray | None = None,
+           ED: np.ndarray | None = None) -> float:
+    N, lp, E = _layout(c, Nc, EP, EB, NcD, ED)
+    tot = lp[:, :, None, :] + c["reactive"][None, None, :, None]
+    ll = float(np.sum(np.where(N > 0, N * np.log(np.where(tot > 0, tot, 1e-300)), 0.0)))
+    return ll - float((lp * E).sum() + (c["reactive"] * ER).sum())
 
 
 def heldout_ll(sm: dict, day: DayStatsM1) -> dict:
-    """Log-likelihood of one held-out day under both smoothed fits, per component (nats; the same events for both):
+    """Log-likelihood of one held-out day under the smoothed fits, per component (nats; the same events for all):
     * `mkt`: MKT arrival times by side;
     * `add_time`: ADD arrival times by side (non-replace population adds inside the support);
     * `add_place`: price of those adds given the state (spread ≤ S_CAP − 1, both sides present);
     * `cancel`: which population order is cancelled when (all cancels of the population incl. replace legs);
-    with the event counts. Day effects are not used (u = 1)."""
+    with the event counts; keys m0, m1 and (when fitted) m2. Day effects are not used (u = 1)."""
     m1, m0, d1 = sm["m1"], sm["m0"], sm["d1"]
+    m2 = sm.get("m2")
     out: dict = {}
     T = day.T
     secs = T.sum()
@@ -744,33 +1168,48 @@ def heldout_ll(sm: dict, day: DayStatsM1) -> dict:
             b += float(N.sum() * np.log(r0) - r0 * secs)
             n += float(N.sum())
         out[typ] = {"m1": a, "m0": b, "n": n}
+        if m2 is not None:
+            out[typ]["m2"] = a  # arrival times are M1's in M2
     K = d1 - OFF_LO + 1
-    a = b = n = 0.0
+    a = b = c2_ = n = 0.0
     for k in range(2):
-        p1 = m1["off"][k]
-        c1 = np.cumsum(p1[::-1])[::-1]  # mass of δ ≥ index
         for s in range(1, S_CAP):
             cnt = day.off[k][s - 1, :K]
             if cnt.sum() == 0:
                 continue
-            j0 = max(0, (1 - s) - OFF_LO)
+            la, ok = _place_ll(m1["off"][k], cnt, s, K)
+            a += la
             dd = np.arange(K) + OFF_LO + s
-            ok = (cnt > 0) & (np.arange(K) >= j0) & (dd >= 1) & (dd <= MAX_DIST)
-            a += float(np.sum(cnt[ok] * (np.log(p1[ok]) - np.log(c1[j0]))))
             b += float(np.sum(cnt[ok] * np.log(m0["place"][k][dd[ok]])))
             n += float(cnt[ok].sum())
+            if m2 is not None:
+                sb = int(spread_bin(np.array([float(s)]), m2["spread_edges"])[0])
+                for q in range(m2["nq"]):
+                    cq = day.off_q[k, q, s - 1, :K]
+                    if cq.sum():
+                        c2_ += _place_ll(m2["off_cond"][k][sb * m2["nq"] + q], cq, s, K)[0]
     out["add_place"] = {"m1": a, "m0": b, "n": n}
-    a = b = n = 0.0
+    if m2 is not None:
+        out["add_place"]["m2"] = c2_
+    a = b = c2_ = c2q = c2qd = n = 0.0
     for k in range(2):
-        c = m1["c2"][k]
-        tot = c["planned"][:, :, None] + c["reactive"][None, None, :]
-        Nc = day.Nc[k]
-        a += float(np.sum(np.where(Nc > 0, Nc * np.log(np.where(tot > 0, tot, 1e-300)), 0.0)))
-        a -= float((c["planned"] * day.EP[k]).sum() + (c["reactive"] * day.ER[k]).sum())
+        a += _c2_ll(m1["c2"][k], day.Nc[k], day.EP[k], day.ER[k], None)
+        if m2 is not None:
+            c2_ += _c2_ll(m2["c2"][k], day.Nc[k], day.EP[k], day.ER[k], day.EB[k])
+            if "c2q" in m2:
+                c2q += _c2_ll(m2["c2q"][k], day.Nc[k], day.EP[k], day.ER[k], day.EB[k])
+            if "c2qd" in m2 and day.NcD is not None:
+                c2qd += _c2_ll(m2["c2qd"][k], day.Nc[k], day.EP[k], day.ER[k], day.EB[k], day.NcD[k], day.ED[k])
         th = m0["theta"][k]
         n0, e0 = day.m0c["cancel_n"][k], day.m0c["cancel_e"][k]
         b += float(np.sum(np.where(n0 > 0, n0 * np.log(np.where(th > 0, th, 1e-300)), 0.0)) - np.sum(th * e0))
-        n += float(Nc.sum())
-        out.setdefault("cancel_check", []).append([float(Nc.sum()), float(n0.sum())])
+        n += float(day.Nc[k].sum())
+        out.setdefault("cancel_check", []).append([float(day.Nc[k].sum()), float(n0.sum())])
     out["cancel"] = {"m1": a, "m0": b, "n": n}
+    if m2 is not None:
+        out["cancel"]["m2"] = c2_
+        if "c2q" in m2:
+            out["cancel"]["m2q"] = c2q
+        if "c2qd" in m2 and day.NcD is not None:
+            out["cancel"]["m2qd"] = c2qd
     return out

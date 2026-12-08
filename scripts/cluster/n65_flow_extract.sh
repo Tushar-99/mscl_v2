@@ -5,7 +5,7 @@
 #SBATCH --job-name=mscl2-flowx
 #SBATCH -c 1
 #SBATCH --time=06:00:00
-#SBATCH --exclude=n36,n162
+#SBATCH --exclude=n36,n162,n76,n87,n89,n90,n91,n92,n95,n96,n97,n117,n119,n173,n184
 #SBATCH --output=/wd/users/s24124/mscl_v2/logs/flowx_%a.log
 set -u
 W=/wd/users/s24124/mscl_v2

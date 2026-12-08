@@ -148,7 +148,15 @@ Nasdaq TotalView-ITCH, 8 Dec 2025: AMD and MSFT (small-tick), INTC and NVDA (lar
   * M1 beats M0 on held-out days in every stock and era (+0.7 to +2.7 nats per event), mostly through cancellations.
   * In closed loop it repairs order lifetimes and sweeps, not clustering, and its L1 queues grow too long: the
     targets of increments 3 and 4.
-* **Next:** Stage 7 increment 3 (M2–M4: state-dependent marks, Hawkes excitation, flow memory).
+* **Stage 7 increment 3** (`reports/stage7_increment3.md`): what makes the closed loop realistic.
+  * The planned state-dependent marks did not help and were dropped. The queue drift of increment 2 was a cancellation
+    problem: M2 stratifies the cancellation hazard by location (at the best, behind it) with covariates for queue
+    position, imbalance, size and distance, Gamma-shrunk, and replace marks by location (EV-15 … EV-17).
+  * M3 adds Hawkes excitation of adds and market orders (10 µs … 1 s, EM accelerated by SQUAREM): +2.8 to +4.1 nats per
+    arrival on held-out days in every stock and era.
+  * Out of sample the M3 family fails 15–16 Tier A checks of 64 against 22 for M1; clustering and the closed-loop event
+    level (0.84–2.6 × real by cell) remain: the target of increment 4.
+* **Next:** Stage 7 increment 4 (closed-loop calibration by simulated moments; excited cancellations; M4 flow memory).
   Stage 6 leftovers (IEX / CHI-X converters, conformance vector files, MR-1) remain open.
 * **Decisions for the user** (`implementation_roadmap.md`):
   1. data acquisition for calibrated claims (G4);

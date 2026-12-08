@@ -222,6 +222,16 @@ impl Book {
         v
     }
 
+    /// Nodes of the queue (side, price, class) from head to tail, without allocating.
+    pub fn queue_nodes(&self, side: Side, price: Price, class: PriorityClass) -> impl Iterator<Item = &Node> + '_ {
+        let head = self.level(side, price).map_or(NIL, |l| l.classes[class.idx()].head);
+        std::iter::successors((head != NIL).then_some(head), move |&i| {
+            let n = self.nodes[i as usize].next;
+            (n != NIL).then_some(n)
+        })
+        .map(move |i| &self.nodes[i as usize])
+    }
+
     /// First non-seed order in the queue (side, price, class): the head among orders seen in the data.
     pub fn first_nonseed(&self, side: Side, price: Price, class: PriorityClass) -> Option<u32> {
         let l = self.level(side, price)?;

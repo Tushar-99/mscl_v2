@@ -159,3 +159,101 @@ def test_pm1_6_closed_loop_exactness(tmp_path):
         exp = float((hp * s.EP[k]).sum() + (hr * s.ER[k]).sum())
         # cancels of adopted real orders follow the same hazards (residual lives), so they count as well
         assert abs(z(s.Nc[k].sum(), exp)) < 5, ("cancels", k, s.Nc[k].sum(), exp)
+
+
+def _sim_hawkes(rng, mu, alpha, T_ns, t0):
+    """Branching simulation: immigrants Poisson(μ_c) on [t0, t0 + T]; an event of child type c is a parent of type
+    PARENT_OF[c] and draws Poisson(α[c', p, m]) children c' after Exp(ω_m) delays (children beyond the window dropped)."""
+    from mscl_v2.calib import hawkes
+
+    parent_of = [0, 1, 4, 5]
+    ev = []
+    queue = []
+    for c in range(4):
+        n = rng.poisson(mu[c] * T_ns / 1e9)
+        queue += [(int(t0 + x), c) for x in rng.uniform(0, T_ns, n)]
+    while queue:
+        t, c = queue.pop()
+        ev.append((t, c))
+        p = parent_of[c]
+        for c2 in range(4):
+            for m, w in enumerate(hawkes.DECAYS):
+                for _ in range(rng.poisson(alpha[c2, p, m])):
+                    tc = t + max(1, int(np.ceil(rng.exponential(1 / w) * 1e9)))
+                    if tc < t0 + T_ns:
+                        queue.append((tc, c2))
+    ev.sort()
+    return ev
+
+
+def test_ph1_hawkes_em_recovers_excitation():
+    """PH-1: the excitation EM recovers α and the baseline from a simulated multivariate Hawkes process."""
+    from mscl_v2.calib import hawkes
+
+    rng = np.random.default_rng(11)
+    mu = np.array([3.0, 2.5, 0.6, 0.5])
+    alpha = np.zeros((4, 6, len(hawkes.DECAYS)))
+    alpha[0, 0, 1] = 0.25  # ADD bid → ADD bid, 100 µs
+    alpha[1, 1, 1] = 0.20
+    alpha[0, 4, 2] = 0.40  # MKT buy → ADD bid, 1 ms
+    alpha[2, 4, 3] = 0.30  # MKT buy → MKT buy, 10 ms
+    alpha[3, 5, 4] = 0.25  # MKT sell → MKT sell, 0.1 s
+    alpha[1, 0, 2] = 0.10
+    t0, T_ns = m1.SEASON_FROM, 3 * 3600 * NS
+    ev = _sim_hawkes(rng, mu, alpha, T_ns, t0)
+    ts = np.array([e[0] for e in ev], dtype=np.int64)
+    ct = np.array([e[1] for e in ev], dtype=np.int8)
+    pt = np.array([0, 1, 4, 5], dtype=np.int8)[ct]
+    days = [{"ts": ts, "ptype": pt, "ctype": ct, "cell": np.zeros(len(ts), np.int32), "sbin": m1.season_bin(ts).astype(np.int16),
+             "t1": int(t0 + T_ns)}]
+    nb = m1.N_SEASON
+    T = np.zeros((1, 2, nb))
+    edges = m1.SEASON_FROM + np.arange(nb + 1) * m1.SEASON_STEP
+    T[0, 0] = np.clip(np.minimum(edges[1:], t0 + T_ns) - np.maximum(edges[:-1], t0), 0, None) / NS
+    lab = {"labels": [0, 1]}
+    params = {"queue_edges": [], "spread_edges": [], "add_rate": [[1.0, 0.0], [1.0, 0.0]], "mkt_rate": [[1.0, 0.0], [1.0, 0.0]],
+              "season": {"add": [list(np.ones(nb))] * 2, "mkt": [list(np.ones(nb))] * 2},
+              "provenance": {"diagnostics": {"merges": {k: lab for k in ("add_0", "add_1", "mkt_0", "mkt_1")}}}}
+    fit = hawkes.em(days, T, params, iters=400)
+    a = fit["alpha"]
+    for idx in [(0, 0, 1), (1, 1, 1), (0, 4, 2), (2, 4, 3), (3, 5, 4), (1, 0, 2)]:
+        assert abs(a[idx] - alpha[idx]) < 0.25 * alpha[idx] + 0.02, (idx, a[idx], alpha[idx])
+    assert a[alpha == 0].max() < 0.05  # no spurious excitation
+    used = T[0, 0] > 0
+    rate = (fit["mu"][:, 0][:, None] * fit["season"][:, used]).mean(axis=1)
+    assert np.all(np.abs(rate / mu - 1) < 0.1), (rate, mu)
+
+
+def test_pm1_7_stratified_covariates_recovered():
+    """The ECM of M2qd (`em_c2(size=True, NcD, ED)`) recovers known factors from Poisson counts on given exposures:
+    h_B · r_p · r_s at the best and h_P · g behind it, compared on the identified products (no reactive part)."""
+    rng = np.random.default_rng(11)
+    nc, na = m1.N_CLASS, m1.N_AGE
+    ages = np.arange(na)
+    hB = np.outer(rng.uniform(0.5, 2.0, nc), np.exp(-0.08 * ages)) + 0.05
+    hP = np.outer(rng.uniform(0.5, 2.0, nc), np.exp(-0.12 * ages)) + 0.01
+    rp, rs, g = rng.uniform(0.3, 3.0, m1.N_ZP), rng.uniform(0.5, 2.0, m1.N_SIZE), rng.uniform(0.3, 8.0, m1.N_DIST)
+    EB = rng.gamma(2.0, 2_000.0, (nc, na, m1.N_Z))
+    ED = rng.gamma(2.0, 5_000.0, (nc, na, m1.N_DIST))
+    lamB = hB[:, :, None] * np.outer(rp, rs).ravel()[None, None, :] * EB
+    lamD = hP[:, :, None] * g[None, None, :] * ED
+    Nc = np.zeros((nc, na, m1.N_DRIFT, m1.N_ZC))
+    NcD = np.zeros((nc, na, m1.N_DRIFT, m1.N_DIST))
+    Nc[:, :, m1.ANCHOR, 1:] = rng.poisson(lamB)
+    NcD[:, :, m1.ANCHOR, :] = rng.poisson(lamD)
+    Nc[:, :, :, 0] = NcD.sum(axis=3)
+    EP = EB.sum(axis=2) + ED.sum(axis=2)
+    ER = np.zeros(m1.N_DRIFT)
+    c = m1.em_c2(Nc, EP, np.where(np.arange(m1.N_DRIFT) == m1.ANCHOR, EP.sum(), 0.0) + ER, EB, size=True, NcD=NcD, ED=ED)
+    # identified products, on a fixed normalisation
+    est_b = c["planned_best"][:, :, None] * c["mult"][None, None, :]
+    tru_b = hB[:, :, None] * np.outer(rp, rs).ravel()[None, None, :]
+    est_d = c["planned"][:, :, None] * c["dist_mult"][None, None, :]
+    tru_d = hP[:, :, None] * g[None, None, :]
+    wB, wD = lamB > 50, lamD > 50  # cells with enough expected counts for a 3σ check at the cell level
+    rel_b = np.abs(est_b[wB] / tru_b[wB] - 1)
+    rel_d = np.abs(est_d[wD] / tru_d[wD] - 1)
+    assert np.median(rel_b) < 0.03 and np.median(rel_d) < 0.03, (np.median(rel_b), np.median(rel_d))
+    # factor shapes (renormalised to their plain means)
+    for est, tru in ((c["mult_pos"], rp), (c["mult_size"], rs), (c["dist_mult"], g)):
+        np.testing.assert_allclose(est / est.mean(), tru / tru.mean(), rtol=0.02)

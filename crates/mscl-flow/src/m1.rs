@@ -45,7 +45,8 @@
 //! **Stability (DR-14).** Generated messages are counted per minute against 5 × the real rate of the time of day
 //! (`ref_rate`); windows above it are recorded (`M1Stats::runaway_windows`), never capped.
 
-use crate::m0::{sample, Pmf};
+use crate::m0::{after, sample, Pmf};
+use crate::observe;
 use mscl_core::*;
 use mscl_kernel::rng::{u01, Stream};
 use mscl_kernel::{Background, BgView, IdAlloc};
@@ -85,6 +86,8 @@ pub fn cell(spread: Option<i64>, qb: Qty, qa: Qty, queue_edges: &[u64], spread_e
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+// unknown fields are an error: a binary older than its parameter file must not silently drop a model component
+#[serde(deny_unknown_fields)]
 pub struct Season {
     /// Start of bin 0 (ns since midnight) and bin length (ns).
     pub from: TsNs,
@@ -116,6 +119,7 @@ impl Season {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Cancel {
     /// Age-bin edges in seconds: bin j = [e_j, e_{j+1}), the last bin open; e_0 = 0.
     pub age_edges: Vec<f64>,
@@ -127,6 +131,30 @@ pub struct Cancel {
     pub drift_edges: Vec<i32>,
     /// Reactive hazard (1/s) per drift bucket; 0 in the bucket of drift 0.
     pub reactive: [Vec<f64>; 2],
+    /// M2: proportional modulation of the planned hazard of displayed orders at the same-side best (absent in M1).
+    #[serde(default)]
+    pub best: Option<BestMult>,
+    /// M2 with the distance covariate: multiplier g(d) of the planned hazard (`planned`) of displayed orders d ≥ 1
+    /// ticks behind the same-side best, per side and distance bin (`observe::dist_bin`; exposure-weighted mean 1).
+    /// Old orders one or two ticks behind the best cancel several times faster than deep ones; without it they age in
+    /// place and are promoted into the best queue (`reports/stage7_increment3.md`).
+    #[serde(default)]
+    pub away: Option<[Vec<f64>; 2]>,
+}
+
+/// Cancellation at the best as a stratified proportional hazard (Cox): a displayed background order at the
+/// same-side best has planned hazard h_B(age | class) · r(z), z = queue third · 5 + imbalance bin (`observe::imb_bin`
+/// of its level against the opposite best level); elsewhere the planned hazard is `Cancel::planned`. Old orders at the
+/// best keep cancelling (0.05–0.14 /s after a minute) while old orders away from it almost never do, so one age curve
+/// for both lets queues at the best grow without bound (`reports/stage7_increment3.md`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BestMult {
+    /// h_B: [side][class][age bin], like `Cancel::planned`.
+    pub planned: [Vec<Vec<f64>>; 2],
+    /// r(z) per side (exposure-weighted mean 1): z = 0 … observe::N_ZP − 1 (queue third × imbalance), or
+    /// 0 … observe::N_Z − 1 with the own L1 size bin (`observe::size_bin`) as the last index.
+    pub mult: [Vec<f64>; 2],
 }
 
 impl Cancel {
@@ -155,9 +183,32 @@ impl Cancel {
             j += 1;
         }
     }
+    /// Cumulative planned hazard H(age) = ∫₀^age h (age in s).
+    pub fn cum(&self, h: &[f64], age: f64) -> f64 {
+        let ed = &self.age_edges;
+        let mut tot = 0.0;
+        for (j, lo) in ed.iter().enumerate() {
+            if age <= *lo {
+                break;
+            }
+            let hi = if j + 1 < ed.len() { ed[j + 1] } else { f64::INFINITY };
+            tot += h[j] * (age.min(hi) - lo);
+        }
+        tot
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Hawkes {
+    /// ω_m (1/s).
+    pub decays: Vec<f64>,
+    /// α[child 0…3][parent 0…5][decay]: expected children of that type per parent through that decay.
+    pub alpha: Vec<Vec<Vec<f64>>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Replace {
     /// Probability that a cancel of a displayed order is a replace, per side.
     pub prob: [f64; 2],
@@ -166,9 +217,33 @@ pub struct Replace {
     pub dprice_probs: Vec<f64>,
     /// Probability that the new order keeps the remaining size, per side.
     pub same_size: [f64; 2],
+    /// Replace marks by the order's location when it is cancelled (`replace_loc`: 0 at or inside the same-side
+    /// best, 1 one tick behind it, 2 further): probability per side and location, and the Δ law per location (same
+    /// support as `dprice_probs`). Real orders one tick behind the best are replaced in a third to two fifths of their
+    /// cancels, nearly always onto the best; at the best under 1 % (`reports/stage7_increment3.md`, EV-17).
+    #[serde(default)]
+    pub loc_prob: Option<[[f64; 3]; 2]>,
+    #[serde(default)]
+    pub loc_dprice_probs: Option<[Vec<f64>; 3]>,
+}
+
+/// Location class of a resting order for the replace marks: 0 at or inside the same-side best, 1 one tick behind it,
+/// 2 further behind (or no best).
+pub fn replace_loc(side: Side, price: Price, best: Option<Price>, tick: Price) -> usize {
+    let Some(b) = best else { return 2 };
+    let d = match side {
+        Side::Buy => (b - price) / tick,
+        Side::Sell => (price - b) / tick,
+    };
+    match d {
+        i64::MIN..=0 => 0,
+        1 => 1,
+        _ => 2,
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Hidden {
     /// Base rate (1/s) per side, times `season.hadd`.
     pub rate: [f64; 2],
@@ -178,6 +253,7 @@ pub struct Hidden {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct M1Params {
     #[serde(default)]
     pub provenance: serde_json::Value,
@@ -204,6 +280,21 @@ pub struct M1Params {
     pub ref_rate: Vec<f64>,
     /// Population bound for adoption at a warm start (ticks from the opposite best).
     pub max_dist: usize,
+    /// M2: ADD offset probabilities (same support as `off_probs`) per side and mark state z = spread bin × own-queue
+    /// bin (two-sided books; one-sided books use `off_probs`).
+    #[serde(default)]
+    pub off_cond: Option<[Vec<Vec<f64>>; 2]>,
+    /// M3: excitation of the arrival processes (child types ADD bid, ADD ask, MKT buy, MKT sell) by public feed
+    /// events (parent types ADD bid, ADD ask, CANCEL bid, CANCEL ask, MKT buy, MKT sell), simulated by its branching
+    /// representation: every parent draws Poisson(α^m_{c p}) children of type c after Exp(ω_m) delays.
+    #[serde(default)]
+    pub hawkes: Option<Hawkes>,
+    /// M2: market-order templates per side and mark state z = spread bin × opposite-queue bin: [r, levels, hidden]
+    /// from real aggressor groups (r = visible executed / opposite L1 queue before the group). A template becomes an
+    /// IOC order of size round(r · current opposite queue) + hidden (hidden only when levels = 0), limited to
+    /// levels − 1 ticks through the opposite best.
+    #[serde(default)]
+    pub mkt_templates: Option<[Vec<Vec<[f64; 3]>>; 2]>,
 }
 
 fn check_probs(name: &str, p: &[f64]) -> Result<(), String> {
@@ -283,11 +374,84 @@ impl M1Params {
         }
         let r = &self.replace;
         check_probs("replace.dprice_probs", &r.dprice_probs)?;
+        if let Some(lp) = &r.loc_prob {
+            if lp.iter().flatten().any(|x| !(0.0..=1.0).contains(x)) {
+                return Err("m1: replace.loc_prob must lie in [0, 1]".into());
+            }
+        }
+        if let Some(ld) = &r.loc_dprice_probs {
+            for l in ld {
+                if l.len() != r.dprice_probs.len() {
+                    return Err("m1: replace.loc_dprice_probs needs the support of dprice_probs".into());
+                }
+                check_probs("replace.loc_dprice_probs", l)?;
+            }
+        }
         if r.prob.iter().chain(&r.same_size).any(|x| !(0.0..=1.0).contains(x)) {
             return Err("m1: replace probabilities must lie in [0, 1]".into());
         }
         if !self.ref_rate.is_empty() {
             check_rates("ref_rate", &self.ref_rate, sn)?;
+        }
+        let nz = (self.spread_edges.len() + 1) * (self.queue_edges.len() + 1);
+        if let Some(bm) = &c.best {
+            for s in 0..2 {
+                if bm.planned[s].len() != 2 * c.n_birth() {
+                    return Err("m1: cancel.best.planned needs the classes of cancel.planned".into());
+                }
+                for h in &bm.planned[s] {
+                    check_rates("cancel.best.planned", h, c.age_edges.len())?;
+                }
+                // N_ZP cells (position × imbalance) or N_Z (× own L1 size bin)
+                let nz = bm.mult[s].len();
+                check_rates("cancel.best.mult", &bm.mult[s], if nz == observe::N_ZP { nz } else { observe::N_Z })?;
+                if bm.mult[s].iter().any(|x| *x <= 0.0) {
+                    return Err("m1: cancel.best.mult must be positive".into());
+                }
+            }
+        }
+        if let Some(am) = &c.away {
+            for g in am {
+                check_rates("cancel.away", g, observe::N_DIST)?;
+                if g.iter().any(|x| *x <= 0.0) {
+                    return Err("m1: cancel.away must be positive".into());
+                }
+            }
+        }
+        if let Some(oc) = &self.off_cond {
+            for side in oc {
+                if side.len() != nz {
+                    return Err(format!("m1: off_cond needs {nz} mark states per side"));
+                }
+                for p in side {
+                    if p.len() != self.off_probs[0].len() {
+                        return Err("m1: off_cond vectors must have the support of off_probs".into());
+                    }
+                    check_probs("off_cond", p)?;
+                }
+            }
+        }
+        if let Some(h) = &self.hawkes {
+            if h.decays.is_empty() || h.decays.iter().any(|w| !(w.is_finite() && *w > 0.0)) {
+                return Err("m1: hawkes.decays must be positive".into());
+            }
+            if h.alpha.len() != 4 || h.alpha.iter().any(|c| c.len() != 6 || c.iter().any(|p| p.len() != h.decays.len()))
+            {
+                return Err("m1: hawkes.alpha must be [4][6][decays]".into());
+            }
+            if h.alpha.iter().flatten().flatten().any(|x| !(x.is_finite() && *x >= 0.0)) {
+                return Err("m1: hawkes.alpha must be finite and non-negative".into());
+            }
+        }
+        if let Some(mt) = &self.mkt_templates {
+            for side in mt {
+                if side.len() != nz || side.iter().any(|c| c.is_empty()) {
+                    return Err(format!("m1: mkt_templates needs {nz} non-empty mark states per side"));
+                }
+                if side.iter().flatten().any(|t| !(t[0].is_finite() && t[0] >= 0.0 && t[1] >= 0.0 && t[2] >= 0.0)) {
+                    return Err("m1: mkt_templates must be finite and non-negative".into());
+                }
+            }
         }
         Ok(())
     }
@@ -302,6 +466,8 @@ pub struct M1Stats {
     pub hadds: [u64; 2],
     pub planned: [u64; 2],
     pub reactive: [u64; 2],
+    /// Planned-cancel reschedules after a change of the at-best multiplier (M2).
+    pub rescheduled: u64,
     pub replaces: [u64; 2],
     /// Adds or market orders without a reference price; offset distributions with no mass left after truncation.
     pub no_reference: u64,
@@ -314,6 +480,10 @@ pub struct M1Stats {
     pub adopt_unknown: u64,
     pub runaway_windows: u64,
     pub max_window_ratio: f64,
+    /// M3: parents seen, children spawned and fired.
+    pub parents: u64,
+    pub children: u64,
+    pub children_fired: u64,
 }
 
 /// One background order.
@@ -329,6 +499,14 @@ struct Own {
     due: Option<TsNs>,
     /// Uniforms for the marks of its cancel: [replace?, Δ price, size].
     u: [f64; 3],
+    /// Planned-life budget: birth, class, remaining Exp(1) budget at `t_upd`, current at-best multiplier.
+    birth: TsNs,
+    cls: u8,
+    e_rem: f64,
+    t_upd: TsNs,
+    mult: f64,
+    /// Planned-hazard stratum: false = away from the best (`Cancel::planned`), true = at it (`BestMult::planned`).
+    at_best: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -392,12 +570,15 @@ pub struct M1 {
     p: M1Params,
     profile: Profile,
     off_cum: [Vec<f64>; 2],
+    off_cond_cum: Option<[Vec<Vec<f64>>; 2]>,
     add_size_cum: Vec<f64>,
     mkt_size_cum: Vec<f64>,
     walk_cum: Vec<f64>,
     hplace_cum: Vec<f64>,
     hsize_cum: Vec<f64>,
     dp_cum: Vec<f64>,
+    /// Cumulative Δ laws by location (replace marks by location), if any.
+    dp_cum_loc: Option<[Vec<f64>; 3]>,
     arrivals: Stream,
     marks: Stream,
     births: Stream,
@@ -411,6 +592,20 @@ pub struct M1 {
     /// Current intensities: ADD bid, ADD ask, MKT buy, MKT sell, HADD bid, HADD ask; reactive per side and bucket.
     w: [f64; 6],
     wr: [Vec<f64>; 2],
+    /// Own displayed orders at each side's best and their z (M2 modulation).
+    at_best: [FxHashMap<OrderId, u8>; 2],
+    /// Distance covariate: the best each side's away multipliers were set against, and orders registered since.
+    away_best: [Option<Price>; 2],
+    away_new: [Vec<OrderId>; 2],
+    /// M3: spawning and child-mark streams, cumulative α per parent type over (child, decay), scheduled children.
+    kids: Stream,
+    kmarks: Stream,
+    hk_cum: Vec<Vec<f64>>,
+    n_par: u64,
+    n_kid: u64,
+    kid_heap: BinaryHeap<Reverse<(TsNs, u64, u8)>>,
+    /// Population flag of every visible order (parents of M3 are population adds and cancels).
+    vis_pop: FxHashMap<OrderId, bool>,
     last_best: [Option<Price>; 2],
     own: FxHashMap<OrderId, Own>,
     by_ref: [BTreeMap<Price, Vec<OrderId>>; 2],
@@ -443,17 +638,39 @@ impl M1 {
         marks: Stream,
         births: Stream,
         adopts: Stream,
+        extra: [Stream; 2],
     ) -> Result<Self, String> {
         p.validate()?;
+        let hk_cum = p.hawkes.as_ref().map_or(vec![], |h| {
+            (0..6)
+                .map(|par| {
+                    let mut c = 0.0;
+                    let mut v = Vec::new();
+                    for ch in &h.alpha {
+                        for a in &ch[par] {
+                            c += a;
+                            v.push(c);
+                        }
+                    }
+                    v
+                })
+                .collect()
+        });
+        let [kids, kmarks] = extra;
         let nd = p.cancel.drift_edges.len() + 1;
         Ok(M1 {
             off_cum: [cumsum(&p.off_probs[0]), cumsum(&p.off_probs[1])],
+            off_cond_cum: p
+                .off_cond
+                .as_ref()
+                .map(|oc| [oc[0].iter().map(|v| cumsum(v)).collect(), oc[1].iter().map(|v| cumsum(v)).collect()]),
             add_size_cum: p.add_size.cumulative(),
             mkt_size_cum: p.mkt_size.cumulative(),
             walk_cum: cumsum(&p.mkt_walk),
             hplace_cum: cumsum(&p.hidden.placement),
             hsize_cum: p.hidden.size.cumulative(),
             dp_cum: cumsum(&p.replace.dprice_probs),
+            dp_cum_loc: p.replace.loc_dprice_probs.as_ref().map(|l| [cumsum(&l[0]), cumsum(&l[1]), cumsum(&l[2])]),
             p,
             profile,
             arrivals,
@@ -468,6 +685,16 @@ impl M1 {
             due: None,
             w: [0.0; 6],
             wr: [vec![0.0; nd], vec![0.0; nd]],
+            at_best: [FxHashMap::default(), FxHashMap::default()],
+            away_best: [None, None],
+            away_new: [Vec::new(), Vec::new()],
+            kids,
+            kmarks,
+            hk_cum,
+            n_par: 0,
+            n_kid: 0,
+            kid_heap: BinaryHeap::new(),
+            vis_pop: FxHashMap::default(),
             last_best: [None, None],
             own: FxHashMap::default(),
             by_ref: [BTreeMap::new(), BTreeMap::new()],
@@ -514,6 +741,9 @@ impl M1 {
         }
         if let Some(d) = o.due {
             self.heap.push(Reverse((d, id)));
+        }
+        if self.p.cancel.away.is_some() && !o.hidden {
+            self.away_new[k].push(id);
         }
         self.own.insert(id, o);
     }
@@ -593,11 +823,116 @@ impl M1 {
         tot
     }
 
+    /// M2: set the at-best multipliers of the own displayed orders at each side's best (and back to 1 for those that
+    /// left it), rescheduling their planned cancels from the budget left (exact for a piecewise-constant multiplier).
+    fn modulate(&mut self, t: TsNs, v: &BgView) {
+        let Some(bm) = self.p.cancel.best.clone() else { return };
+        for side in [Side::Buy, Side::Sell] {
+            let k = side.idx();
+            let mut now: FxHashMap<OrderId, u8> = FxHashMap::default();
+            if let Some(best) = v.book.best_displayed(side) {
+                let l = v.book.level(side, best).expect("best level");
+                let n =
+                    l.classes[PriorityClass::EloDisplayed.idx()].len + l.classes[PriorityClass::Displayed.idx()].len;
+                let opp = v
+                    .book
+                    .best_displayed(side.opposite())
+                    .and_then(|p| v.book.level(side.opposite(), p))
+                    .map_or(0, |x| x.disp);
+                let ib = observe::imb_bin(l.disp, opp);
+                let sized = bm.mult[k].len() == observe::N_Z;
+                let sb = observe::size_bin(l.disp);
+                let mut r = 0u32;
+                for class in [PriorityClass::EloDisplayed, PriorityClass::Displayed] {
+                    for node in v.book.queue_nodes(side, best, class) {
+                        if node.owner == BACKGROUND_OWNER && self.own.contains_key(&node.id) {
+                            let zp = observe::queue_third(r, n) * observe::N_IMB + ib;
+                            now.insert(node.id, if sized { zp * observe::N_SIZE + sb } else { zp } as u8);
+                        }
+                        r += 1;
+                    }
+                }
+            }
+            let old = std::mem::take(&mut self.at_best[k]);
+            for id in old.keys() {
+                if !now.contains_key(id) {
+                    self.set_state(*id, false, 1.0, t);
+                }
+            }
+            for (id, z) in &now {
+                if old.get(id) != Some(z) {
+                    self.set_state(*id, true, bm.mult[k][*z as usize], t);
+                }
+            }
+            self.at_best[k] = now;
+            // distance covariate: orders behind the best take g(d); every order of a side whose best moved, otherwise
+            // the orders registered since the last call (an order at or inside the best is left to the at-best stratum)
+            if let Some(am) = &self.p.cancel.away {
+                let g = am[k].clone();
+                let best = v.book.best_displayed(side);
+                let ids: Vec<OrderId> = if best != self.away_best[k] {
+                    self.away_best[k] = best;
+                    self.away_new[k].clear();
+                    self.own.iter().filter(|(_, o)| o.side == side && !o.hidden).map(|(id, _)| *id).collect()
+                } else {
+                    std::mem::take(&mut self.away_new[k])
+                };
+                let Some(b) = best else { continue };
+                for id in ids {
+                    if self.at_best[k].contains_key(&id) {
+                        continue;
+                    }
+                    let Some(price) = self.own.get(&id).map(|o| o.price) else { continue };
+                    let tk = self.tick(price.min(b));
+                    let d = match side {
+                        Side::Buy => (b - price) / tk,
+                        Side::Sell => (price - b) / tk,
+                    };
+                    if d >= 1 {
+                        self.set_state(id, false, g[observe::dist_bin(d as i32)], t);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The planned-hazard curve of a stratum.
+    fn curve(&self, side: Side, cls: usize, at_best: bool) -> &[f64] {
+        match (&self.p.cancel.best, at_best) {
+            (Some(bm), true) => &bm.planned[side.idx()][cls],
+            _ => &self.p.cancel.planned[side.idx()][cls],
+        }
+    }
+
+    fn set_state(&mut self, id: OrderId, at_best: bool, m: f64, t: TsNs) {
+        let Some(o) = self.own.get(&id) else { return };
+        if o.mult == m && o.at_best == at_best {
+            return;
+        }
+        let (side, cls, birth, e_rem, t_upd, m_old, s_old) =
+            (o.side, o.cls as usize, o.birth, o.e_rem, o.t_upd, o.mult, o.at_best);
+        let (a0, a1) = ((t_upd - birth).max(0) as f64 * 1e-9, (t - birth).max(0) as f64 * 1e-9);
+        let h_old = self.curve(side, cls, s_old);
+        let e = (e_rem - m_old * (self.p.cancel.cum(h_old, a1) - self.p.cancel.cum(h_old, a0))).max(0.0);
+        let h_new = self.curve(side, cls, at_best);
+        let due = self.p.cancel.residual(h_new, a1, e / m).and_then(|r| after(t, r));
+        let o = self.own.get_mut(&id).expect("own order");
+        o.e_rem = e;
+        o.t_upd = t;
+        o.mult = m;
+        o.at_best = at_best;
+        o.due = due;
+        if let Some(d) = due {
+            self.heap.push(Reverse((d, id)));
+        }
+        self.stats.borrow_mut().rescheduled += 1;
+    }
+
     /// Planned cancel time for a new order of class `cls` at age 0, from its birth draw.
     fn planned_due(&self, side: Side, cls: usize, t: TsNs, age: f64, u: f64) -> Option<TsNs> {
         let e = -libm::log(u);
         let h = &self.p.cancel.planned[side.idx()][cls];
-        self.p.cancel.residual(h, age, e).map(|r| t + libm::ceil(r * 1e9) as TsNs)
+        self.p.cancel.residual(h, age, e).and_then(|r| after(t, r))
     }
 
     /// A new background order: birth draws from block `nb` of the births stream.
@@ -606,7 +941,21 @@ impl M1 {
         let b = self.births.block(self.nb);
         self.nb += 1;
         let due = self.planned_due(side, cls, t, 0.0, u01(b[0]));
-        let o = Own { side, price, qty, hidden, rb, due, u: [u01(b[1]), u01(b[2]), u01(b[3])] };
+        let o = Own {
+            side,
+            price,
+            qty,
+            hidden,
+            rb,
+            due,
+            u: [u01(b[1]), u01(b[2]), u01(b[3])],
+            birth: t,
+            cls: cls as u8,
+            e_rem: -libm::log(u01(b[0])),
+            t_upd: t,
+            mult: 1.0,
+            at_best: false,
+        };
         self.register(id, o);
     }
 
@@ -641,12 +990,14 @@ impl M1 {
             Cause::Reactive => st.reactive[k] += 1,
         }
         let r = &self.p.replace;
-        if o.hidden || o.u[0] >= r.prob[k] {
+        let t = self.tick(o.price);
+        let loc = replace_loc(o.side, o.price, v.book.best_displayed(o.side), t);
+        let prob = r.loc_prob.map_or(r.prob[k], |lp| lp[k][loc]);
+        if o.hidden || o.u[0] >= prob {
             out.push(Inbound::Cancel { owner: BACKGROUND_OWNER, id });
             return;
         }
         // replace: Δ ticks more aggressive, not crossing the opposite displayed best
-        let t = self.tick(o.price);
         let dmax = v.book.best_displayed(o.side.opposite()).map_or(i32::MAX, |opp| {
             (match o.side {
                 Side::Buy => (opp - o.price) / t,
@@ -656,7 +1007,8 @@ impl M1 {
         });
         let lo = r.dprice_lo;
         let j1 = if dmax < lo { None } else { Some((dmax - lo).min(i32::MAX - 1) as usize) };
-        let j = j1.and_then(|j1| sample_range(&self.dp_cum, 0, j1, o.u[1]));
+        let cum = self.dp_cum_loc.as_ref().map_or(&self.dp_cum, |c| &c[loc]);
+        let j = j1.and_then(|j1| sample_range(cum, 0, j1, o.u[1]));
         let newp = j.map(|j| match o.side {
             Side::Buy => o.price + (lo + j as i32) as i64 * t,
             Side::Sell => o.price - (lo + j as i32) as i64 * t,
@@ -716,8 +1068,22 @@ impl M1 {
                     }) as i32;
                     lo.max(1 - s)
                 });
-                let n = self.off_cum[k].len();
-                let Some(j) = sample_range(&self.off_cum[k], (dmin - lo).max(0) as usize, n - 1, u01(b[1])) else {
+                // M2: the offset law of the current mark state (spread bin × own-queue bin) on a two-sided book
+                let cum = match (&self.off_cond_cum, own_disp, opp) {
+                    (Some(oc), Some(_), Some(o)) => {
+                        let s = match side {
+                            Side::Buy => (o - ob) / tk,
+                            Side::Sell => (ob - o) / tk,
+                        };
+                        let qn = v.book.level(side, ob).map_or(0, |l| l.disp);
+                        let z = spread_bin(Some(s), &self.p.spread_edges) * (self.p.queue_edges.len() + 1)
+                            + self.p.queue_edges.partition_point(|e| *e <= qn);
+                        &oc[k][z]
+                    }
+                    _ => &self.off_cum[k],
+                };
+                let n = cum.len();
+                let Some(j) = sample_range(cum, (dmin - lo).max(0) as usize, n - 1, u01(b[1])) else {
                     self.stats.borrow_mut().trunc_empty += 1;
                     return;
                 };
@@ -749,8 +1115,27 @@ impl M1 {
                     self.stats.borrow_mut().no_reference += 1;
                     return;
                 };
-                let qty = self.p.mkt_size.values[sample(&self.mkt_size_cum, u01(b[1]))];
-                let kk = sample(&self.walk_cum, u01(b[2])) as i64;
+                let (qty, kk) = match (&self.p.mkt_templates, own_disp) {
+                    (Some(mt), Some(od)) => {
+                        // M2: a real group of the same mark state, scaled to the current opposite queue
+                        let s = match side {
+                            Side::Buy => (o - od) / self.tick(od),
+                            Side::Sell => (od - o) / self.tick(od),
+                        };
+                        let qo = v.book.level(side.opposite(), o).map_or(0, |l| l.disp);
+                        let z = spread_bin(Some(s), &self.p.spread_edges) * (self.p.queue_edges.len() + 1)
+                            + self.p.queue_edges.partition_point(|e| *e <= qo);
+                        let cell = &mt[k][z];
+                        let tpl = cell[((u01(b[1]) * cell.len() as f64) as usize).min(cell.len() - 1)];
+                        let (r, lev, hid) = (tpl[0], tpl[1] as i64, tpl[2] as u64);
+                        let q = if lev == 0 { hid } else { (r * qo as f64).round() as u64 + hid };
+                        (q.max(1), (lev - 1).max(0))
+                    }
+                    _ => (
+                        self.p.mkt_size.values[sample(&self.mkt_size_cum, u01(b[1]))],
+                        sample(&self.walk_cum, u01(b[2])) as i64,
+                    ),
+                };
                 let tk = self.tick(o);
                 let limit = match side {
                     Side::Buy => o + kk * tk,
@@ -827,8 +1212,13 @@ impl M1 {
     /// Adopt the resting real orders of the population at the end of the warm start.
     fn adopt(&mut self, now: TsNs, v: &BgView) {
         self.adopted = true;
-        self.mirror = None;
         let warm = std::mem::take(&mut self.warm);
+        if self.p.hawkes.is_some() {
+            // M3 keeps the feed mirror: parents are population events, which needs the book before each add
+            self.vis_pop = warm.iter().map(|(id, w)| (*id, w.pop)).collect();
+        } else {
+            self.mirror = None;
+        }
         self.refresh(v);
         let mut nodes: Vec<(OrderId, Side, Price, Qty)> = v
             .book
@@ -854,7 +1244,22 @@ impl M1 {
             let age = (now - w.birth).max(0) as f64 * 1e-9;
             // conditional on survival to `age`: the remaining planned life from the hazard after `age`
             let due = self.planned_due(side, cls, now, age, u01(b[0]));
-            let o = Own { side, price, qty, hidden: false, rb: w.rb, due, u: [u01(b[1]), u01(b[2]), u01(b[3])] };
+            let o = Own {
+                side,
+                price,
+                qty,
+                hidden: false,
+                rb: w.rb,
+                due,
+                u: [u01(b[1]), u01(b[2]), u01(b[3])],
+                birth: w.birth,
+                cls: cls as u8,
+                // memoryless in the cumulative hazard: given survival to `age`, H(A) − H(age) ~ Exp(1)
+                e_rem: -libm::log(u01(b[0])),
+                t_upd: now,
+                mult: 1.0,
+                at_best: false,
+            };
             self.register(id, o);
             st.adopted += 1;
         }
@@ -929,16 +1334,55 @@ impl M1 {
         }
     }
 
+    /// M3: a public feed event of parent type `par` at time t draws its children (branching representation).
+    fn spawn(&mut self, par: usize, t: TsNs) {
+        let Some(h) = &self.p.hawkes else { return };
+        let cum = &self.hk_cum[par];
+        let a = *cum.last().unwrap_or(&0.0);
+        let np = self.n_par;
+        self.n_par += 1;
+        self.stats.borrow_mut().parents += 1;
+        if a <= 0.0 {
+            return;
+        }
+        // Poisson(a) by inversion
+        let u = u01(self.kids.block(np * 128)[0]);
+        let (mut n, mut pk, mut cdf) = (0u64, libm::exp(-a), libm::exp(-a));
+        while u > cdf && n < 126 {
+            n += 1;
+            pk *= a / n as f64;
+            cdf += pk;
+        }
+        let nm = h.decays.len();
+        for i in 0..n {
+            let b = self.kids.block(np * 128 + 1 + i);
+            let j = sample(cum, u01(b[0]));
+            let (c, m) = (j / nm, j % nm);
+            let delay = -libm::log(u01(b[1])) / h.decays[m];
+            if let Some(tf) = after(t, delay) {
+                self.kid_heap.push(Reverse((tf.max(t + 1), self.n_kid, c as u8)));
+            }
+            self.n_kid += 1;
+        }
+        self.stats.borrow_mut().children += n;
+    }
+
     /// Background orders currently tracked (for tests and diagnostics).
     pub fn n_own(&self) -> usize {
         self.own.len()
     }
 }
 
+/// Hidden-only fills of one batch: time, Σ price × qty, Σ qty, displayed bid and ask before them.
+type HiddenFills = (TsNs, i128, i128, Option<Price>, Option<Price>);
+
 impl Background for M1 {
     fn next_wake(&mut self, now: TsNs, v: &BgView) -> Option<TsNs> {
         if !self.adopted {
             self.adopt(now, v);
+        }
+        if v.session == SessionState::Continuous {
+            self.modulate(now, v);
         }
         let lam = self.total(now, v);
         let e = match self.e_rem {
@@ -949,7 +1393,7 @@ impl Background for M1 {
         self.e_rem = Some(e);
         self.t_last = now;
         self.rate_last = lam;
-        self.due = (lam > 0.0).then(|| now + libm::ceil(e / lam * 1e9) as TsNs);
+        self.due = if lam > 0.0 { after(now, e / lam) } else { None };
         if v.session != SessionState::Continuous {
             return None;
         }
@@ -960,7 +1404,8 @@ impl Background for M1 {
             self.heap.pop();
         }
         let planned = self.heap.peek().map(|Reverse((t, _))| (*t).max(now));
-        [self.due, planned, self.p.season.next_edge(now)].into_iter().flatten().min()
+        let kid = self.kid_heap.peek().map(|Reverse((t, _, _))| (*t).max(now));
+        [self.due, planned, kid, self.p.season.next_edge(now)].into_iter().flatten().min()
     }
 
     fn wake(&mut self, t: TsNs, v: &BgView, ids: &mut IdAlloc, out: &mut Vec<Inbound>) {
@@ -975,6 +1420,20 @@ impl Background for M1 {
                 } else {
                     self.stats.borrow_mut().noop_wakes += 1;
                 }
+                return;
+            }
+        }
+        if let Some(Reverse((tk, cid, c))) = self.kid_heap.peek().copied() {
+            if tk <= t {
+                self.kid_heap.pop();
+                let b = self.kmarks.block(cid);
+                self.stats.borrow_mut().children_fired += 1;
+                let n0 = out.len();
+                if v.session == SessionState::Continuous {
+                    self.arrival(c as usize, t, v, ids, out, b);
+                }
+                let n = (out.len() - n0) as u64;
+                self.count(t, n);
                 return;
             }
         }
@@ -1018,6 +1477,74 @@ impl Background for M1 {
     }
 
     fn on_events(&mut self, evs: &[Envelope]) {
+        if self.adopted && self.p.hawkes.is_some() {
+            // M3 parents: the public feed events of this batch (one aggressor per batch). A batch that fills only
+            // hidden interest is a market-order parent too, its side inferred from its average price against the
+            // displayed quotes exactly as the observer does (AS-30); undecidable at the midpoint → no parent
+            let mut mkt: Option<(TsNs, usize)> = None;
+            let mut hid: Option<HiddenFills> = None;
+            for e in evs {
+                let Some(m) = mbo_of(&e.ev) else { continue };
+                match m {
+                    MdMsg::Add { id, side, price, .. } => {
+                        // population: placed 1 … max_dist ticks from the opposite best before the add (as the observer)
+                        let mirror = self.mirror.as_ref().expect("feed mirror");
+                        let pop = mirror.best(side.opposite()).is_some_and(|(o, _)| {
+                            let d = (o - price).abs() / self.profile.tick_at(price.max(1));
+                            d >= 1 && d as usize <= self.p.max_dist
+                        });
+                        self.vis_pop.insert(id, pop);
+                        if pop {
+                            self.spawn(side.idx(), e.ts);
+                        }
+                    }
+                    MdMsg::Delete { id, side, .. } => {
+                        if self.vis_pop.remove(&id) == Some(true) {
+                            self.spawn(2 + side.idx(), e.ts);
+                        }
+                    }
+                    MdMsg::Execute { side, .. } if mkt.is_none() => mkt = Some((e.ts, 4 + side.opposite().idx())),
+                    MdMsg::Trade { price, qty, hidden: true, .. } => {
+                        let mirror = self.mirror.as_ref().expect("feed mirror");
+                        let h = hid.get_or_insert((
+                            e.ts,
+                            0,
+                            0,
+                            mirror.best(Side::Buy).map(|x| x.0),
+                            mirror.best(Side::Sell).map(|x| x.0),
+                        ));
+                        h.1 += price as i128 * qty as i128;
+                        h.2 += qty as i128;
+                    }
+                    _ => {}
+                }
+                if let Some(mirror) = self.mirror.as_mut() {
+                    mirror.apply(&m);
+                    if let MdMsg::Execute { id, .. } | MdMsg::Reduce { id, .. } = m {
+                        if mirror.order(id).is_none() {
+                            self.vis_pop.remove(&id);
+                        }
+                    }
+                }
+            }
+            if mkt.is_none() {
+                if let Some((t, n, q, bid, ask)) = hid {
+                    let (b, a) = (bid.map(|x| x as i128), ask.map(|x| x as i128));
+                    let buy = match (b, a) {
+                        _ if q == 0 => None,
+                        (_, Some(a)) if n >= a * q => Some(true),
+                        (Some(b), _) if n <= b * q => Some(false),
+                        (Some(b), Some(a)) if 2 * n > (a + b) * q => Some(true),
+                        (Some(b), Some(a)) if 2 * n < (a + b) * q => Some(false),
+                        _ => None,
+                    };
+                    mkt = buy.map(|bu| (t, if bu { 4 } else { 5 }));
+                }
+            }
+            if let Some((t, p)) = mkt {
+                self.spawn(p, t);
+            }
+        }
         for e in evs {
             if !self.adopted {
                 if let Some(m) = mbo_of(&e.ev) {

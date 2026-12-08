@@ -30,6 +30,15 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// The time `s` seconds after `t`, rounded up to the next nanosecond; None when it is not representable (beyond
+/// ≈ 292 years, or not finite): the event never happens. A plain `t + ceil(s·1e9) as TsNs` saturates the cast and
+/// wraps the sum to a negative time, which fires the event at once (found in increment 3 with the near-zero
+/// planned hazards of old deep orders under M2).
+pub fn after(t: TsNs, s: f64) -> Option<TsNs> {
+    let ns = libm::ceil(s * 1e9);
+    (ns >= 0.0 && ns < (TsNs::MAX - t) as f64).then(|| t + ns as TsNs)
+}
+
 /// A discrete distribution on positive integers.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Pmf {
@@ -248,7 +257,7 @@ impl Background for M0 {
         if lam <= 0.0 {
             return None;
         }
-        Some(now + libm::ceil(e / lam * 1e9) as TsNs)
+        after(now, e / lam)
     }
 
     fn wake(&mut self, t: TsNs, v: &BgView, ids: &mut IdAlloc, out: &mut Vec<Inbound>) {

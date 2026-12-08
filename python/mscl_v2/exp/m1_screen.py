@@ -33,12 +33,12 @@ import numpy as np
 from ..bench import metrics as M
 from ..bench import r2r
 from ..bench.tables import load_unit
-from ..calib import m1
+from ..calib import hawkes, m1
 from .common import DATA, DEV, ERAS, HALF_DAYS, era_of, load_pickle, real_stem, save_pickle
 from .m0_screen import SEEDS, edges_path
 from .m0_screen import params_path as m0_params_path
 
-MODELS = ("m0", "m1")
+MODELS = ("m0", "m1", "m2", "m3", "m2q", "m3q", "m2qd", "m3qd", "m3qr", "m3qdr")
 B_LL = 2000
 
 
@@ -47,7 +47,13 @@ def m1_params_path(sym: str, date: str) -> Path:
 
 
 def params_path(model: str, sym: str, date: str) -> Path:
-    return m0_params_path(sym, date) if model == "m0" else m1_params_path(sym, date)
+    if model == "m0":
+        return m0_params_path(sym, date)
+    return DATA / "flow" / "params" / model / sym / f"loo_{date}.json"
+
+
+def ll23_path(sym: str, date: str) -> Path:
+    return DATA / "flow" / "stats" / "m23ll" / sym / f"{date}.json"
 
 
 def bins_path(sym: str, era: str) -> Path:
@@ -127,77 +133,160 @@ def sim_stats(model: str, sym: str, date: str, seed: int, stem: str) -> None:
     u = load_unit(stem)
     F = M.unit_stats(u, e)
     F["summary"] = {k: u.summary.get(k) for k in ("model_stats", "counts", "seconds", "clean")}
-    if model == "m1":
+    if model != "m0":
         bins = json.loads(bins_path(sym, era_of(date)).read_text())["bins"]
         s = m1.day_stats(load_unit(stem, parts=("flow", "orders"), orders_alive=True), bins, f"sim {sym} {date} s{seed}")
-        F["m1_closed_loop"] = closed_loop(s, json.loads(m1_params_path(sym, date).read_text()))
+        F["m1_closed_loop"] = closed_loop(s, json.loads(params_path(model, sym, date).read_text()))
     save_pickle(F, sim_stats_path(model, sym, date, seed))
 
 
-def _occ(T: np.ndarray) -> dict:
-    t = T.sum(axis=1).reshape(-1, m1.Q_BINS, m1.Q_BINS)
+def _occ(T: np.ndarray, nq: int) -> dict:
+    t = T.sum(axis=1).reshape(-1, nq, nq)
     t = t / max(t.sum(), 1e-12)
     return {"spread": t.sum(axis=(1, 2)).tolist(), "qb": t.sum(axis=(0, 2)).tolist(), "qa": t.sum(axis=(0, 1)).tolist()}
 
 
 def closed_loop(s: m1.DayStatsM1, p: dict) -> dict:
     """What M1 generated and in which states, from the simulated tables (S2-type diagnostics)."""
-    out = {"occupation": _occ(s.T), "counts": {}, "expected": {}}
+    out = {"occupation": _occ(s.T, len(p["queue_edges"]) + 1), "counts": {}, "expected": {}}
     for key, rk, sk in (("N_add", "add_rate", "add"), ("N_mkt", "mkt_rate", "mkt")):
         out["counts"][key] = getattr(s, key).sum(axis=(1, 2)).tolist()
         out["expected"][key] = [
             float((np.array(p[rk][k])[:, None] * np.array(p["season"][sk][k])[None, :] * s.T).sum()) for k in range(2)
         ]
-    out["counts"]["cancels"] = s.Nc.sum(axis=(1, 2, 3)).tolist()
-    out["expected"]["cancels"] = [
-        float((np.array(p["cancel"]["planned"][k]) * s.EP[k]).sum() + (np.array(p["cancel"]["reactive"][k]) * s.ER[k]).sum())
-        for k in range(2)
-    ]
+    out["counts"]["cancels"] = s.Nc.reshape(2, -1).sum(axis=1).tolist()
+    if "best" not in p["cancel"] and "hawkes" not in p:
+        out["expected"]["cancels"] = [
+            float((np.array(p["cancel"]["planned"][k]) * s.EP[k]).sum() + (np.array(p["cancel"]["reactive"][k]) * s.ER[k]).sum())
+            for k in range(2)
+        ]
+    if "hawkes" in p:
+        out["expected"].pop("N_add", None)
+        out["expected"].pop("N_mkt", None)
     out["hidden"] = {k: v for k, v in s.hid.items() if not isinstance(v, list)}
     return out
 
 
 def _real_counts(ds: m1.DayStatsM1) -> dict:
     return {
-        "occupation": _occ(ds.T),
+        "occupation": _occ(ds.T, m1.n_q(ds.bins) if ds.bins else m1.Q_BINS),
         "N_add": ds.N_add.sum(axis=(1, 2)).tolist(),
         "N_mkt": ds.N_mkt.sum(axis=(1, 2)).tolist(),
-        "cancels": ds.Nc.sum(axis=(1, 2, 3)).tolist(),
+        "cancels": ds.Nc.reshape(2, -1).sum(axis=1).tolist(),
         "hidden": {k: v for k, v in ds.hid.items() if not isinstance(v, list)},
         "dropped": ds.dropped,
         "repl": ds.repl.tolist(),
     }
 
 
+def _summ(dd: np.ndarray, tot: float, n: float, rng) -> dict:
+    bs = np.array([dd[rng.integers(0, len(dd), len(dd))].mean() for _ in range(B_LL)])
+    return {"mean_per_event": float(dd.mean()), "ci95": [float(np.quantile(bs, 0.025)), float(np.quantile(bs, 0.975))],
+            "pooled_per_event": float(tot / max(n, 1)), "days_better": int((dd > 0).sum()), "days": int(len(dd)), "events": float(n)}
+
+
 def ll_summary(sym: str, days: list[str], seed: int = 7) -> dict:
-    """Per component: mean over days of the per-event difference (M1 − M0), day-bootstrap 95 % interval, and the
-    pooled difference per event; `all` sums the four components per day (per event of all four)."""
+    """Held-out log-likelihood ladder, per component: mean over days of the per-event difference between two models,
+    day-bootstrap 95 % interval, pooled difference per event.
+    * M1 − M0 (increment 2): MKT times, ADD times, ADD placement, cancellations, and all four;
+    * M2 − M1: cancellations (the stratified at-best hazard; M2 changes nothing else);
+    * M3 − M2: ADD and MKT arrival times (the excitation; no pseudo-counts in either);
+    * M2q − M2: cancellations (the own L1 size covariate at the best);
+    * M2qd − M2q: cancellations (the distance covariate behind the best)."""
     rows = {d: json.loads(ll_path(sym, d).read_text()) for d in days if ll_path(sym, d).exists()}
-    if not rows:
-        return {}
-    comps = ["mkt", "add_time", "add_place", "cancel"]
-    out = {}
+    out: dict = {}
     rng = np.random.default_rng(seed)
-    for c in comps + ["all"]:
-        if c == "all":
-            dd = np.array([sum(r[k]["m1"] - r[k]["m0"] for k in comps) / max(sum(r[k]["n"] for k in comps), 1) for r in rows.values()])
-            tot = sum(sum(r[k]["m1"] - r[k]["m0"] for k in comps) for r in rows.values())
-            n = sum(sum(r[k]["n"] for k in comps) for r in rows.values())
-        else:
-            dd = np.array([(r[c]["m1"] - r[c]["m0"]) / max(r[c]["n"], 1) for r in rows.values()])
-            tot = sum(r[c]["m1"] - r[c]["m0"] for r in rows.values())
-            n = sum(r[c]["n"] for r in rows.values())
-        bs = np.array([dd[rng.integers(0, len(dd), len(dd))].mean() for _ in range(B_LL)])
-        out[c] = {
-            "mean_per_event": float(dd.mean()),
-            "ci95": [float(np.quantile(bs, 0.025)), float(np.quantile(bs, 0.975))],
-            "pooled_per_event": float(tot / max(n, 1)),
-            "days_m1_better": int((dd > 0).sum()),
-            "days": int(len(dd)),
-            "events": float(n),
-        }
+    comps = ["mkt", "add_time", "add_place", "cancel"]
+    if rows:
+        out["m1_vs_m0"] = {}
+        for c in comps + ["all"]:
+            if c == "all":
+                dd = np.array([sum(r[k]["m1"] - r[k]["m0"] for k in comps) / max(sum(r[k]["n"] for k in comps), 1) for r in rows.values()])
+                tot = sum(sum(r[k]["m1"] - r[k]["m0"] for k in comps) for r in rows.values())
+                n = sum(sum(r[k]["n"] for k in comps) for r in rows.values())
+            else:
+                dd = np.array([(r[c]["m1"] - r[c]["m0"]) / max(r[c]["n"], 1) for r in rows.values()])
+                tot = sum(r[c]["m1"] - r[c]["m0"] for r in rows.values())
+                n = sum(r[c]["n"] for r in rows.values())
+            out["m1_vs_m0"][c] = _summ(dd, tot, n, rng)
+    rows23 = {d: json.loads(ll23_path(sym, d).read_text()) for d in days if ll23_path(sym, d).exists()}
+    if rows23:
+        out["m2_vs_m1"] = {}
+        for c in ("cancel", "add_place"):
+            dd = np.array([(r[c]["m2"] - r[c]["m1"]) / max(r[c]["n"], 1) for r in rows23.values()])
+            out["m2_vs_m1"][c] = _summ(dd, sum(r[c]["m2"] - r[c]["m1"] for r in rows23.values()), sum(r[c]["n"] for r in rows23.values()), rng)
+        dd = np.array([(r["arrival"]["m3"] - r["arrival"]["m2"]) / max(r["arrival"]["n"], 1) for r in rows23.values()])
+        out["m3_vs_m2"] = {"arrival": _summ(dd, sum(r["arrival"]["m3"] - r["arrival"]["m2"] for r in rows23.values()),
+                                            sum(r["arrival"]["n"] for r in rows23.values()), rng)}
+        rq = [r for r in rows23.values() if "m2q" in r["cancel"]]
+        if rq:
+            dd = np.array([(r["cancel"]["m2q"] - r["cancel"]["m2"]) / max(r["cancel"]["n"], 1) for r in rq])
+            out["m2q_vs_m2"] = {"cancel": _summ(dd, sum(r["cancel"]["m2q"] - r["cancel"]["m2"] for r in rq),
+                                                sum(r["cancel"]["n"] for r in rq), rng)}
+        rqd = [r for r in rows23.values() if "m2qd" in r["cancel"] and "m2q" in r["cancel"]]
+        if rqd:
+            dd = np.array([(r["cancel"]["m2qd"] - r["cancel"]["m2q"]) / max(r["cancel"]["n"], 1) for r in rqd])
+            out["m2qd_vs_m2q"] = {"cancel": _summ(dd, sum(r["cancel"]["m2qd"] - r["cancel"]["m2q"] for r in rqd),
+                                                  sum(r["cancel"]["n"] for r in rqd), rng)}
     return out
 
+
+def prep23(sym: str, threads: int = 1, hawkes_iters: int = 800, fold_iters: int = 200) -> None:
+    """M2/M2q/M2qd and M3/M3q/M3qd inputs of the increment-3 screen: day statistics (with the joint exposures at and
+    behind the best), leave-one-day-out M2, M2q and M2qd fits, the excitation (one SQUAREM fit on all days of the era,
+    then each fold warm-started from it; `*_iters` count E-steps) shared by M3x = M2x + excitation (the excitation fit
+    uses arrivals only), and the held-out ladder (M2 − M1, M2q − M2 and M2qd − M2q cancellations, M3 − M2 arrival
+    times)."""
+    for era in ERAS:
+        days = days_with_tables(sym, era)
+        if len(days) < 3:
+            continue
+        bins = json.loads(bins_path(sym, era).read_text())["bins"]
+        ds, evs = {}, {}
+        for d in days:
+            t = time.time()
+            u = load_unit(real_stem(sym, d), parts=("flow", "orders"), orders_alive=True)
+            ds[d] = m1.day_stats(u, bins, f"{sym} {d}")
+            evs[d] = hawkes.events(u, bins)
+            del u
+            save_pickle(ds[d], daystats_path(sym, d))
+            print(f"{sym} {d}: day stats and events {time.time() - t:.1f}s ({len(evs[d]['ts'])} rows)", flush=True)
+        p_all = m1.fit([ds[d] for d in days], bins, model="m2", provenance={"purpose": "M3 start", "era": era, "symbol": sym})
+        t = time.time()
+        h_all = hawkes.em([evs[d] for d in days], np.stack([ds[d].T for d in days]), p_all, iters=hawkes_iters,
+                          threads=threads, verbose=50, accel="squarem")
+        print(f"{sym} era {era}: excitation on all days: {h_all['iterations']} iterations, {time.time() - t:.0f}s, "
+              f"spectral radius {hawkes.spectral_radius(h_all['alpha']):.3f}", flush=True)
+        for d in days:
+            t = time.time()
+            train = [x for x in days if x != d]
+            p2 = m1.fit([ds[x] for x in train], bins, model="m2", provenance={"left_out": d, "era": era, "symbol": sym})
+            m1.save(p2, params_path("m2", sym, d))
+            p2q = m1.fit([ds[x] for x in train], bins, model="m2q", provenance={"left_out": d, "era": era, "symbol": sym})
+            m1.save(p2q, params_path("m2q", sym, d))
+            p2qd = m1.fit([ds[x] for x in train], bins, model="m2qd", provenance={"left_out": d, "era": era, "symbol": sym})
+            m1.save(p2qd, params_path("m2qd", sym, d))
+            p2qr = m1.fit([ds[x] for x in train], bins, model="m2qr", provenance={"left_out": d, "era": era, "symbol": sym})
+            p2qdr = m1.fit([ds[x] for x in train], bins, model="m2qdr", provenance={"left_out": d, "era": era, "symbol": sym})
+            h = hawkes.em([evs[x] for x in train], np.stack([ds[x].T for x in train]), p2, iters=fold_iters, init=h_all,
+                          threads=threads, accel="squarem")
+            for p_, name in ((p2, "m3"), (p2q, "m3q"), (p2qd, "m3qd"), (p2qr, "m3qr"), (p2qdr, "m3qdr")):
+                p3_ = hawkes.add_to_params(p_, h)
+                p3_["provenance"]["hawkes"]["warm_start"] = "all days of the era"
+                m1.save(p3_, params_path(name, sym, d))
+            p3 = hawkes.add_to_params(p2, h)
+            sm = m1.fit_smoothed([ds[x] for x in train], p2["provenance"]["d1"], bins)
+            ll = m1.heldout_ll(sm, ds[d])
+            a2 = hawkes.arrival_ll(evs[d], ds[d].T, p2)
+            a3 = hawkes.arrival_ll(evs[d], ds[d].T, p3)
+            ll["arrival"] = {"m2": a2["ll"], "m3": a3["ll"], "n": a2["n"]}
+            ll23_path(sym, d).parent.mkdir(parents=True, exist_ok=True)
+            ll23_path(sym, d).write_text(json.dumps(ll, default=float) + "\n")
+            print(f"{sym} {d}: M2/M3 fold {time.time() - t:.0f}s ({h['iterations']} E-steps); held-out per event: cancel "
+                  f"M2−M1 {(ll['cancel']['m2'] - ll['cancel']['m1']) / ll['cancel']['n']:+.3f}, M2q−M2 "
+                  f"{(ll['cancel'].get('m2q', np.nan) - ll['cancel']['m2']) / ll['cancel']['n']:+.3f}, M2qd−M2q "
+                  f"{(ll['cancel'].get('m2qd', np.nan) - ll['cancel'].get('m2q', np.nan)) / ll['cancel']['n']:+.3f}, arrivals M3−M2 "
+                  f"{(a3['ll'] - a2['ll']) / max(a2['n'], 1):+.3f}", flush=True)
 
 def report(out: str, syms: list[str]) -> None:
     rows = {}
@@ -227,7 +316,7 @@ def report(out: str, syms: list[str]) -> None:
                     "fleeting_share_sim": np.mean([sim[d]["fleeting"] for d in sim], axis=0).tolist() if sim else None,
                     "diagnostics": _diag(real, sim),
                 }
-                if model == "m1":
+                if model != "m0":
                     row[model]["closed_loop"] = {d: v[0] for d, v in cl.items() if v and v[0]}
                 print(f"{sym} era {era} {model}: {len(sim)} simulated days", flush=True)
                 for mid, r in ev.items():
@@ -239,6 +328,9 @@ def report(out: str, syms: list[str]) -> None:
             row["fleeting_share_real"] = np.mean([real[d]["fleeting"] for d in days], axis=0).tolist()
             row["real_counts"] = {d: _real_counts(load_pickle(daystats_path(sym, d))) for d in days if daystats_path(sym, d).exists()}
             row["heldout_ll"] = ll_summary(sym, days)
+            p3 = [json.loads(params_path("m3", sym, d).read_text())["provenance"]["hawkes"] for d in days if params_path("m3", sym, d).exists()]
+            row["hawkes"] = {"spectral_radius": [x["spectral_radius"] for x in p3],
+                             "children_per_parent": np.mean([x["children_per_parent"] for x in p3], axis=0).tolist() if p3 else None}
             p = [json.loads(m1_params_path(sym, d).read_text())["provenance"]["diagnostics"] for d in days if m1_params_path(sym, d).exists()]
             row["fit_diagnostics"] = {
                 "reactive_share": np.mean([x["reactive_share"] for x in p], axis=0).tolist() if p else None,
@@ -246,8 +338,9 @@ def report(out: str, syms: list[str]) -> None:
                 "merge_groups": p[0]["merges"] and {k: v["groups"] for k, v in p[0]["merges"].items()},
             }
             rows[f"{sym}/{era}"] = row
-            print(f"{sym} era {era}: held-out LL (M1 − M0 per event): " + ", ".join(
-                f"{c} {v['mean_per_event']:+.3f} [{v['ci95'][0]:+.3f}, {v['ci95'][1]:+.3f}]" for c, v in row["heldout_ll"].items()), flush=True)
+            for pair, comps in row["heldout_ll"].items():
+                print(f"{sym} era {era}: held-out LL {pair}: " + ", ".join(
+                    f"{c} {v['mean_per_event']:+.3f} [{v['ci95'][0]:+.3f}, {v['ci95'][1]:+.3f}]" for c, v in comps.items()), flush=True)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(rows, indent=1, default=float) + "\n")
 
@@ -283,6 +376,9 @@ def main(argv=None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("prep")
     a.add_argument("sym")
+    a = sub.add_parser("prep23")
+    a.add_argument("sym")
+    a.add_argument("--threads", type=int, default=1)
     a = sub.add_parser("sim-stats")
     a.add_argument("model", choices=MODELS)
     a.add_argument("sym")
@@ -295,6 +391,8 @@ def main(argv=None) -> None:
     x = ap.parse_args(argv)
     if x.cmd == "prep":
         prep(x.sym)
+    elif x.cmd == "prep23":
+        prep23(x.sym, x.threads)
     elif x.cmd == "sim-stats":
         sim_stats(x.model, x.sym, x.date, x.seed, x.stem)
     else:

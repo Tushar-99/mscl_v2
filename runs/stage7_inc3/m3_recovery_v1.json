@@ -1,0 +1,202 @@
+{
+ "INTC": {
+  "groups": {
+   "at-best planned hazard (8 cells per side)": {
+    "n_sets": 10,
+    "n_params": 16,
+    "mean_rel_bias": -0.005113835410431184,
+    "max_abs_rel_bias": 0.012024267290350546,
+    "rel_rmse": 0.009151656567276319,
+    "max_abs_z_bias": 9.70576404462901,
+    "coverage_90": 0.53125,
+    "coverage_by_param": [
+     0.9,
+     0.8,
+     0.9,
+     0.7,
+     0.9,
+     0.8,
+     0.9,
+     0.9,
+     0.1,
+     0.3,
+     0.1,
+     0.2,
+     0.3,
+     0.2,
+     0.1,
+     0.4
+    ]
+   },
+   "at-best multiplier r(z) (15 per side)": {
+    "n_sets": 10,
+    "n_params": 30,
+    "mean_rel_bias": 0.004440782665677401,
+    "max_abs_rel_bias": 0.01687727901558026,
+    "rel_rmse": 0.01126792877382878,
+    "max_abs_z_bias": 15.888867082505021,
+    "coverage_90": 0.5833333333333334,
+    "coverage_by_param": [
+     0.9,
+     0.8,
+     0.9,
+     0.7,
+     0.8,
+     0.9,
+     0.9,
+     0.7,
+     0.9,
+     0.6,
+     0.9,
+     0.7,
+     0.9,
+     0.8,
+     0.9,
+     0.2,
+     0.5,
+     0.8,
+     0.7,
+     0.7,
+     0.3,
+     0.2,
+     0.1,
+     0.3,
+     0.8,
+     0.3,
+     0.1,
+     0.1,
+     0.0,
+     0.1
+    ]
+   },
+   "children per parent (6 parent types)": {
+    "n_sets": 10,
+    "n_params": 6,
+    "mean_rel_bias": -0.0036095244707246565,
+    "max_abs_rel_bias": 0.04098374385199492,
+    "rel_rmse": 0.02900184723026147,
+    "max_abs_z_bias": 66.76058596686667
+   },
+   "alpha, 8 largest cells": {
+    "n_sets": 10,
+    "n_params": 8,
+    "mean_rel_bias": -0.0023702099274529077,
+    "max_abs_rel_bias": 0.009799735365329926,
+    "rel_rmse": 0.008309558140980283,
+    "max_abs_z_bias": 3.0096093332587563
+   },
+   "spectral radius": {
+    "n_sets": 10,
+    "n_params": 1,
+    "mean_rel_bias": 0.00696681947449324,
+    "max_abs_rel_bias": 0.00696681947449324,
+    "rel_rmse": 0.008234665313486642,
+    "max_abs_z_bias": 4.760796110415719
+   }
+  },
+  "n_sets": 10,
+  "days_per_set": 10,
+  "bootstrap_draws": 100,
+  "truth": "data/flow/params/m3/INTC/loo_2019-01-30.json"
+ },
+ "AMD": {
+  "groups": {
+   "at-best planned hazard (8 cells per side)": {
+    "n_sets": 10,
+    "n_params": 16,
+    "mean_rel_bias": 0.004731159433836384,
+    "max_abs_rel_bias": 0.005897997008337545,
+    "rel_rmse": 0.005729631519638517,
+    "max_abs_z_bias": 10.954473058655994,
+    "coverage_90": 0.625,
+    "coverage_by_param": [
+     0.5,
+     0.6,
+     0.7,
+     0.7,
+     0.9,
+     0.5,
+     0.7,
+     0.6,
+     0.6,
+     0.6,
+     0.6,
+     0.9,
+     0.5,
+     0.5,
+     0.6,
+     0.5
+    ]
+   },
+   "at-best multiplier r(z) (15 per side)": {
+    "n_sets": 10,
+    "n_params": 30,
+    "mean_rel_bias": -0.004546535325579303,
+    "max_abs_rel_bias": 0.008676081141308068,
+    "rel_rmse": 0.00644483956379778,
+    "max_abs_z_bias": 8.904866266728893,
+    "coverage_90": 0.62,
+    "coverage_by_param": [
+     0.5,
+     0.7,
+     0.7,
+     0.6,
+     0.9,
+     0.6,
+     0.5,
+     0.6,
+     0.9,
+     0.5,
+     0.8,
+     0.5,
+     0.6,
+     0.4,
+     0.4,
+     0.7,
+     0.8,
+     0.7,
+     0.9,
+     0.7,
+     0.7,
+     0.6,
+     0.5,
+     0.7,
+     0.7,
+     0.7,
+     0.5,
+     0.5,
+     0.3,
+     0.4
+    ]
+   },
+   "children per parent (6 parent types)": {
+    "n_sets": 10,
+    "n_params": 6,
+    "mean_rel_bias": -0.007914035783433646,
+    "max_abs_rel_bias": 0.060089599544279705,
+    "rel_rmse": 0.038970123531565384,
+    "max_abs_z_bias": 88.9582929763555
+   },
+   "alpha, 8 largest cells": {
+    "n_sets": 10,
+    "n_params": 8,
+    "mean_rel_bias": -0.002357320329010971,
+    "max_abs_rel_bias": 0.008040647139143712,
+    "rel_rmse": 0.005374719469228038,
+    "max_abs_z_bias": 5.100855196627292
+   },
+   "spectral radius": {
+    "n_sets": 10,
+    "n_params": 1,
+    "mean_rel_bias": 0.009216510160818061,
+    "max_abs_rel_bias": 0.009216510160818061,
+    "rel_rmse": 0.009360960515290267,
+    "max_abs_z_bias": 16.87855109455042
+   }
+  },
+  "n_sets": 10,
+  "days_per_set": 10,
+  "bootstrap_draws": 100,
+  "truth": "data/flow/params/m3/AMD/loo_2019-01-30.json"
+ }
+}

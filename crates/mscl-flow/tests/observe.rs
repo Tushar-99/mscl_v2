@@ -291,14 +291,63 @@ fn o03_exposure_brute_force() {
     // population P, per order: (side, price, reference best); exposures by distance (202 = beyond), no reference, drift
     let mut pop: FxHashMap<OrderId, (Side, Price, Price)> = FxHashMap::default();
     let (mut p_dist, mut p_noref, mut p_drift) = (vec![[0.0f64; 2]; 202], [0.0f64; 2], vec![[0.0f64; 2]; 41]);
+    let mut p_best = vec![[0.0f64; 2]; 3 * QGRID.len()];
+    let na = AGE_EDGES_NS.len();
+    let mut p_age = vec![[0.0f64; 2]; N_CLASS * na * N_Z];
+    let mut p_away = vec![[0.0f64; 2]; N_CLASS * na * N_DIST];
+    let mut info: FxHashMap<OrderId, (TsNs, usize)> = FxHashMap::default(); // birth, class
+    let mut prev: Option<(TsNs, ReplayMsg)> = None;
     for (t, m) in &rep {
         if let Some(l) = last {
             let (lo, hi) = (l.max(cfg.acc_from), (*t).min(cfg.acc_to));
             if hi > lo {
                 let dt = (hi - lo) as f64 * 1e-9;
-                for (side, price, rb) in pop.values() {
+                for side in [B, S] {
+                    if let Some((bp, bq)) = pb.best(side) {
+                        let ids = pb.orders_at(side, bp);
+                        let n = ids.len() as u32;
+                        let opp_q = pb.best(side.opposite()).map_or(0, |x| x.1);
+                        let ib = imb_bin(bq, opp_q);
+                        for (r, (id, _)) in ids.iter().enumerate() {
+                            if pop.contains_key(id) {
+                                p_best[queue_third(r as u32, n) * QGRID.len() + qgrid_bin(bq)][side.idx()] += dt;
+                                // age split in 1-ns steps would be too slow: split at the age edges
+                                let (b, cls) = info[id];
+                                // own L1 size bin, edges 125 · 2^k written out independently of `size_bin`
+                                let sb =
+                                    [125u64, 250, 500, 1000, 2000, 4000, 8000].iter().filter(|e| **e <= bq).count();
+                                let z = (queue_third(r as u32, n) * N_IMB + ib) * N_SIZE + sb;
+                                let (mut a0, a1) = (lo - b, hi - b);
+                                while a0 < a1 {
+                                    let j = AGE_EDGES_NS.iter().rposition(|e| *e <= a0).unwrap();
+                                    let end = if j + 1 < na { AGE_EDGES_NS[j + 1].min(a1) } else { a1 };
+                                    p_age[(cls * na + j) * N_Z + z][side.idx()] += (end - a0) as f64 * 1e-9;
+                                    a0 = end;
+                                }
+                            }
+                        }
+                    }
+                }
+                for (id, (side, price, rb)) in pop.iter() {
                     let k = side.idx();
                     let own = pb.best(*side).unwrap().0;
+                    // behind the best: ticks d ≥ 1, bins 1, 2, 3–4, 5–9, 10–19, 20–49, ≥ 50 written out here
+                    let d = match side {
+                        Side::Buy => (own - price) / 100,
+                        Side::Sell => (price - own) / 100,
+                    } as i32;
+                    if d >= 1 {
+                        if let Some(&(b, cls)) = info.get(id) {
+                            let db = [2, 3, 5, 10, 20, 50].iter().filter(|e| **e <= d).count();
+                            let (mut a0, a1) = (lo - b, hi - b);
+                            while a0 < a1 {
+                                let j = AGE_EDGES_NS.iter().rposition(|e| *e <= a0).unwrap();
+                                let end = if j + 1 < na { AGE_EDGES_NS[j + 1].min(a1) } else { a1 };
+                                p_away[(cls * na + j) * N_DIST + db][k] += (end - a0) as f64 * 1e-9;
+                                a0 = end;
+                            }
+                        }
+                    }
                     let dr = match side {
                         Side::Buy => (own - rb) / 100,
                         Side::Sell => (rb - own) / 100,
@@ -324,6 +373,18 @@ fn o03_exposure_brute_force() {
             }
         }
         last = Some(*t);
+        if let ReplayMsg::Add { id, side, price, .. } = m {
+            // birth class: offset from the same-side best before the add (side empty → −1), replace leg if the previous
+            // message was a delete on the same side at the same nanosecond
+            let off = pb.best(*side).map(|(b, _)| {
+                ((match side {
+                    Side::Buy => b - price,
+                    Side::Sell => price - b,
+                }) / 100) as i32
+            });
+            let repl = matches!(prev, Some((pt, ReplayMsg::Delete { side: ps, .. })) if pt == *t && ps == *side);
+            info.insert(*id, (*t, birth_class(off, repl)));
+        }
         let born = match m {
             ReplayMsg::Add { id, side, price, .. } => pb
                 .best(side.opposite())
@@ -341,6 +402,7 @@ fn o03_exposure_brute_force() {
             pop.insert(id, (side, price, pb.best(side).unwrap().0));
         }
         pop.retain(|id, _| pb.order(*id).is_some());
+        prev = Some((*t, *m));
     }
     let x = &o.exposure;
     let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1e-12);
@@ -370,8 +432,37 @@ fn o03_exposure_brute_force() {
                 p_drift[j][k]
             );
         }
+        for (j, v) in p_best.iter().enumerate() {
+            assert!(close(x.pop_best[k][j], v[k]), "at-best side {k} cell {j}: {} vs {}", x.pop_best[k][j], v[k]);
+        }
+        for (j, v) in p_age.iter().enumerate() {
+            assert!(
+                close(x.pop_best_age[k][j], v[k]),
+                "at-best age side {k} cell {j}: {} vs {}",
+                x.pop_best_age[k][j],
+                v[k]
+            );
+        }
+        for (j, v) in p_away.iter().enumerate() {
+            assert!(
+                close(x.pop_away_age[k][j], v[k]),
+                "behind-best age side {k} cell {j}: {} vs {}",
+                x.pop_away_age[k][j],
+                v[k]
+            );
+        }
     }
+    let dists_used =
+        (0..N_DIST).filter(|db| p_away.iter().enumerate().any(|(i, v)| i % N_DIST == *db && v[0] + v[1] > 0.0)).count();
+    assert!(dists_used >= 4, "distance bins used: {dists_used}");
     let nz = |v: &Vec<[f64; 2]>| v.iter().filter(|a| a[0] > 0.0).count();
     assert!(nz(&p_drift) >= 10 && p_dist[201][0] + p_dist[201][1] >= 0.0, "drift bins used: {}", nz(&p_drift));
-    eprintln!("o03: drift bins used {}, beyond {:?}, noref {:?}", nz(&p_drift), p_dist[201], p_noref);
+    let used = p_best.iter().filter(|v| v[0] > 0.0).count();
+    let used_age = p_age.iter().filter(|v| v[0] > 0.0).count();
+    assert!(used_age >= 40, "joint at-best cells used: {used_age}");
+    let sizes_used =
+        (0..N_SIZE).filter(|sb| p_age.iter().enumerate().any(|(i, v)| i % N_SIZE == *sb && v[0] + v[1] > 0.0)).count();
+    assert!(sizes_used >= 3, "own L1 size bins used: {sizes_used}");
+    assert!(used >= 6, "at-best cells used: {used}");
+    eprintln!("o03: drift bins {}, beyond {:?}, noref {:?}, at-best cells {used}", nz(&p_drift), p_dist[201], p_noref);
 }
