@@ -1,0 +1,20 @@
+[package]
+name = "mscl-agents"
+description = "Background agent layers (Stage 7): L-B metaorder population and L-C strategic market makers, acting through the engine like any strategy (background_agents.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mscl-core.workspace = true
+mscl-md.workspace = true
+mscl-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+mscl-engine.workspace = true
+mscl-profile.workspace = true

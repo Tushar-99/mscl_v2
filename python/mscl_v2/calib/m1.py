@@ -75,6 +75,7 @@ N_ZP = 3 * N_IMB  # at-best cells queue third × imbalance bin (`observe::imb_bi
 N_Z = N_ZP * N_SIZE  # × own L1 size bin: z = (third · N_IMB + imbalance) · N_SIZE + size bin (`observe::N_Z`)
 N_ZC = 1 + N_Z  # cancellation cells: 0 = not at the best
 KAPPA_H = 1.0  # order-seconds: Gamma prior weight of the stratified planned hazards (M2), see `pooled_hazard`
+A0_H = 10.0  # pseudo-cancels: cap of that weight per cell, the capped prior (`em_c2(prior_cap=…)`, increment 4)
 E_MIN = 1.0  # order-seconds of pooled exposure below which an age bin borrows the next younger bin's hazard
 
 
@@ -626,8 +627,263 @@ def pooled_hazard(N: np.ndarray, E: np.ndarray) -> np.ndarray:
     return h
 
 
+FOLLOW_STEP = 300 * NS  # strata of the follow ratio: 5-minute bins of the window …
+N_FOLLOW_T = 72  # … up to six hours
+
+
+def follow_stats(u: Unit, bins: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Arrivals and exposure by the direction of the last mid move (EV-18) from one day's flow rows, for the `follow`
+    covariate of the arrival baseline: N [intensity (ADD bid, ADD ask, MKT buy, MKT sell), cell, follow / against]
+    (adds: non-replace population adds; market orders with a known side) and T [cell, up / down] (seconds; the state
+    before row k holds since row k − 1, as in the generator's compensators), both also by 5-minute season bin (the
+    strata of `follow_factors`: the time of day moves both the activity and the share of up and down moves). Rows
+    before the first mid move are left out."""
+    f = u.flow
+    ts = np.clip(f["ts"], u.t0, u.t1)
+    c = cells(f, bins) * N_FOLLOW_T + np.clip((ts - u.t0) // FOLLOW_STEP, 0, N_FOLLOW_T - 1)
+    md = f["mid_dir"].astype(int)
+    nc = n_cells(bins) * N_FOLLOW_T
+    T = np.zeros((nc, 2))
+    dt = np.diff(ts, prepend=ts[:1]) / NS
+    k = md != 0
+    np.add.at(T, (c[k], (md[k] < 0).astype(int)), dt[k])
+    N = np.zeros((4, nc, 2))
+    w = (f["ts"] >= u.t0) & (f["ts"] < u.t1) & (md != 0)
+    for i, (kind, sg) in enumerate(((ADD, 1), (ADD, -1), (MKT, 1), (MKT, -1))):
+        m = w & (f["kind"] == kind) & (f["side"] == sg)
+        if kind == ADD:
+            m &= f["pop"] & ~f["repl"]
+        j = ((f["side"][m] > 0) != (md[m] > 0)).astype(int)  # 0 follows the last move, 1 against
+        np.add.at(N[i], (c[m], j), 1)
+    return N, T
+
+
+def follow_factors(stats: list[tuple[np.ndarray, np.ndarray]]) -> list[list[float]]:
+    """`M1Params.follow` from pooled `follow_stats`: per intensity the Mantel–Haenszel rate ratio ψ of following
+    against opposing arrivals within strata of the baseline's cell × 5-minute bin, as multipliers [ψ, 1] / (s ψ + 1 − s), s the time share of
+    the following state, so the time-averaged baseline the cell rates were fitted as is unchanged."""
+    N = sum(x[0] for x in stats)
+    T = sum(x[1] for x in stats)
+    out = []
+    for i in range(4):
+        up_side = i % 2 == 0
+        Tf, Ta = (T[:, 0], T[:, 1]) if up_side else (T[:, 1], T[:, 0])
+        tt = Tf + Ta
+        ok = tt > 0
+        num = np.sum(N[i, ok, 0] * Ta[ok] / tt[ok])
+        den = np.sum(N[i, ok, 1] * Tf[ok] / tt[ok])
+        psi = num / den if den > 0 and num > 0 else 1.0
+        sh = Tf.sum() / max(tt.sum(), 1e-12)
+        z = sh * psi + 1 - sh
+        out.append([float(psi / z), float(1 / z)])
+    return out
+
+
+REFILL_W = 5e-3  # s: refills of a trade-opened gap are the first inside-spread adds of each kind within 5 ms (EV-19)
+REFILL_DMAX = 8  # placement δ support 0 … REFILL_DMAX − 1 ticks from the cleared level
+REFILL_NQ = 41  # delay quantiles at levels 0, 1/40, …, 1
+
+
+def refill_stats(u: Unit, W: float = REFILL_W, opener: int = MKT) -> dict:
+    """Trade-opened gaps of one day (EV-19): a market order with a known side whose execution group clears the
+    opposite best level P* and leaves a spread of ≥ 2 ticks (`opener` CANCEL: a cancellation that clears one side's
+    best level, the other side unchanged; the side the mid moved toward plays the aggressor's). For each, the delay of the first inside-spread add of each
+    kind within W (follow: the aggressor's side; against: the cleared side), NaN when none came, and the censoring time
+    (the first quote change by anything but such an add; W if none); the placement δ (ticks from P* toward the add's
+    own side) and size of every refill; the lifetime (s) and planned-end flag (cancel or replace; execution and the
+    session end censor) of every refill order, from the orders table."""
+    f, o = u.flow, u.orders
+    w = (f["ts"] >= u.t0) & (f["ts"] < u.t1)
+    g = {k: v[w] for k, v in f.items()}
+    b, a, ts, kind, side, price = g["bid"], g["ask"], g["ts"], g["kind"], g["side"], g["price"]
+    ba, aa = np.r_[b[1:], np.nan], np.r_[a[1:], np.nan]
+    T = float(TICK)
+    trig, rows = [], {0: [], 1: []}
+    cand = np.where((kind == opener) & (side != 0) & np.isfinite(b) & np.isfinite(a) & np.isfinite(ba) & np.isfinite(aa))[0]
+    for k in cand:
+        if opener == MKT:
+            s = int(side[k])
+            moved = aa[k] > a[k] if s > 0 else ba[k] < b[k]
+        else:
+            s = 1 if aa[k] > a[k] else -1
+            moved = (aa[k] > a[k] and ba[k] == b[k]) or (ba[k] < b[k] and aa[k] == a[k])
+        P = a[k] if s > 0 else b[k]
+        if not moved or aa[k] - ba[k] < 2 * T:
+            continue
+        first = [np.nan, np.nan]
+        cens = W
+        bb, aq = ba[k], aa[k]
+        j = k + 1
+        while j < len(ts) and (ts[j] - ts[k]) / NS <= W:
+            dt = (ts[j] - ts[k]) / NS
+            inside = kind[j] == ADD and bb < price[j] < aq
+            if inside:
+                kk = 0 if side[j] == s else 1
+                if np.isnan(first[kk]):
+                    first[kk] = dt
+                    rows[kk].append((j, (P - price[j]) / T * (s if kk == 0 else -s)))
+            if ba[j] != bb or aa[j] != aq:
+                if not inside or aa[j] - ba[j] < 2 * T:
+                    cens = dt
+                    break
+                bb, aq = ba[j], aa[j]
+            j += 1
+        trig.append((first[0], first[1], cens))
+    # refill orders: match flow rows to the orders table by (birth, side, price)
+    key = {(int(t_), int(s_), int(p_)): i for i, (t_, s_, p_) in enumerate(zip(o["birth"], o["side"], o["price"]))}
+    life = {0: [], 1: []}
+    off = {0: [], 1: []}
+    size = {0: [], 1: []}
+    for kk in (0, 1):
+        for j, d in rows[kk]:
+            off[kk].append(d)
+            size[kk].append(int(g["qty"][j]))
+            i = key.get((int(ts[j]), int(side[j]), int(price[j])))
+            if i is not None:
+                end = int(o["end"][i])
+                life[kk].append(((o["end_ts"][i] - o["birth"][i]) / NS, end in (END_CANCEL, END_REPLACE)))
+    return {"trig": np.array(trig, dtype=float).reshape(-1, 3), "off": [np.array(off[k]) for k in (0, 1)],
+            "size": [np.array(size[k], dtype=np.int64) for k in (0, 1)],
+            "life": [np.array(life[k], dtype=float).reshape(-1, 2) for k in (0, 1)], "window_s": W}
+
+
+def _km_first(t_ev: np.ndarray, t_cens: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Kaplan–Meier of a latent time from event times (NaN = no event) and censoring times: (times, F(t))."""
+    ev = ~np.isnan(t_ev)
+    t = np.where(ev, t_ev, t_cens)
+    o = np.lexsort((~ev, t))  # events before censorings at tied times
+    t, ev = t[o], ev[o]
+    n = len(t)
+    at = n - np.arange(n)
+    S = np.cumprod(np.where(ev, 1 - 1 / at, 1.0))
+    return t[ev], 1 - S[ev]
+
+
+def refill_params(stats: list[dict]) -> dict:
+    """`M1Params.refill` from pooled `refill_stats` (EV-19)."""
+    W = stats[0]["window_s"]
+    tr = np.concatenate([s["trig"] for s in stats])
+    out = {"window_s": W, "prob": [], "delay_q": [], "offset": [], "size": [], "hazard": []}
+    lv = np.linspace(0, 1, REFILL_NQ)
+    for k in (0, 1):
+        # latent delay of kind k: censored by the other kind's refill and by any other quote change
+        cens = np.fmin(tr[:, 2], np.where(np.isnan(tr[:, 1 - k]), np.inf, tr[:, 1 - k]))
+        tk = np.where(tr[:, k] <= cens, tr[:, k], np.nan)
+        times, F = _km_first(tk, cens)
+        pw = float(F[-1]) if len(F) else 0.0
+        out["prob"].append(pw)
+        q = np.interp(lv * pw, np.r_[0.0, F], np.r_[times[:1] if len(times) else [0.0], times]) if pw > 0 else np.zeros(REFILL_NQ)
+        out["delay_q"].append([float(x) for x in np.maximum.accumulate(np.clip(q, 0, W))])
+        d = np.clip(np.round(np.concatenate([s["off"][k] for s in stats])).astype(int), 0, REFILL_DMAX - 1)
+        c = np.bincount(d, minlength=REFILL_DMAX).astype(float) + 1e-9
+        out["offset"].append([float(x) for x in c / c.sum()])
+        sz = np.concatenate([s["size"][k] for s in stats])
+        vals, cnt = np.unique(sz, return_counts=True)
+        out["size"].append({"values": [int(x) for x in vals], "probs": [float(x) for x in cnt / cnt.sum()]})
+        out["hazard"].append(_life_hazard(np.concatenate([s["life"][k] for s in stats])))
+    return out
+
+
+def _life_hazard(lf: np.ndarray) -> list[float]:
+    """Planned hazard by age bin (AGE_EDGES) from lifetimes [s, planned-end flag] (occurrence / exposure)."""
+    N, E = np.zeros(N_AGE), np.zeros(N_AGE)
+    L, ev = lf[:, 0], lf[:, 1] > 0
+    hi = np.r_[AGE_EDGES[1:], np.inf]
+    for j in range(N_AGE):
+        E[j] = np.clip(L - AGE_EDGES[j], 0, hi[j] - AGE_EDGES[j]).sum()
+    jb = np.clip(np.searchsorted(AGE_EDGES, L, side="right") - 1, 0, N_AGE - 1)
+    np.add.at(N, jb[ev], 1)
+    return [float(x) for x in pooled_hazard(N[None], E[None])]
+
+
+BURST_EDGES = np.array([0.0, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 1.0])  # level age (s)
+
+
+def burst_stats(u: Unit) -> dict:
+    """New best levels of one day (EV-20): an add strictly inside the spread. Per side and level-age bin, the adds
+    joining the level (same side and price) while it is still the best, and the level's exposure (s alive in the bin,
+    up to 1 s); the sizes and lifetimes [s, planned-end flag] (orders table) of the joiners in the first 10 ms. EV-21:
+    the opposing market orders hitting the level (NH, same bins) and, for hits in the first 10 ms, r = executed
+    size / the level's displayed queue before the hit."""
+    f, o = u.flow, u.orders
+    key = {(int(t_), int(s_), int(p_)): i for i, (t_, s_, p_) in enumerate(zip(o["birth"], o["side"], o["price"]))}
+    life = []
+    w = (f["ts"] >= u.t0) & (f["ts"] < u.t1)
+    g = {k: v[w] for k, v in f.items()}
+    b, a, ts, kind, side, price, qty = g["bid"], g["ask"], g["ts"], g["kind"], g["side"], g["price"], g["qty"]
+    ba, aa = np.r_[b[1:], np.nan], np.r_[a[1:], np.nan]
+    H = BURST_EDGES[-1]
+    nb = len(BURST_EDGES) - 1
+    N, E, NH = np.zeros((2, nb)), np.zeros((2, nb)), np.zeros((2, nb))
+    sizes, hit_r = [], []
+    qb, qa = g["qb"], g["qa"]
+    own_b = np.where(side > 0, b, a)
+    opp_b = np.where(side > 0, a, b)
+    ins = (kind == ADD) & np.isfinite(b) & np.isfinite(a) & (side != 0) & (side * (price - own_b) > 0) & (side * (opp_b - price) > 0)
+    for k in np.where(ins)[0]:
+        s, P = int(side[k]), price[k]
+        si = 0 if s > 0 else 1
+        j, tend = k + 1, H
+        while j < len(ts):
+            dt = (ts[j] - ts[k]) / NS
+            if dt > H:
+                break
+            if kind[j] == ADD and side[j] == s and price[j] == P:
+                N[si, min(np.searchsorted(BURST_EDGES, dt, side="right") - 1, nb - 1)] += 1
+                if dt <= 1e-2:
+                    sizes.append(int(qty[j]))
+                    i = key.get((int(ts[j]), int(side[j]), int(price[j])))
+                    if i is not None:
+                        life.append(((o["end_ts"][i] - o["birth"][i]) / NS, int(o["end"][i]) in (END_CANCEL, END_REPLACE)))
+            if kind[j] == MKT and side[j] == -s:
+                NH[si, min(np.searchsorted(BURST_EDGES, dt, side="right") - 1, nb - 1)] += 1
+                q = qb[j] if s > 0 else qa[j]
+                if dt <= 1e-2 and q > 0:
+                    hit_r.append(min(float(qty[j]) / float(q), 1.0))
+            if (ba[j] if s > 0 else aa[j]) != P:
+                tend = dt
+                break
+            j += 1
+        else:
+            tend = min(H, (ts[-1] - ts[k]) / NS)
+        E[si] += np.clip(tend - BURST_EDGES[:-1], 0, np.diff(BURST_EDGES))
+    return {"N": N, "E": E, "sizes": np.array(sizes, dtype=np.int64), "life": np.array(life, dtype=float).reshape(-1, 2),
+            "NH": NH, "hit_r": np.array(hit_r, dtype=float)}
+
+
+def burst_params(stats: list[dict]) -> dict:
+    """`M1Params.burst` from pooled `burst_stats`: per side the joiner intensity by level age minus the late rate
+    (the last bin, 0.1–1 s, standing in for the stationary joining the baseline already makes), floored at 0."""
+    N = sum(s["N"] for s in stats)
+    E = sum(s["E"] for s in stats)
+    lam = N / np.maximum(E, 1e-12)
+    rate = np.maximum(lam - lam[:, -1:], 0.0)
+    rate[:, -1] = 0.0
+    sz = np.concatenate([s["sizes"] for s in stats])
+    vals, cnt = np.unique(sz, return_counts=True)
+    return {"age_edges": [float(x) for x in BURST_EDGES], "rate": [[float(x) for x in r] for r in rate],
+            "size": {"values": [int(x) for x in vals], "probs": [float(x) for x in cnt / cnt.sum()]},
+            "hazard": _life_hazard(np.concatenate([s["life"] for s in stats])), **_hit_params(stats, E)}
+
+
+def _hit_params(stats: list[dict], E: np.ndarray) -> dict:
+    """EV-21 part of `burst_params`: the hit intensity by level age minus the late rate, and REFILL_NQ quantiles of
+    r (floored at 1e-6). Absent when the statistics predate EV-21."""
+    if not all("NH" in s for s in stats):
+        return {}
+    lam = sum(s["NH"] for s in stats) / np.maximum(E, 1e-12)
+    rate = np.maximum(lam - lam[:, -1:], 0.0)
+    rate[:, -1] = 0.0
+    r = np.concatenate([s["hit_r"] for s in stats])
+    if len(r) < 2:
+        return {}
+    q = np.maximum.accumulate(np.clip(np.quantile(r, np.linspace(0, 1, REFILL_NQ)), 1e-6, 1.0))
+    return {"hit_rate": [[float(x) for x in v] for v in rate], "hit_r": [float(x) for x in q]}
+
+
 def em_c2(Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, EB: np.ndarray | None = None, tol: float = 1e-11,
-          iters: int = 20000, size: bool = False, NcD: np.ndarray | None = None, ED: np.ndarray | None = None) -> dict:
+          iters: int = 20000, size: bool = False, NcD: np.ndarray | None = None, ED: np.ndarray | None = None,
+          prior_cap: float | None = None) -> dict:
     """One side. Nc [class, age, drift] or [class, age, drift, cell] (cell 0 = away from the best, 1 + z at it), EP
     [class, age] (all), ER [drift], EB [class, age, z] (at the best); NcD [class, age, drift, d], ED [class, age, d]
     (behind the best by distance bin, for the distance covariate).
@@ -644,7 +900,12 @@ def em_c2(Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, EB: np.ndarray | None 
     The stratified models are MAP estimates: h_P(c, a) and h_B(c, a) have Gamma priors of weight KAPPA_H
     order-seconds around the class-pooled hazards of their stratum (`pooled_hazard`), Gamma–Poisson shrinkage of rates
     [clayton1987empirical]: cells with much exposure are left to their data, cells without exposure get the pooled
-    value instead of 0."""
+    value instead of 0.
+    `prior_cap` (a0, pseudo-cancels): the capped prior, weight min(KAPPA_H, a0 / h0) order-seconds per cell. A weight in
+    order-seconds is worth κ·h0 pseudo-cancels, about 10⁴ at sub-millisecond ages, where an order spends almost no time
+    (cells with 0.1 order-seconds and thousands of cancels): there the plain prior pulls the hazard of fleeting orders
+    down by up to 60 % (`exp/m3_recovery`, `exp/prior_cap`). Capped, no cell's prior is worth more than a0 cancels; old
+    ages, where κ·h0 < a0, keep the plain prior."""
     if Nc.ndim == 4 and EB is None:
         Nc = Nc.sum(axis=3)
     if Nc.ndim == 3:
@@ -678,17 +939,20 @@ def em_c2(Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, EB: np.ndarray | None 
             wp, ws = EB4.sum(axis=(0, 1, 3)), EB4.sum(axis=(0, 1, 2))
     hR = np.where(ER > 0, 0.1 * (NA.sum(axis=(0, 1, 3)) + (NB.sum(axis=(0, 1, 3)) if strat else 0)) / np.where(ER > 0, ER, 1), 0.0)
     hR[ANCHOR] = 0.0
-    kap = KAPPA_H if strat else 0.0
+    kap = kapB = KAPPA_H if strat else 0.0
     if strat:
         h0A = pooled_hazard(NA.sum(axis=(2, 3)), EA.sum(axis=2))[None, :]
         h0B = pooled_hazard(NB.sum(axis=(2, 3)), EB.sum(axis=2))[None, :]
+        if prior_cap is not None:
+            assert prior_cap > 0
+            kap, kapB = (np.minimum(KAPPA_H, prior_cap / np.where(h0 > 0, h0, prior_cap / KAPPA_H)) for h0 in (h0A, h0B))
 
     def log_prior():
-        if not kap:
+        if not strat:
             return 0.0
         with np.errstate(divide="ignore", invalid="ignore"):
             lpA = np.where(h0A > 0, kap * h0A * np.log(np.where(hP > 0, hP, 1e-300)), 0.0) - kap * hP
-            lpB = np.where(h0B > 0, kap * h0B * np.log(np.where(hB > 0, hB, 1e-300)), 0.0) - kap * hB
+            lpB = np.where(h0B > 0, kapB * h0B * np.log(np.where(hB > 0, hB, 1e-300)), 0.0) - kapB * hB
         return float(lpA.sum() + lpB.sum())
 
     def split(N, lp):
@@ -711,7 +975,7 @@ def em_c2(Nc: np.ndarray, EP: np.ndarray, ER: np.ndarray, EB: np.ndarray | None 
                 sc = (g * wd).sum() / max(wd.sum(), 1e-300)
                 g, hP = g / sc, hP * sc
             den = (EB * r[None, None, :]).sum(axis=2)
-            hB = (nPB.sum(axis=(2, 3)) + kap * h0B) / (den + kap)
+            hB = (nPB.sum(axis=(2, 3)) + kapB * h0B) / (den + kapB)
             if size:
                 nb4 = nPB.sum(axis=2).reshape(hB.shape + (N_ZP, N_SIZE))
                 dp_ = np.einsum("ca,capq,q->p", hB, EB4, rs)
@@ -780,6 +1044,7 @@ def fit(
     d1: int | None = None,
     labels: dict | None = None,
     model: str = "m1",
+    prior_cap: float | None = None,
 ) -> dict:
     """Pooled estimate over days → an `M1Params` JSON object (with a `diagnostics` entry in the provenance).
     `labels`: cell-merge labels per table ("add_0", …) to reuse (bootstrap draws), instead of merging afresh.
@@ -788,7 +1053,8 @@ def fit(
     effects); "m2qd" (M2q with the distance behind the same-side best as a covariate of the hazard away from it);
     "m2qr", "m2qdr" (M2q, M2qd with the replace marks by location: probability and Δ law at the best, one tick behind
     and further, EV-17); "m2m" (M2 with the conditional offset laws and market-order templates of the
-    planned M2 marks, kept for the ablation: they did not improve the closed loop, `reports/stage7_increment3.md`)."""
+    planned M2 marks, kept for the ablation: they did not improve the closed loop, `reports/stage7_increment3.md`).
+    `prior_cap`: the capped prior of the stratified hazards (`em_c2`)."""
     if model not in ("m1", "m2", "m2m", "m2q", "m2qd", "m2qr", "m2qdr"):
         raise ValueError(model)
     rloc = model in ("m2qr", "m2qdr")
@@ -841,8 +1107,10 @@ def fit(
             raise ValueError("m2qd needs day statistics with the exposure behind the best (re-extracted tables)")
         NcD, ED = sum(d.NcD for d in days), sum(d.ED for d in days)
     c2 = [em_c2(Nc[k], EP[k], ER[k], EB[k] if model != "m1" else None, size=base in ("m2q", "m2qd"),
-                NcD=NcD[k] if NcD is not None else None, ED=ED[k] if ED is not None else None) for k in range(2)]
+                NcD=NcD[k] if NcD is not None else None, ED=ED[k] if ED is not None else None, prior_cap=prior_cap)
+          for k in range(2)]
     diag["c2"] = [{"iterations": c["iterations"], "loglik": c["loglik"]} for c in c2]
+    diag["prior"] = {"kappa_h": KAPPA_H, "cap": prior_cap}
     shares = [_cause_shares(c2[k], Nc[k], EP[k], EB[k], NcD[k] if NcD is not None else None, ED[k] if ED is not None else None)
               for k in range(2)]
     diag["reactive_share"] = [s_[1] for s_ in shares]

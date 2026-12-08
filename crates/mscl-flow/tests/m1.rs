@@ -11,6 +11,7 @@
 //! * M1-5: warm start on a real day (PEP, 30 Dec 2019; skipped if absent): resting real orders of the population are
 //!   adopted, deep quotes are left alone, real orders are cancelled, the feed stays clean.
 //! * M1-6: the planned-lifetime inversion reproduces the survival function exp(−H(a)), also from a given age.
+//! * M1-13: refill of cleared levels, the level-formation burst and its hits (EV-19, EV-20, EV-21).
 
 use mscl_core::*;
 use mscl_flow::m0::Pmf;
@@ -93,6 +94,11 @@ fn params() -> M1Params {
         off_cond: None,
         hawkes: None,
         mkt_templates: None,
+        scale: None,
+        follow: None,
+        refill: None,
+        refill_cancel: None,
+        burst: None,
     }
 }
 
@@ -904,4 +910,194 @@ fn m1_11_replace_by_location() {
     }
     assert!(up[1] >= 0.99 * nr[1], "one tick behind: {} of {} replaces moved up", up[1], nr[1]);
     assert_eq!(up[0], 0.0, "at the best Δ = 0");
+}
+
+#[test]
+fn m1_12_follow_covariate() {
+    // validation
+    let mut bad = params();
+    bad.follow = Some([[1.0, 1.0], [1.0, -0.1], [1.0, 1.0], [1.0, 1.0]]);
+    assert!(bad.validate().is_err());
+    // arrivals by the direction of the last mid move: counts against compensators from the observer's state before each
+    // row (its mid_dir is the generator's covariate), per intensity and follow / against
+    let mut p = params();
+    let fl = [[2.0, 0.5], [1.6, 0.7], [1.4, 0.8], [0.6, 1.5]];
+    p.follow = Some(fl);
+    let r = free_run(p.clone(), 13, Who::Nobody, 3600);
+    assert_eq!(r.obs.counts.anomalies, 0);
+    let f = &r.obs.sink.flow;
+    let inw = |t: TsNs| t >= r.acc.0 && t < r.acc.1;
+    let mut comp = [[0.0f64; 2]; 4];
+    let mut last: Option<TsNs> = None;
+    for row in f {
+        if let Some(l) = last {
+            let (lo, hi) = (l.max(r.acc.0), row.ts.min(r.acc.1));
+            let st = &row.st;
+            if hi > lo && st.mid_dir != 0 {
+                let spread = match (st.bid, st.ask) {
+                    (Some(b), Some(a)) => Some((a - b) / 100),
+                    _ => None,
+                };
+                let c = cell(spread, st.qb, st.qa, &p.queue_edges, &p.spread_edges);
+                for (i, ci) in comp.iter_mut().enumerate() {
+                    let j = if (i % 2 == 0) == (st.mid_dir > 0) { 0 } else { 1 };
+                    let k = i % 2;
+                    ci[j] += season_integral(&p.season, lo, hi, |b| {
+                        if i < 2 {
+                            p.add_rate[k][c] * p.season.add[k][b]
+                        } else {
+                            p.mkt_rate[k][c] * p.season.mkt[k][b]
+                        }
+                    }) * fl[i][j];
+                }
+            }
+        }
+        last = Some(row.ts);
+    }
+    for (i, ci) in comp.iter().enumerate() {
+        let (kind, sg) = (if i < 2 { ADD } else { MKT }, if i % 2 == 0 { 1i8 } else { -1 });
+        for (j, cij) in ci.iter().enumerate() {
+            let n = f
+                .iter()
+                .filter(|x| x.kind == kind && !x.repl && x.side == sg && inw(x.ts) && x.st.mid_dir != 0)
+                .filter(|x| ((x.side > 0) == (x.st.mid_dir > 0)) == (j == 0))
+                .count() as f64;
+            eprintln!("m1_12 intensity {i} {}: {n} vs {:.0}", if j == 0 { "follow" } else { "against" }, cij);
+            assert!(n > 1000.0 && z(n, *cij).abs() < 5.0, "intensity {i} follow {j}: {n} vs {cij}");
+        }
+    }
+    // determinism with the covariate
+    let again = free_run(p, 13, Who::Nobody, 3600);
+    assert_eq!(r.obs.sink.flow, again.obs.sink.flow);
+}
+
+/// M1-13: refill of cleared levels (EV-19) and the level-formation burst (EV-20). Validation; every trade-opened gap
+/// (a market order that clears the opposite best level and leaves ≥ 2 ticks) is refilled at the cleared price on the
+/// aggressor's side within the delay support unless the quote changed first; a new best level draws its expected
+/// number of joiners; determinism.
+#[test]
+#[allow(clippy::needless_range_loop)]
+fn m1_13_refill_and_burst() {
+    let mut p = params();
+    // the feed mirror without excitation
+    p.hawkes = Some(Hawkes { decays: vec![1e3], alpha: vec![vec![vec![0.0]; 6]; 4] });
+    let na = p.cancel.age_edges.len();
+    let one = |q: u64| Pmf { values: vec![q], probs: vec![1.0] };
+    let refill = Refill {
+        window_s: 5e-3,
+        prob: [1.0, 0.0],
+        delay_q: [vec![1e-4, 2e-4], vec![1e-4, 2e-4]],
+        offset: [vec![1.0], vec![1.0]],
+        size: [one(300), one(300)],
+        hazard: [vec![0.5; na], vec![0.5; na]],
+    };
+    let burst = Burst {
+        age_edges: vec![0.0, 1e-4, 1e-3],
+        rate: [vec![2e4, 0.0], vec![2e4, 0.0]],
+        size: one(200),
+        hazard: vec![0.5; na],
+        // EV-21: 0.45 expected hits per level between 0.1 and 1 ms, each half the level's queue
+        hit_rate: [vec![0.0, 500.0], vec![0.0, 500.0]],
+        hit_r: vec![0.5, 0.5],
+    };
+    let mut bad = params();
+    bad.refill = Some(refill.clone());
+    assert!(bad.validate().is_err(), "refill needs the feed mirror");
+    let mut bad = p.clone();
+    bad.refill = Some(Refill { prob: [1.5, 0.0], ..refill.clone() });
+    assert!(bad.validate().is_err());
+    let mut bad = p.clone();
+    bad.refill = Some(Refill { delay_q: [vec![2e-4, 1e-4], vec![1e-4, 2e-4]], ..refill.clone() });
+    assert!(bad.validate().is_err(), "delay quantiles must not decrease");
+    let mut bad = p.clone();
+    bad.burst = Some(Burst { age_edges: vec![1e-4, 1e-3], rate: [vec![1.0], vec![1.0]], ..burst.clone() });
+    assert!(bad.validate().is_err(), "burst ages start at 0");
+    p.refill = Some(refill.clone());
+    p.refill_cancel = Some(refill);
+    p.burst = Some(burst);
+    p.validate().unwrap();
+    let r = free_run(p.clone(), 21, Who::Nobody, 1800);
+    assert_eq!(r.obs.counts.anomalies, 0);
+    assert_eq!(r.watch.bg_rejects, 0);
+    let s = &r.stats;
+    eprintln!(
+        "m1_13: gaps {:?}, refills scheduled {:?} placed {:?} dropped {:?}; levels {}, joiners {} placed {} dropped {}",
+        s.refill_gaps,
+        s.refill_scheduled,
+        s.refill_placed,
+        s.refill_dropped,
+        s.burst_levels,
+        s.burst_scheduled,
+        s.burst_placed,
+        s.burst_dropped
+    );
+    let f = &r.obs.sink.flow;
+    let q = |k: usize| (f[k].st.bid, f[k].st.ask);
+    let (mut gaps, mut refilled, mut censored) = (0, 0, 0);
+    let (mut levels, mut joiners) = (0usize, 0usize);
+    for k in 0..f.len() - 1 {
+        let ((Some(b0), Some(a0)), (Some(b1), Some(a1))) = (q(k), q(k + 1)) else { continue };
+        let x = &f[k];
+        if x.kind == MKT && x.side != 0 && a1 - b1 >= 200 {
+            let pstar = if x.side > 0 && a1 > a0 && b1 == b0 {
+                a0
+            } else if x.side < 0 && b1 < b0 && a1 == a0 {
+                b0
+            } else {
+                continue;
+            };
+            gaps += 1;
+            for (j, y) in f.iter().enumerate().take(f.len() - 1).skip(k + 1) {
+                if y.ts > x.ts + 300_000 {
+                    break;
+                }
+                if y.kind == ADD && y.side == x.side && y.price == pstar {
+                    refilled += 1;
+                    break;
+                }
+                if q(j + 1) != q(j) {
+                    censored += 1;
+                    break;
+                }
+            }
+        }
+        // a new best level: an add strictly inside the spread
+        let inside = |pr: Price| pr > b0 && pr < a0;
+        if x.kind == ADD && inside(x.price) && x.ts + 1_000_000 < r.acc.1 {
+            levels += 1;
+            for y in f.iter().take(f.len() - 1).skip(k + 1) {
+                if y.ts > x.ts + 100_000 {
+                    break;
+                }
+                let own = if x.side > 0 { y.st.bid } else { y.st.ask };
+                if own != Some(x.price) {
+                    break;
+                }
+                if y.kind == ADD && y.side == x.side && y.price == x.price {
+                    joiners += 1;
+                }
+            }
+        }
+    }
+    eprintln!("m1_13: trade-opened gaps {gaps}, refilled {refilled}, quote changed first {censored}; new levels {levels}, joiners within 0.1 ms {joiners}");
+    assert!(gaps >= 20, "the test needs trade-opened gaps");
+    assert!(refilled as f64 >= 0.95 * (gaps - censored) as f64, "refills: {refilled} of {gaps} (censored {censored})");
+    assert!(levels >= 50, "the test needs new levels");
+    let m = joiners as f64 / levels as f64;
+    assert!((1.6..2.6).contains(&m), "joiners per level within 0.1 ms: {m} (expected about 2)");
+    // EV-21 hits: scheduled at their rate per level, sent unless the level has gone, not excitation parents
+    let h = s.hits_scheduled as f64 / s.burst_levels as f64;
+    eprintln!("m1_13: hits scheduled {} sent {} dropped {} ({h:.3} per level)", s.hits_scheduled, s.hits_sent, s.hits_dropped);
+    assert!((0.35..0.55).contains(&h), "hits per level {h} (expected 0.45)");
+    assert!(s.hits_sent > 0 && s.hits_sent + s.hits_dropped == s.hits_scheduled);
+    let mut np = 0u64;
+    for x in f {
+        if (x.kind == ADD || x.kind == CANCEL) && x.pop || x.kind == MKT && x.side != 0 {
+            np += 1;
+        }
+    }
+    // every population event is a parent except the quiet joiners and the hits
+    assert_eq!(s.parents + s.burst_placed + s.hits_sent, np, "parents {} joiners {} hits {}", s.parents, s.burst_placed, s.hits_sent);
+    let again = free_run(p, 21, Who::Nobody, 1800);
+    assert_eq!(r.obs.sink.flow, again.obs.sink.flow, "deterministic");
 }

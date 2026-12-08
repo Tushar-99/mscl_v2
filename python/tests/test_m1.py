@@ -9,6 +9,9 @@
 * PM1-6: closed loop (skipped without the data and the `flow-sim` binary): a fit on the real day, simulated for one
   hour through the engine, generates ADD / MKT counts equal to the fitted rates integrated over the simulated states
   and cancellations equal to the C2 compensator, all from the simulated tables.
+* PM1-7: the stratified covariates (at-best factors, distance) recovered by the ECM.
+* PM1-8: the follow covariate (EV-18) through the engine: its rate ratios recovered from the simulated tables within
+  10 % (the estimate is stratified by cell × 5-minute bin; within cells only, the time of day confounds it).
 """
 
 from __future__ import annotations
@@ -257,3 +260,26 @@ def test_pm1_7_stratified_covariates_recovered():
     # factor shapes (renormalised to their plain means)
     for est, tru in ((c["mult_pos"], rp), (c["mult_size"], rs), (c["dist_mult"], g)):
         np.testing.assert_allclose(est / est.mean(), tru / tru.mean(), rtol=0.02)
+
+
+def test_pm1_8_follow_covariate_recovered(tmp_path):
+    """PM1-8: the follow covariate (EV-18) through the engine: a fit on the real day with known follow multipliers,
+    simulated for one hour; `follow_stats` / `follow_factors` on the simulated tables recover each rate ratio ψ
+    (following / against within the baseline's cells) within 10 %."""
+    if not SIM.exists() or not (ITCH / "INTC.arrow").exists():
+        pytest.skip("flow-sim or ITCH data absent")
+    _, bins, d = _real_day()
+    p = m1.fit([d], bins)
+    p["follow"] = [[1.6, 0.6], [1.4, 0.7], [0.8, 1.25], [1.3, 0.8]]
+    pf = tmp_path / "p.json"
+    m1.save(p, pf)
+    stem = tmp_path / "sim"
+    subprocess.run(
+        [str(SIM), str(ITCH), "INTC", "--model", "m1", "--params", str(pf), "--from", "09:45", "--to", "10:45",
+         "--seed", "5", "--out", str(stem)],
+        check=True, capture_output=True,
+    )
+    us = load_unit(stem, t0=T_0945, t1=T_0945 + 3600 * NS, parts=("flow",))
+    est = m1.follow_factors([m1.follow_stats(us, bins)])
+    for (a, b), (ta, tb) in zip(est, p["follow"]):
+        assert abs((a / b) / (ta / tb) - 1) < 0.10, (a / b, ta / tb)

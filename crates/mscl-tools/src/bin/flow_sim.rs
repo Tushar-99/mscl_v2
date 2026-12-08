@@ -3,7 +3,10 @@
 //! The flow observer records the whole stream, so the simulated part (T0…T1) is measured with the same code as
 //! the real day (`flow-extract`).
 //!
-//! Usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params PARAMS.json --from T0 --to T1 --seed N [--run R] --out STEM
+//! Usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params PARAMS.json --from T0 --to T1 --seed N [--run R]
+//!        [--agents AGENTS.json] --out STEM
+//! `--agents`: the agent layers L-B (metaorder executors) and L-C (market makers) of `background_agents.md`, acting
+//! from T0 through the engine beside the background (`mscl_agents::AgentsConfig`); their statistics go to the summary.
 //! T0 / T1 in ns since midnight or as HH:MM. Writes STEM.{flow,orders,grid}.arrow and STEM.flow.json (exposure over
 //! T0…T1, model statistics, kernel and engine statistics, the parameter file's SHA-256).
 
@@ -41,7 +44,7 @@ fn main() {
     let need = |k: &str| opt(k).unwrap_or_else(|| panic!("missing {k}"));
     if a.len() < 2 {
         eprintln!(
-            "usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params P.json --from T0 --to T1 --seed N [--run R] --out STEM"
+            "usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params P.json --from T0 --to T1 --seed N [--run R] [--agents A.json] --out STEM"
         );
         std::process::exit(2);
     }
@@ -101,6 +104,12 @@ fn main() {
         }
         m => panic!("unknown model {m}"),
     };
+    let agents_path = opt("--agents").map(PathBuf::from);
+    let agents = agents_path.as_ref().map(|p| {
+        let c: mscl_agents::AgentsConfig = serde_json::from_str(&std::fs::read_to_string(p).unwrap())
+            .unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        mscl_agents::install(&c, &mut sim).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+    });
     let cfg = ObsConfig { acc_from: t0, acc_to: t1, ..ObsConfig::default() };
     let obs = Rc::new(RefCell::new(FlowObserver::new(profile, cfg, ArrowSink::create(&stem).unwrap())));
     sim.set_recorder(Box::new(obs.clone()));
@@ -122,6 +131,8 @@ fn main() {
         "params": {"path": params_path.display().to_string(), "sha256": sha(&params_path)},
         "input": {"path": table.display().to_string(), "sha256": sha(&table)},
         "model_stats": stats(), "kernel": kstats, "engine": estats,
+        "agents": agents.as_ref().map(|a| a.summary()),
+        "agents_config": agents_path.as_ref().map(|p| serde_json::json!({"path": p.display().to_string(), "sha256": sha(p)})),
         "seconds": t.elapsed().as_secs_f64(),
     });
     summary.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());

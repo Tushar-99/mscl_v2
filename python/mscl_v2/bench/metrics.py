@@ -30,6 +30,7 @@ SPREAD_BINS = [(1, 1), (2, 2), (3, 4), (5, 9), (10, 10**9)]
 U_BINS = 10
 SIZE_ATOMS = [1, 10, 40, 50, 100, 200, 300, 500, 1000]
 AGE_GRID = np.logspace(-6, np.log10(3600), 60)  # seconds
+SIGN_LAGS = np.unique(np.round(np.logspace(0, 3, 13)).astype(int))  # M-TM-02: 1, 2, 3, 6, 10, 18, … 1,000 trades
 
 # (metric id, tier, short name)
 METRICS = [
@@ -46,6 +47,7 @@ METRICS = [
     ("M-OF-03", "B", "inter-arrival times (log10 s)"),
     ("M-OF-04", "B", "ADD and MKT size distributions"),
     ("M-OF-06", "B", "cancellation-lifetime survival (KM)"),
+    ("M-TM-02", "B", "trade-sign autocorrelation, lags 1 … 1,000 trades"),
 ]
 
 NS_MIN = 60 * NS
@@ -220,7 +222,24 @@ def unit_stats(u: Unit, edges: dict) -> dict:
     ev = (o["end"] == END_CANCEL) | (o["end"] == END_REPLACE)
     F["of06"] = _km(age, ev, AGE_GRID)
     F["fleeting"] = [float(1 - _km(age, ev, np.array([h]))[0]) for h in (1e-3, 1e-2, 1.0)]
+    # M-TM-02: autocorrelation of the signs of the aggressor groups (side known) at SIGN_LAGS
+    F["tm02"] = sign_acf(side[mk].astype(float))
     return F
+
+
+def sign_acf(e: np.ndarray) -> np.ndarray:
+    """C(ℓ) = corr(ε_t, ε_{t+ℓ}) of a sign sequence at SIGN_LAGS (NaN where the sequence is too short)."""
+    out = np.full(len(SIGN_LAGS), np.nan)
+    if len(e) < 3:
+        return out
+    x = e - e.mean()
+    v = float((x * x).mean())
+    if v <= 0:
+        return out
+    for i, lag in enumerate(SIGN_LAGS):
+        if lag < len(x):
+            out[i] = float((x[:-lag] * x[lag:]).mean() / v)
+    return out
 
 
 def merge(stats: list[dict]) -> dict:
@@ -273,6 +292,11 @@ def distance(metric: str, a: dict, b: dict) -> float:
         return 0.5 * (_tv(a["of04"][0], b["of04"][0]) + _tv(a["of04"][1], b["of04"][1]))
     if metric == "M-OF-06":
         return float(np.mean((a["of06"] - b["of06"]) ** 2))
+    if metric == "M-TM-02":
+        if "tm02" not in a or "tm02" not in b:
+            return float("nan")  # statistics from before the metric existed
+        d = a["tm02"] - b["tm02"]
+        return float(np.sqrt(np.nanmean(d * d))) if np.isfinite(d).any() else float("nan")
     raise KeyError(metric)
 
 

@@ -103,3 +103,31 @@ traders.
 | ITCH `F` (MPID-attributed adds) | Share and behaviour of attributed market makers | On hand in the raw ITCH. Converter task T-D1 |
 | CHI-X broker IDs | Splitting vs herding; liquidity-provider concentration | On hand (26 days, 22 symbols, ms timestamps) |
 | Account-level data (regulatory, e.g. CAT) | Direct metaorder identification | Not available. Out of reach (AS-08) |
+
+## 6. As built (Stage 7 increment 4)
+
+* **Code.** `crates/mscl-agents`: `MetaorderExecutor` (L-B) and `MarketMaker` (L-C), implementations of the kernel's
+  `Agent` trait (own latency profile and stream, the public MBO feed through the local book, submit / cancel / replace
+  through the engine); `AgentsConfig` / `install` for `flow-sim --agents FILE`; L-A rescaling by `M1Params.scale`
+  ([adds, market orders]; the excitation unchanged).
+* **L-B as specified in §2.2:** Poisson metaorder arrivals; size Pareto with tail α = 1 + γ̂ (γ̂ the sign-ACF exponent of
+  the calibration days, clipped to [1.3, 2.0]); side ±1 independent; participation lognormal per metaorder; children
+  every check interval for the participation deficit, marketable or passive at the own best with a deadline (then
+  re-sent marketable). Every metaorder is logged (start, end, size, executed, VWAP, mid at start and end and 60 s /
+  300 s after) for M-LQ-07.
+* **L-C as specified in §2.3:** GLFT quotes with inventory skew [gueant2013dealing], post-only and never through the
+  opposite best; withdrawal when |inventory| exceeds q̄ (then the inventory is flattened with a marketable order, so the
+  agent is not withdrawn for good) or the realised mid volatility over a window exceeds σ̄; re-entry after a recovery
+  time.
+* **Tests:** A-1 (GLFT quotes: symmetric, skew, widening with volatility), A-2 (inventory limit, withdrawal, flattening,
+  re-entry), A-3 (metaorders complete exactly; realised participation within a factor 2 of the target), A-4
+  (determinism with common random numbers).
+* **Calibration** (`python/mscl_v2/exp/abm_calib.py`): simulated method of moments with common random numbers and
+  CMA-ES [hansen2016cma; franke2012structural] on 13 moments (event rates, L1 sizes, spread, sign autocorrelation C(1)
+  and C(10), mid-change rate, 1-minute realised variance), weighted by their real day-to-day variance; per stock and
+  era in two folds (alternate days calibrate and test).
+* **Experiment 12 configurations**, each calibrated on its own: L-A with its scale free (2 parameters), L-A + L-B (5),
+  L-A + L-B + L-C (7), against the unscaled M3qdr; the decision rule of §4.
+* **Not built, as decided in §3:** value agents driven by an exogenous fundamental (they would violate R-06) and
+  momentum agents. The user's request for an "agentic" simulator (2026-12-07) is met by L-B and L-C, the agent layers
+  of this design.

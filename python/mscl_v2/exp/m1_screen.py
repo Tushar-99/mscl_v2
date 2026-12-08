@@ -38,7 +38,8 @@ from .common import DATA, DEV, ERAS, HALF_DAYS, era_of, load_pickle, real_stem, 
 from .m0_screen import SEEDS, edges_path
 from .m0_screen import params_path as m0_params_path
 
-MODELS = ("m0", "m1", "m2", "m3", "m2q", "m3q", "m2qd", "m3qd", "m3qr", "m3qdr")
+MODELS = ("m0", "m1", "m2", "m3", "m2q", "m3q", "m2qd", "m3qd", "m3qr", "m3qdr", "abm_m3qdr", "abm_la", "abm_lab", "abm_labc",
+          "abm_labcd", "abm_m3qdr_m3qdrx_wide", "abm_labc_m3qdrx_wide")
 B_LL = 2000
 
 

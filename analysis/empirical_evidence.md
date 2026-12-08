@@ -335,3 +335,53 @@ rare. They are the replace-born orders that make up 10.5 % of INTC's at-best exp
 fast "cancellation" one tick behind (EV-16) is this repricing. **Consequence:** replace probability and Δ law depend on
 the location (`Replace::loc_prob`, `loc_dprice_probs`; M2qr, M2qdr); with a distance covariate but location-blind
 replaces, orders behind the best vanish instead of moving up, which thins the near book.
+
+## EV-18 After a one-sided quote move, real gaps fill from the side that follows it (Stage 7 increment 4)
+
+Next one-sided best-quote move given the previous one, 30 Jul 2019, 09:45–15:45 (ask↑ = the ask moved away, bid↑ = the
+bid improved; rows sum to 1 over the four moves):
+
+| previous move → next | real AMD / INTC | M3qdr | M3qdr, capped prior |
+|---|---|---|---|
+| ask↑ → bid↑ (follows) / ask↓ (reverts) | 0.69 / 0.31, 0.65 / 0.35 | 0.18–0.19 / 0.76–0.79 | 0.44–0.54 / 0.44–0.51 |
+| bid↑ → bid↓ (reverts) / ask↑ (continues) | 0.65 / 0.35, 0.66 / 0.33 | 0.83–0.90 / 0.07–0.11 | 0.83–0.86 / 0.11–0.12 |
+
+On one-tick stocks the real mid continues two times in three; the simulated mid mostly reverts, so its 1-minute
+variance ratio VR(1 min / 1 s) is 0.5–0.6 against 0.89 real. A multiplier of the add and market-order baselines by
+whether the side follows the last mid move (Mantel–Haenszel within cell × 5-minute strata; `M1Params.follow`) is
+small in the data and changes little in closed loop. **Consequence:** the gap mechanism has to be modelled where it
+happens (EV-19, EV-20).
+
+## EV-19 A trade that clears a level is refilled from the aggressor's side within 0.1 ms (Stage 7 increment 4)
+
+A market order that clears the opposite best level P* and leaves a spread of ≥ 2 ticks (2,800–2,300 per day on AMD /
+INTC 2019, 4,600 NVDA, 16,600 AMD 2025). Kaplan–Meier probability of an inside-spread add within t, censored at the
+other kind's refill or any other quote change:
+
+| | 0.1 ms | 1 ms | 5 ms |
+|---|---|---|---|
+| follow (aggressor's side, at P*): AMD / INTC / NVDA 2019 / AMD 2025 | 0.55 / 0.48 / 0.70 / 0.82 | 0.91 / 0.95 / 0.78 / 0.91 | 0.92 / 0.97 / 0.82 / 0.93 |
+| against (the cleared side) | 0.24 / 0.27 / 0.13 / 0.09 | 0.46 / 0.57 / 0.27 / 0.39 | 0.56 / 0.73 / 0.33 / 0.48 |
+| M3qdr (capped prior), follow AMD / INTC | 0.25 / 0.46 | 0.44 / 0.71 | 0.47 / 0.75 |
+
+Gaps opened by a cancellation are refilled too, more slowly (follow 0.48–0.65 within 5 ms on AMD / INTC), but they are
+rare in the data (665 / 823 per day) and 4–11 times as frequent in the simulation (2,800–7,500), where only 3 % are
+refilled within 5 ms. 74–81 % of real gaps on one-tick stocks open by a trade, 16–26 % of simulated ones. The refill
+orders rest: 85 % of AMD's follow refills end by cancellation, median life 0.7 s, against 25–80 ms for the simulated
+orders that fill a gap. **Consequence:** `M1Params.refill` / `refill_cancel`.
+
+## EV-20 A new best level gathers about a dozen orders within a millisecond (Stage 7 increment 4)
+
+Adds joining a new best level (created by an inside-spread add on a two-tick spread) while it is still the best, per
+level, 30 Jul 2019:
+
+| | 1 ms | 10 ms | 100 ms | 1 s | level alive at 1 s |
+|---|---|---|---|---|---|
+| real AMD / INTC | 11.8 / 12.7 | 13.1 / 15.0 | 14.2 / 16.3 | 18.0 / 19.3 | 0.59 / 0.56 |
+| M3qdr + refill | 1.5 / 2.9 | 2.1 / 3.8 | 2.9 / 4.8 | 6.3 / 8.0 | 0.30 / 0.40 |
+
+Real joiners also leave fast (3.1–3.9 cancels at the level within 1 ms), and real levels die mostly by trades (21–24 %
+within 1 s, cancellation 10–17 %), simulated ones by cancellation (53–67 %). The excess joining intensity falls from
+1.6 × 10⁵ /s in the first 50 µs (AMD) to the stationary rate by 0.1 s; on NVDA it is about one joiner. **Consequence:**
+`M1Params.burst` reproduces the count but, added to the baseline, makes levels too sticky in closed loop (rejected for
+now; §4 of `reports/stage7_increment4.md`).

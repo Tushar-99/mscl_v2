@@ -252,6 +252,58 @@ pub struct Hidden {
     pub size: Pmf,
 }
 
+/// Refill of a trade-opened gap (EV-19, Stage 7 increment 4). A market order that clears the opposite best level and
+/// leaves a spread of ≥ 2 ticks is answered within milliseconds by an inside-spread limit order on the aggressor's
+/// side (follow: the quote follows the trade, and the mid moves a full tick) and, less often, by one on the cleared
+/// side (against: the level is offered again). Each kind k is a latent race: with probability `prob[k]` a refill of
+/// that kind fires after a delay from `delay_q[k]`, placed δ ticks from the cleared level P* toward its own side
+/// (δ ~ `offset[k]`), if that price is still strictly inside the spread; the first to fire closes the gap. Refill
+/// orders cancel with their own planned hazard by age (`hazard[k]`, on `Cancel::age_edges`, no queue or distance
+/// modulation): in real data they rest for seconds and are mostly executed, while young inside-spread adds of the
+/// baseline are fleeting. Needs the M3 feed mirror (`hawkes`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Refill {
+    /// Window (s) the refills were measured in (provenance; the delays never exceed it).
+    pub window_s: f64,
+    /// [follow, against]: probability of a refill of that kind within the window (Kaplan–Meier, censored at the
+    /// other kind's refill or any other quote change).
+    pub prob: [f64; 2],
+    /// Delay quantiles (s) at equally spaced levels 0 … 1, per kind (the delay law given a refill in the window).
+    pub delay_q: [Vec<f64>; 2],
+    /// Placement δ = 0, 1, … ticks from the cleared level toward the order's own side, per kind.
+    pub offset: [Vec<f64>; 2],
+    pub size: [Pmf; 2],
+    /// Planned cancel hazard (1/s) per age bin of refill orders, per kind.
+    pub hazard: [Vec<f64>; 2],
+}
+
+/// Level-formation burst (EV-20, Stage 7 increment 4): a new best level (an add inside the spread) draws joiners at
+/// its price within milliseconds, an inhomogeneous Poisson process in the level's age with the excess intensity of
+/// real joiners over the late (stationary) rate; a joiner is placed only while the level is still its side's best.
+/// Real new levels hold about a dozen orders after 1 ms and survive; without the burst a lone order is cancelled
+/// away and the quote flickers back.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Burst {
+    /// Level-age bin edges (s), ascending from 0.
+    pub age_edges: Vec<f64>,
+    /// Excess joiner intensity (1/s) per age bin [side][bin] (bins [e_j, e_{j+1}), one fewer than the edges).
+    pub rate: [Vec<f64>; 2],
+    pub size: Pmf,
+    /// Planned cancel hazard (1/s) per age bin (`Cancel::age_edges`) of joiners (no queue modulation): real joiners
+    /// of a burst are partly fleeting.
+    pub hazard: Vec<f64>,
+    /// EV-21: excess intensity (1/s) per age bin [side of the level][bin] of opposing market orders hitting the new
+    /// level (the real excess over the late rate). Empty = none.
+    #[serde(default)]
+    pub hit_rate: [Vec<f64>; 2],
+    /// EV-21: quantiles (equally spaced levels 0 … 1) of a hit's size over the level's displayed queue, r = executed /
+    /// queue (capped at 1: the hit clears the level).
+    #[serde(default)]
+    pub hit_r: Vec<f64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct M1Params {
@@ -289,6 +341,25 @@ pub struct M1Params {
     /// representation: every parent draws Poisson(α^m_{c p}) children of type c after Exp(ω_m) delays.
     #[serde(default)]
     pub hawkes: Option<Hawkes>,
+    /// Rescaling of the arrival baseline when agent layers take part of the flow (`background_agents.md` §2.2):
+    /// [adds (displayed and hidden), market orders]; the excitation is unchanged. Absent = 1.
+    #[serde(default)]
+    pub scale: Option<[f64; 2]>,
+    /// Direction of the last mid-price move as a covariate of the arrival baseline (EV-18, Stage 7 increment 4): per
+    /// baseline intensity (ADD bid, ADD ask, MKT buy, MKT sell) the multiplier [when its side follows the last move,
+    /// when it is against it]; a bid or a buy follows an up move. Before the first move, 1. Absent = 1.
+    #[serde(default)]
+    pub follow: Option<[[f64; 2]; 4]>,
+    /// Refill of trade-opened gaps (EV-19). Absent = none.
+    #[serde(default)]
+    pub refill: Option<Refill>,
+    /// Refill of gaps opened by a cancellation (or a replace) that clears a best level, same law with its own
+    /// parameters (EV-19; follow = the side the mid moved toward). Absent = none.
+    #[serde(default)]
+    pub refill_cancel: Option<Refill>,
+    /// Level-formation burst (EV-20). Absent = none.
+    #[serde(default)]
+    pub burst: Option<Burst>,
     /// M2: market-order templates per side and mark state z = spread bin × opposite-queue bin: [r, levels, hidden]
     /// from real aggressor groups (r = visible executed / opposite L1 queue before the group). A template becomes an
     /// IOC order of size round(r · current opposite queue) + hidden (hidden only when levels = 0), limited to
@@ -410,6 +481,16 @@ impl M1Params {
                 }
             }
         }
+        if let Some(sc) = &self.scale {
+            if sc.iter().any(|x| !(x.is_finite() && *x >= 0.0)) {
+                return Err("m1: scale must be finite and non-negative".into());
+            }
+        }
+        if let Some(fl) = &self.follow {
+            if fl.iter().flatten().any(|x| !(x.is_finite() && *x >= 0.0)) {
+                return Err("m1: follow must be finite and non-negative".into());
+            }
+        }
         if let Some(am) = &c.away {
             for g in am {
                 check_rates("cancel.away", g, observe::N_DIST)?;
@@ -441,6 +522,48 @@ impl M1Params {
             }
             if h.alpha.iter().flatten().flatten().any(|x| !(x.is_finite() && *x >= 0.0)) {
                 return Err("m1: hawkes.alpha must be finite and non-negative".into());
+            }
+        }
+        if let Some(bu) = &self.burst {
+            if self.hawkes.is_none() {
+                return Err("m1: burst needs the M3 feed mirror (hawkes)".into());
+            }
+            let e = &bu.age_edges;
+            if e.len() < 2 || !e.iter().all(|x| x.is_finite()) || e[0] != 0.0 || e.windows(2).any(|w| w[1] <= w[0]) {
+                return Err("m1: burst.age_edges must ascend from 0".into());
+            }
+            for r in &bu.rate {
+                check_rates("burst.rate", r, e.len() - 1)?;
+            }
+            bu.size.validate()?;
+            for r in &bu.hit_rate {
+                if !r.is_empty() {
+                    check_rates("burst.hit_rate", r, e.len() - 1)?;
+                    if bu.hit_r.len() < 2 {
+                        return Err("m1: burst.hit_rate needs ≥ 2 hit_r quantiles".into());
+                    }
+                }
+            }
+            if bu.hit_r.iter().any(|x| !(x.is_finite() && *x > 0.0)) || bu.hit_r.windows(2).any(|w| w[1] < w[0]) {
+                return Err("m1: burst.hit_r must be positive non-decreasing quantiles".into());
+            }
+            check_rates("burst.hazard", &bu.hazard, c.age_edges.len())?;
+        }
+        for r in [&self.refill, &self.refill_cancel].into_iter().flatten() {
+            if self.hawkes.is_none() {
+                return Err("m1: refill needs the M3 feed mirror (hawkes)".into());
+            }
+            for k in 0..2 {
+                if !(0.0..=1.0).contains(&r.prob[k]) {
+                    return Err("m1: refill.prob must be in [0, 1]".into());
+                }
+                let q = &r.delay_q[k];
+                if q.len() < 2 || q.iter().any(|x| !(x.is_finite() && *x >= 0.0)) || q.windows(2).any(|w| w[1] < w[0]) {
+                    return Err("m1: refill.delay_q must be ≥ 2 non-decreasing non-negative quantiles".into());
+                }
+                check_probs("refill.offset", &r.offset[k])?;
+                r.size[k].validate()?;
+                check_rates("refill.hazard", &r.hazard[k], c.age_edges.len())?;
             }
         }
         if let Some(mt) = &self.mkt_templates {
@@ -484,6 +607,22 @@ pub struct M1Stats {
     pub parents: u64,
     pub children: u64,
     pub children_fired: u64,
+    /// EV-19: trade-opened gaps seen; refills scheduled, placed, and dropped (price no longer inside the spread).
+    /// Gaps seen by opener [trade, cancel].
+    pub refill_gaps: [u64; 2],
+    /// [trade follow, trade against, cancel follow, cancel against].
+    pub refill_scheduled: [u64; 4],
+    pub refill_placed: [u64; 4],
+    pub refill_dropped: [u64; 4],
+    /// EV-20: new levels seen; joiners scheduled, placed, and dropped (level no longer the best).
+    pub burst_levels: u64,
+    pub burst_scheduled: u64,
+    pub burst_placed: u64,
+    pub burst_dropped: u64,
+    /// EV-21: hits on new levels scheduled, sent, and dropped (level no longer the best).
+    pub hits_scheduled: u64,
+    pub hits_sent: u64,
+    pub hits_dropped: u64,
 }
 
 /// One background order.
@@ -566,6 +705,13 @@ fn sample_excluding(pmf: &Pmf, cum: &[f64], exclude: Qty, u: f64) -> Qty {
     pmf.values[j]
 }
 
+/// A scheduled refill (EV-19): time, draw index, 2 · opener + kind, side index, cleared level P*.
+type RefillDue = Reverse<(TsNs, u64, u8, u8, Price)>;
+
+/// Cancel class of refill orders (EV-19): REFILL_CLS + 2 · opener (0 trade, 1 cancel) + kind (0 follow, 1 against),
+/// beyond the birth classes; REFILL_CLS + 4: burst joiners (EV-20).
+const REFILL_CLS: usize = 250;
+
 pub struct M1 {
     p: M1Params,
     profile: Profile,
@@ -591,6 +737,10 @@ pub struct M1 {
     due: Option<TsNs>,
     /// Current intensities: ADD bid, ADD ask, MKT buy, MKT sell, HADD bid, HADD ask; reactive per side and bucket.
     w: [f64; 6],
+    /// Displayed bid + ask at the last intensity update and the direction of the last change of it (the observer's
+    /// `mid_dir`), for the `follow` covariate.
+    mid2: Option<Price>,
+    mid_dir: i8,
     wr: [Vec<f64>; 2],
     /// Own displayed orders at each side's best and their z (M2 modulation).
     at_best: [FxHashMap<OrderId, u8>; 2],
@@ -604,6 +754,25 @@ pub struct M1 {
     n_par: u64,
     n_kid: u64,
     kid_heap: BinaryHeap<Reverse<(TsNs, u64, u8)>>,
+    /// EV-19: scheduled refills (time, draw index, kind, side index, cleared level P*), cumulative laws, counters.
+    refill_heap: BinaryHeap<RefillDue>,
+    refill_off_cum: [Vec<f64>; 4],
+    refill_size_cum: [Vec<f64>; 4],
+    n_gap: u64,
+    n_refill: u64,
+    /// EV-20: scheduled joiners (time, draw index, side index, level price), size law, counters.
+    burst_heap: BinaryHeap<Reverse<(TsNs, u64, u8, Price)>>,
+    burst_size_cum: Vec<f64>,
+    /// Joiners placed and not yet seen on the feed: their adds are not excitation parents (the burst intensity is
+    /// the real excess, cascade included).
+    quiet: rustc_hash::FxHashSet<OrderId>,
+    /// EV-21: scheduled hits (time, draw index, side index of the level, level price) and the ids of hits sent and
+    /// not yet seen executing (their batches are not excitation parents).
+    hit_heap: BinaryHeap<Reverse<(TsNs, u64, u8, Price)>>,
+    quiet_mkt: rustc_hash::FxHashSet<OrderId>,
+    n_hit: u64,
+    n_level: u64,
+    n_join: u64,
     /// Population flag of every visible order (parents of M3 are population adds and cancels).
     vis_pop: FxHashMap<OrderId, bool>,
     last_best: [Option<Price>; 2],
@@ -658,6 +827,10 @@ impl M1 {
         });
         let [kids, kmarks] = extra;
         let nd = p.cancel.drift_edges.len() + 1;
+        let burst_size_cum = p.burst.as_ref().map_or(Vec::new(), |b| b.size.cumulative());
+        let rp = |i: usize| if i < 2 { p.refill.as_ref() } else { p.refill_cancel.as_ref() };
+        let refill_off_cum = [0, 1, 2, 3].map(|i| rp(i).map_or(Vec::new(), |r| cumsum(&r.offset[i % 2])));
+        let refill_size_cum = [0, 1, 2, 3].map(|i| rp(i).map_or(Vec::new(), |r| r.size[i % 2].cumulative()));
         Ok(M1 {
             off_cum: [cumsum(&p.off_probs[0]), cumsum(&p.off_probs[1])],
             off_cond_cum: p
@@ -684,6 +857,8 @@ impl M1 {
             rate_last: 0.0,
             due: None,
             w: [0.0; 6],
+            mid2: None,
+            mid_dir: 0,
             wr: [vec![0.0; nd], vec![0.0; nd]],
             at_best: [FxHashMap::default(), FxHashMap::default()],
             away_best: [None, None],
@@ -694,6 +869,19 @@ impl M1 {
             n_par: 0,
             n_kid: 0,
             kid_heap: BinaryHeap::new(),
+            refill_heap: BinaryHeap::new(),
+            refill_off_cum,
+            refill_size_cum,
+            n_gap: 0,
+            n_refill: 0,
+            burst_heap: BinaryHeap::new(),
+            burst_size_cum,
+            quiet: Default::default(),
+            hit_heap: BinaryHeap::new(),
+            quiet_mkt: Default::default(),
+            n_hit: 0,
+            n_level: 0,
+            n_join: 0,
             vis_pop: FxHashMap::default(),
             last_best: [None, None],
             own: FxHashMap::default(),
@@ -812,6 +1000,27 @@ impl M1 {
             p.hidden.rate[0] * s.hadd[0][j],
             p.hidden.rate[1] * s.hadd[1][j],
         ];
+        if let Some([sa, sm]) = self.p.scale {
+            for (i, x) in self.w.iter_mut().enumerate() {
+                *x *= if i == 2 || i == 3 { sm } else { sa };
+            }
+        }
+        if let (Some(b), Some(a)) = (bid, ask) {
+            if let Some(old) = self.mid2 {
+                if a + b != old {
+                    self.mid_dir = if a + b > old { 1 } else { -1 };
+                }
+            }
+            self.mid2 = Some(a + b);
+        }
+        if let (Some(fl), d) = (&self.p.follow, self.mid_dir) {
+            if d != 0 {
+                for (i, x) in self.w.iter_mut().take(4).enumerate() {
+                    let up_side = i % 2 == 0; // ADD bid, MKT buy
+                    *x *= fl[i][if up_side == (d > 0) { 0 } else { 1 }];
+                }
+            }
+        }
         let mut tot: f64 = self.w.iter().sum();
         for k in 0..2 {
             for (b, n) in self.dcount[k].iter().enumerate() {
@@ -898,6 +1107,13 @@ impl M1 {
 
     /// The planned-hazard curve of a stratum.
     fn curve(&self, side: Side, cls: usize, at_best: bool) -> &[f64] {
+        if cls >= REFILL_CLS {
+            let i = cls - REFILL_CLS;
+            if i == 4 {
+                return &self.p.burst.as_ref().expect("burst params").hazard;
+            }
+            return &self.refill_params(i / 2).hazard[i % 2];
+        }
         match (&self.p.cancel.best, at_best) {
             (Some(bm), true) => &bm.planned[side.idx()][cls],
             _ => &self.p.cancel.planned[side.idx()][cls],
@@ -906,6 +1122,8 @@ impl M1 {
 
     fn set_state(&mut self, id: OrderId, at_best: bool, m: f64, t: TsNs) {
         let Some(o) = self.own.get(&id) else { return };
+        // refill orders keep their own hazard: no queue or distance modulation
+        let m = if o.cls as usize >= REFILL_CLS { 1.0 } else { m };
         if o.mult == m && o.at_best == at_best {
             return;
         }
@@ -931,7 +1149,7 @@ impl M1 {
     /// Planned cancel time for a new order of class `cls` at age 0, from its birth draw.
     fn planned_due(&self, side: Side, cls: usize, t: TsNs, age: f64, u: f64) -> Option<TsNs> {
         let e = -libm::log(u);
-        let h = &self.p.cancel.planned[side.idx()][cls];
+        let h = self.curve(side, cls, false);
         self.p.cancel.residual(h, age, e).and_then(|r| after(t, r))
     }
 
@@ -1367,6 +1585,198 @@ impl M1 {
         self.stats.borrow_mut().children += n;
     }
 
+    /// EV-19 parameters of an opener (0 trade, 1 cancel).
+    fn refill_params(&self, o: usize) -> &Refill {
+        if o == 0 { self.p.refill.as_ref() } else { self.p.refill_cancel.as_ref() }.expect("refill params")
+    }
+
+    /// EV-19: an event of opener `o` (0 a market order, 1 a cancellation) cleared the best level `pstar` opposite to
+    /// `side` (the side the mid moved toward: the aggressor's) and left a spread of ≥ 2 ticks at time t: each refill
+    /// kind fires with its probability after a delay from its quantiles.
+    fn gap(&mut self, o: usize, side: Side, pstar: Price, t: TsNs) {
+        let Some(r) = (if o == 0 { &self.p.refill } else { &self.p.refill_cancel }) else { return };
+        let b = self.kids.block((1 << 63) | self.n_gap);
+        self.n_gap += 1;
+        self.stats.borrow_mut().refill_gaps[o] += 1;
+        let mut push = Vec::new();
+        for k in 0..2 {
+            if u01(b[k]) >= r.prob[k] {
+                continue;
+            }
+            let q = &r.delay_q[k];
+            let x = u01(b[2 + k]) * (q.len() - 1) as f64;
+            let j = (x as usize).min(q.len() - 2);
+            let delay = q[j] + (x - j as f64) * (q[j + 1] - q[j]);
+            let own = if k == 0 { side } else { side.opposite() };
+            if let Some(tf) = after(t, delay) {
+                push.push(Reverse((tf.max(t + 1), self.n_refill, (2 * o + k) as u8, own.idx() as u8, pstar)));
+                self.n_refill += 1;
+                self.stats.borrow_mut().refill_scheduled[2 * o + k] += 1;
+            }
+        }
+        self.refill_heap.extend(push);
+    }
+
+    /// EV-19: place a scheduled refill of kind k on `side`, δ ticks from the cleared level toward its own side, if
+    /// that price is strictly inside the current displayed spread.
+    #[allow(clippy::too_many_arguments)]
+    fn place_refill(
+        &mut self,
+        n: u64,
+        i: usize,
+        side: Side,
+        pstar: Price,
+        t: TsNs,
+        v: &BgView,
+        ids: &mut IdAlloc,
+        out: &mut Vec<Inbound>,
+    ) {
+        let k = i % 2;
+        let (Some(bid), Some(ask)) = (v.book.best_displayed(Side::Buy), v.book.best_displayed(Side::Sell)) else {
+            self.stats.borrow_mut().refill_dropped[i] += 1;
+            return;
+        };
+        let b = self.kids.block((1 << 63) | (1 << 62) | n);
+        let d = sample(&self.refill_off_cum[i], u01(b[0])) as i64;
+        let tk = self.tick(pstar);
+        let price = match side {
+            Side::Buy => pstar - d * tk,
+            Side::Sell => pstar + d * tk,
+        };
+        if !(price > bid && price < ask) {
+            self.stats.borrow_mut().refill_dropped[i] += 1;
+            return;
+        }
+        let qty = self.refill_params(i / 2).size[k].values[sample(&self.refill_size_cum[i], u01(b[1]))];
+        let id = ids.next_id();
+        out.push(Self::new_order(id, side, price, qty, Tif::Day, false));
+        self.born(id, side, price, qty, false, price, REFILL_CLS + i, t);
+        self.stats.borrow_mut().refill_placed[i] += 1;
+    }
+
+    /// EV-20: a new best level at `price` on `side` at time t draws its joiners (Poisson count per age bin, uniform
+    /// within the bin).
+    fn new_level(&mut self, side: Side, price: Price, t: TsNs) {
+        let Some(bu) = &self.p.burst else { return };
+        let nl = self.n_level;
+        self.n_level += 1;
+        let rates = &bu.rate[side.idx()];
+        let mut push = Vec::new();
+        let mut c: u64 = 0;
+        for (j, r) in rates.iter().enumerate() {
+            let (lo, hi) = (bu.age_edges[j], bu.age_edges[j + 1]);
+            let m = r * (hi - lo);
+            if m <= 0.0 {
+                continue;
+            }
+            let u = u01(self.kids.block((1 << 63) | (1 << 61) | (nl << 6) | j as u64)[0]);
+            let (mut n, mut pk) = (0u64, libm::exp(-m));
+            let mut cdf = pk;
+            while u > cdf && n < 200 {
+                n += 1;
+                pk *= m / n as f64;
+                cdf += pk;
+            }
+            for i in 0..n {
+                let b = self.kids.block((1 << 63) | (1 << 60) | (nl << 14) | (c + i));
+                let dt = lo + u01(b[0]) * (hi - lo);
+                if let Some(tf) = after(t, dt) {
+                    push.push(Reverse((tf.max(t + 1), self.n_join, side.idx() as u8, price)));
+                    self.n_join += 1;
+                }
+            }
+            c += n;
+        }
+        // EV-21: opposing market orders hitting the level, from their own block range
+        let hrates = &bu.hit_rate[side.idx()];
+        let mut hpush = Vec::new();
+        let mut ch: u64 = 0;
+        for (j, r) in hrates.iter().enumerate() {
+            let (lo, hi) = (bu.age_edges[j], bu.age_edges[j + 1]);
+            let m = r * (hi - lo);
+            if m <= 0.0 {
+                continue;
+            }
+            let u = u01(self.kids.block((1 << 63) | (1 << 58) | (nl << 6) | j as u64)[0]);
+            let (mut n, mut pk) = (0u64, libm::exp(-m));
+            let mut cdf = pk;
+            while u > cdf && n < 200 {
+                n += 1;
+                pk *= m / n as f64;
+                cdf += pk;
+            }
+            for i in 0..n {
+                let b = self.kids.block((1 << 63) | (1 << 57) | (nl << 14) | (ch + i));
+                let dt = lo + u01(b[0]) * (hi - lo);
+                if let Some(tf) = after(t, dt) {
+                    hpush.push(Reverse((tf.max(t + 1), self.n_hit, side.idx() as u8, price)));
+                    self.n_hit += 1;
+                }
+            }
+            ch += n;
+        }
+        let mut st = self.stats.borrow_mut();
+        st.burst_levels += 1;
+        st.burst_scheduled += push.len() as u64;
+        st.hits_scheduled += hpush.len() as u64;
+        drop(st);
+        self.burst_heap.extend(push);
+        self.hit_heap.extend(hpush);
+    }
+
+    /// EV-21: an opposing IOC at the level's price for a share r of its displayed queue, if it is still its side's
+    /// best.
+    #[allow(clippy::too_many_arguments)]
+    fn place_hit(
+        &mut self,
+        n: u64,
+        side: Side,
+        price: Price,
+        v: &BgView,
+        ids: &mut IdAlloc,
+        out: &mut Vec<Inbound>,
+    ) {
+        let disp = v.book.level(side, price).map_or(0, |l| l.disp);
+        if v.book.best_displayed(side) != Some(price) || disp == 0 {
+            self.stats.borrow_mut().hits_dropped += 1;
+            return;
+        }
+        let q = &self.p.burst.as_ref().expect("burst params").hit_r;
+        let x = u01(self.kids.block((1 << 63) | (1 << 56) | n)[0]) * (q.len() - 1) as f64;
+        let j = (x as usize).min(q.len() - 2);
+        let r = (q[j] + (x - j as f64) * (q[j + 1] - q[j])).min(1.0);
+        let qty = ((r * disp as f64).round() as u64).clamp(1, disp);
+        let id = ids.next_id();
+        out.push(Self::new_order(id, side.opposite(), price, qty, Tif::Ioc, false));
+        self.quiet_mkt.insert(id);
+        self.stats.borrow_mut().hits_sent += 1;
+    }
+
+    /// EV-20: place a joiner at `price` if it is still its side's displayed best (and does not cross).
+    #[allow(clippy::too_many_arguments)]
+    fn place_joiner(
+        &mut self,
+        n: u64,
+        side: Side,
+        price: Price,
+        t: TsNs,
+        v: &BgView,
+        ids: &mut IdAlloc,
+        out: &mut Vec<Inbound>,
+    ) {
+        if v.book.best_displayed(side) != Some(price) {
+            self.stats.borrow_mut().burst_dropped += 1;
+            return;
+        }
+        let b = self.kids.block((1 << 63) | (1 << 59) | n);
+        let qty = self.p.burst.as_ref().expect("burst params").size.values[sample(&self.burst_size_cum, u01(b[0]))];
+        let id = ids.next_id();
+        out.push(Self::new_order(id, side, price, qty, Tif::Day, false));
+        self.born(id, side, price, qty, false, price, REFILL_CLS + 4, t);
+        self.quiet.insert(id);
+        self.stats.borrow_mut().burst_placed += 1;
+    }
+
     /// Background orders currently tracked (for tests and diagnostics).
     pub fn n_own(&self) -> usize {
         self.own.len()
@@ -1405,7 +1815,10 @@ impl Background for M1 {
         }
         let planned = self.heap.peek().map(|Reverse((t, _))| (*t).max(now));
         let kid = self.kid_heap.peek().map(|Reverse((t, _, _))| (*t).max(now));
-        [self.due, planned, kid, self.p.season.next_edge(now)].into_iter().flatten().min()
+        let refill = self.refill_heap.peek().map(|Reverse((t, ..))| (*t).max(now));
+        let join = self.burst_heap.peek().map(|Reverse((t, ..))| (*t).max(now));
+        let hit = self.hit_heap.peek().map(|Reverse((t, ..))| (*t).max(now));
+        [self.due, planned, kid, refill, join, hit, self.p.season.next_edge(now)].into_iter().flatten().min()
     }
 
     fn wake(&mut self, t: TsNs, v: &BgView, ids: &mut IdAlloc, out: &mut Vec<Inbound>) {
@@ -1420,6 +1833,45 @@ impl Background for M1 {
                 } else {
                     self.stats.borrow_mut().noop_wakes += 1;
                 }
+                return;
+            }
+        }
+        if let Some(Reverse((th, n, si, price))) = self.hit_heap.peek().copied() {
+            if th <= t {
+                self.hit_heap.pop();
+                let n0 = out.len();
+                if v.session == SessionState::Continuous {
+                    let side = if si == 0 { Side::Buy } else { Side::Sell };
+                    self.place_hit(n, side, price, v, ids, out);
+                }
+                let nn = (out.len() - n0) as u64;
+                self.count(t, nn);
+                return;
+            }
+        }
+        if let Some(Reverse((tj, n, si, price))) = self.burst_heap.peek().copied() {
+            if tj <= t {
+                self.burst_heap.pop();
+                let n0 = out.len();
+                if v.session == SessionState::Continuous {
+                    let side = if si == 0 { Side::Buy } else { Side::Sell };
+                    self.place_joiner(n, side, price, t, v, ids, out);
+                }
+                let nn = (out.len() - n0) as u64;
+                self.count(t, nn);
+                return;
+            }
+        }
+        if let Some(Reverse((tr, n, k, si, pstar))) = self.refill_heap.peek().copied() {
+            if tr <= t {
+                self.refill_heap.pop();
+                let n0 = out.len();
+                if v.session == SessionState::Continuous {
+                    let side = if si == 0 { Side::Buy } else { Side::Sell };
+                    self.place_refill(n, k as usize, side, pstar, t, v, ids, out);
+                }
+                let nn = (out.len() - n0) as u64;
+                self.count(t, nn);
                 return;
             }
         }
@@ -1483,10 +1935,29 @@ impl Background for M1 {
             // displayed quotes exactly as the observer does (AS-30); undecidable at the midpoint → no parent
             let mut mkt: Option<(TsNs, usize)> = None;
             let mut hid: Option<HiddenFills> = None;
+            let quotes = |m: &Option<PublicBook>| {
+                m.as_ref().map_or((None, None), |b| (b.best(Side::Buy).map(|x| x.0), b.best(Side::Sell).map(|x| x.0)))
+            };
+            let q0 = quotes(&self.mirror);
             for e in evs {
                 let Some(m) = mbo_of(&e.ev) else { continue };
                 match m {
                     MdMsg::Add { id, side, price, .. } => {
+                        // EV-20: an add inside the spread opens a new best level
+                        if self.p.burst.is_some() {
+                            let mirror = self.mirror.as_ref().expect("feed mirror");
+                            let inside =
+                                match (mirror.best(side).map(|x| x.0), mirror.best(side.opposite()).map(|x| x.0)) {
+                                    (Some(own), Some(opp)) => match side {
+                                        Side::Buy => price > own && price < opp,
+                                        Side::Sell => price < own && price > opp,
+                                    },
+                                    _ => false,
+                                };
+                            if inside {
+                                self.new_level(side, price, e.ts);
+                            }
+                        }
                         // population: placed 1 … max_dist ticks from the opposite best before the add (as the observer)
                         let mirror = self.mirror.as_ref().expect("feed mirror");
                         let pop = mirror.best(side.opposite()).is_some_and(|(o, _)| {
@@ -1494,7 +1965,7 @@ impl Background for M1 {
                             d >= 1 && d as usize <= self.p.max_dist
                         });
                         self.vis_pop.insert(id, pop);
-                        if pop {
+                        if pop && !self.quiet.remove(&id) {
                             self.spawn(side.idx(), e.ts);
                         }
                     }
@@ -1541,8 +2012,41 @@ impl Background for M1 {
                     mkt = buy.map(|bu| (t, if bu { 4 } else { 5 }));
                 }
             }
+            // EV-21: a batch in which one of our hits executed is not an excitation parent
+            let quiet_batch = !self.quiet_mkt.is_empty()
+                && evs.iter().any(|e| matches!(e.ev, Event::Fill { id, owner: BACKGROUND_OWNER, .. } if self.quiet_mkt.contains(&id)));
+            if quiet_batch {
+                for e in evs {
+                    if let Event::Fill { id, owner: BACKGROUND_OWNER, .. } = e.ev {
+                        self.quiet_mkt.remove(&id);
+                    }
+                }
+            }
             if let Some((t, p)) = mkt {
-                self.spawn(p, t);
+                if !quiet_batch {
+                    self.spawn(p, t);
+                }
+            }
+            // EV-19: a batch that cleared one side's best level and left a gap of ≥ 2 ticks: a market order's
+            // (opener 0, its aggressor side) or, without one, a cancellation's (opener 1)
+            if self.p.refill.is_some() || self.p.refill_cancel.is_some() {
+                if let ((Some(b0), Some(a0)), (Some(b1), Some(a1)), Some(e)) = (q0, quotes(&self.mirror), evs.last()) {
+                    let tk = self.tick(b1.max(1));
+                    let dir = if a1 > a0 && b1 == b0 {
+                        Some((Side::Buy, a0))
+                    } else if b1 < b0 && a1 == a0 {
+                        Some((Side::Sell, b0))
+                    } else {
+                        None
+                    };
+                    if let (true, Some((side, pstar))) = (a1 - b1 >= 2 * tk, dir) {
+                        match mkt {
+                            Some((t, p)) if p == 4 + side.idx() => self.gap(0, side, pstar, t),
+                            None => self.gap(1, side, pstar, e.ts),
+                            _ => {}
+                        }
+                    }
+                }
             }
         }
         for e in evs {
