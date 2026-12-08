@@ -360,12 +360,28 @@ pub struct M1Params {
     /// Level-formation burst (EV-20). Absent = none.
     #[serde(default)]
     pub burst: Option<Burst>,
+    /// M4: level-age multipliers (EV-22). Absent = none.
+    #[serde(default)]
+    pub level_age: Option<LevelAge>,
     /// M2: market-order templates per side and mark state z = spread bin × opposite-queue bin: [r, levels, hidden]
     /// from real aggressor groups (r = visible executed / opposite L1 queue before the group). A template becomes an
     /// IOC order of size round(r · current opposite queue) + hidden (hidden only when levels = 0), limited to
     /// levels − 1 ticks through the opposite best.
     #[serde(default)]
     pub mkt_templates: Option<[Vec<Vec<[f64; 3]>>; 2]>,
+}
+
+/// M4 (Stage 7 increment 7, EV-22): multipliers by the age a of the side's best level (time since its best price
+/// last changed; bins `observe::LA_EDGES_NS`). `join[side][bin]` multiplies the intensity of displayed adds at offset
+/// 0 (joins at the best): the ADD rate becomes μ · (1 + p₀ (g − 1)) and the offset law gives δ = 0 weight g, p₀ its
+/// probability under the current truncated law. `cancel[side][bin]` multiplies the planned hazard of the background's
+/// displayed orders at the best, with r(z) (`Cancel::best`). Real levels churn when young and settle when old: about
+/// 4× the joins and cancels per order below 10 ms and 0.3–0.5× after 10 s, relative to M3qdr.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LevelAge {
+    pub join: [Vec<f64>; 2],
+    pub cancel: [Vec<f64>; 2],
 }
 
 fn check_probs(name: &str, p: &[f64]) -> Result<(), String> {
@@ -522,6 +538,18 @@ impl M1Params {
             }
             if h.alpha.iter().flatten().flatten().any(|x| !(x.is_finite() && *x >= 0.0)) {
                 return Err("m1: hawkes.alpha must be finite and non-negative".into());
+            }
+        }
+        if let Some(la) = &self.level_age {
+            if c.best.is_none() {
+                return Err("m1: level_age needs cancel.best".into());
+            }
+            for s in 0..2 {
+                check_rates("level_age.join", &la.join[s], observe::N_LA)?;
+                check_rates("level_age.cancel", &la.cancel[s], observe::N_LA)?;
+                if la.join[s].iter().chain(&la.cancel[s]).any(|x| *x <= 0.0) {
+                    return Err("m1: level_age multipliers must be positive".into());
+                }
             }
         }
         if let Some(bu) = &self.burst {
@@ -743,7 +771,7 @@ pub struct M1 {
     mid_dir: i8,
     wr: [Vec<f64>; 2],
     /// Own displayed orders at each side's best and their z (M2 modulation).
-    at_best: [FxHashMap<OrderId, u8>; 2],
+    at_best: [FxHashMap<OrderId, u16>; 2],
     /// Distance covariate: the best each side's away multipliers were set against, and orders registered since.
     away_best: [Option<Price>; 2],
     away_new: [Vec<OrderId>; 2],
@@ -776,6 +804,9 @@ pub struct M1 {
     /// Population flag of every visible order (parents of M3 are population adds and cancels).
     vis_pop: FxHashMap<OrderId, bool>,
     last_best: [Option<Price>; 2],
+    /// M4: best price per side and when it became the best.
+    lpx: [Option<Price>; 2],
+    lt0: [TsNs; 2],
     own: FxHashMap<OrderId, Own>,
     by_ref: [BTreeMap<Price, Vec<OrderId>>; 2],
     pos: FxHashMap<OrderId, usize>,
@@ -884,6 +915,8 @@ impl M1 {
             n_join: 0,
             vis_pop: FxHashMap::default(),
             last_best: [None, None],
+            lpx: [None, None],
+            lt0: [0, 0],
             own: FxHashMap::default(),
             by_ref: [BTreeMap::new(), BTreeMap::new()],
             pos: FxHashMap::default(),
@@ -1021,6 +1054,16 @@ impl M1 {
                 }
             }
         }
+        if self.p.level_age.is_some() {
+            self.level_age(t, v);
+            for side in [Side::Buy, Side::Sell] {
+                let g = self.join_mult(side, t);
+                if g != 1.0 {
+                    let p0 = self.p_join(side, v);
+                    self.w[side.idx()] *= 1.0 + p0 * (g - 1.0);
+                }
+            }
+        }
         let mut tot: f64 = self.w.iter().sum();
         for k in 0..2 {
             for (b, n) in self.dcount[k].iter().enumerate() {
@@ -1035,10 +1078,13 @@ impl M1 {
     /// M2: set the at-best multipliers of the own displayed orders at each side's best (and back to 1 for those that
     /// left it), rescheduling their planned cancels from the budget left (exact for a piecewise-constant multiplier).
     fn modulate(&mut self, t: TsNs, v: &BgView) {
+        self.level_age(t, v);
         let Some(bm) = self.p.cancel.best.clone() else { return };
         for side in [Side::Buy, Side::Sell] {
             let k = side.idx();
-            let mut now: FxHashMap<OrderId, u8> = FxHashMap::default();
+            let lab = self.la_bin(side, t);
+            let kla = self.p.level_age.as_ref().map_or(1.0, |la| la.cancel[k][lab]);
+            let mut now: FxHashMap<OrderId, u16> = FxHashMap::default();
             if let Some(best) = v.book.best_displayed(side) {
                 let l = v.book.level(side, best).expect("best level");
                 let n =
@@ -1056,7 +1102,8 @@ impl M1 {
                     for node in v.book.queue_nodes(side, best, class) {
                         if node.owner == BACKGROUND_OWNER && self.own.contains_key(&node.id) {
                             let zp = observe::queue_third(r, n) * observe::N_IMB + ib;
-                            now.insert(node.id, if sized { zp * observe::N_SIZE + sb } else { zp } as u8);
+                            let z = if sized { zp * observe::N_SIZE + sb } else { zp };
+                            now.insert(node.id, (z * observe::N_LA + lab) as u16);
                         }
                         r += 1;
                     }
@@ -1070,7 +1117,7 @@ impl M1 {
             }
             for (id, z) in &now {
                 if old.get(id) != Some(z) {
-                    self.set_state(*id, true, bm.mult[k][*z as usize], t);
+                    self.set_state(*id, true, bm.mult[k][*z as usize / observe::N_LA] * kla, t);
                 }
             }
             self.at_best[k] = now;
@@ -1102,6 +1149,94 @@ impl M1 {
                     }
                 }
             }
+        }
+    }
+
+    /// M4: note a change of a side's best price (its level age restarts at `t`).
+    fn level_age(&mut self, t: TsNs, v: &BgView) {
+        for side in [Side::Buy, Side::Sell] {
+            let b = v.book.best_displayed(side);
+            if b != self.lpx[side.idx()] {
+                self.lpx[side.idx()] = b;
+                self.lt0[side.idx()] = t;
+            }
+        }
+    }
+
+    /// M4: level-age bin of a side's best at `t` (0 without level-age parameters).
+    fn la_bin(&self, side: Side, t: TsNs) -> usize {
+        if self.p.level_age.is_none() {
+            return 0;
+        }
+        observe::la_bin(t - self.lt0[side.idx()])
+    }
+
+    /// M4: the join multiplier g of a side at `t` (1 without level-age parameters or with the side empty).
+    fn join_mult(&self, side: Side, t: TsNs) -> f64 {
+        match (&self.p.level_age, self.lpx[side.idx()]) {
+            (Some(la), Some(_)) => la.join[side.idx()][self.la_bin(side, t)],
+            _ => 1.0,
+        }
+    }
+
+    /// M4: next time a side's level age crosses a bin edge.
+    fn la_next_edge(&self, now: TsNs) -> Option<TsNs> {
+        self.p.level_age.as_ref()?;
+        [Side::Buy, Side::Sell]
+            .into_iter()
+            .filter(|s| self.lpx[s.idx()].is_some())
+            .filter_map(|s| {
+                let a = now - self.lt0[s.idx()];
+                observe::LA_EDGES_NS.iter().find(|e| **e > a).map(|e| self.lt0[s.idx()] + e)
+            })
+            .min()
+    }
+
+    /// The ADD offset law of a side in the current state: (cumulative law, first admissible index, offset of index
+    /// 0, whether the own side has a displayed best).
+    fn add_law(&self, side: Side, v: &BgView) -> Option<(&[f64], usize, i32, bool)> {
+        let k = side.idx();
+        let opp = v.book.best_displayed(side.opposite());
+        let own_disp = v.book.best_displayed(side);
+        let ob = own_disp.or(self.last_best[k])?;
+        let tk = self.tick(ob);
+        let lo = self.p.off_lo;
+        let dmin = opp.map_or(lo, |o| {
+            let s = (match side {
+                Side::Buy => (o - ob) / tk,
+                Side::Sell => (ob - o) / tk,
+            }) as i32;
+            lo.max(1 - s)
+        });
+        let cum: &[f64] = match (&self.off_cond_cum, own_disp, opp) {
+            (Some(oc), Some(_), Some(o)) => {
+                let s = match side {
+                    Side::Buy => (o - ob) / tk,
+                    Side::Sell => (ob - o) / tk,
+                };
+                let qn = v.book.level(side, ob).map_or(0, |l| l.disp);
+                let z = spread_bin(Some(s), &self.p.spread_edges) * (self.p.queue_edges.len() + 1)
+                    + self.p.queue_edges.partition_point(|e| *e <= qn);
+                &oc[k][z]
+            }
+            _ => &self.off_cum[k],
+        };
+        Some((cum, (dmin - lo).max(0) as usize, lo, own_disp.is_some()))
+    }
+
+    /// M4: probability of offset 0 under a side's current ADD law (0 if inadmissible).
+    fn p_join(&self, side: Side, v: &BgView) -> f64 {
+        let Some((cum, j0, lo, own)) = self.add_law(side, v) else { return 0.0 };
+        let jz = (-lo) as usize;
+        if !own || jz < j0 || jz >= cum.len() {
+            return 0.0;
+        }
+        let at = |j: usize| if j == 0 { 0.0 } else { cum[j - 1] };
+        let tot = cum[cum.len() - 1] - at(j0);
+        if tot <= 0.0 {
+            0.0
+        } else {
+            (cum[jz] - at(jz)) / tot
         }
     }
 
@@ -1278,30 +1413,29 @@ impl M1 {
                     return;
                 };
                 let tk = self.tick(ob);
-                let lo = self.p.off_lo;
-                let dmin = opp.map_or(lo, |o| {
-                    let s = (match side {
-                        Side::Buy => (o - ob) / tk,
-                        Side::Sell => (ob - o) / tk,
-                    }) as i32;
-                    lo.max(1 - s)
-                });
-                // M2: the offset law of the current mark state (spread bin × own-queue bin) on a two-sided book
-                let cum = match (&self.off_cond_cum, own_disp, opp) {
-                    (Some(oc), Some(_), Some(o)) => {
-                        let s = match side {
-                            Side::Buy => (o - ob) / tk,
-                            Side::Sell => (ob - o) / tk,
-                        };
-                        let qn = v.book.level(side, ob).map_or(0, |l| l.disp);
-                        let z = spread_bin(Some(s), &self.p.spread_edges) * (self.p.queue_edges.len() + 1)
-                            + self.p.queue_edges.partition_point(|e| *e <= qn);
-                        &oc[k][z]
-                    }
-                    _ => &self.off_cum[k],
+                let g = self.join_mult(side, t);
+                let Some((cum, j0, lo, _)) = self.add_law(side, v) else {
+                    self.stats.borrow_mut().no_reference += 1;
+                    return;
                 };
                 let n = cum.len();
-                let Some(j) = sample_range(cum, (dmin - lo).max(0) as usize, n - 1, u01(b[1])) else {
+                let jz = (-lo) as usize;
+                let drawn = if g == 1.0 || own_disp.is_none() || jz < j0 || jz >= n {
+                    sample_range(cum, j0, n - 1, u01(b[1]))
+                } else {
+                    // M4: offset 0 weighted by g
+                    let at = |j: usize| if j == 0 { 0.0 } else { cum[j - 1] };
+                    let (a, z, bb) = (at(jz) - at(j0), cum[jz] - at(jz), cum[n - 1] - cum[jz]);
+                    let x = u01(b[1]) * (a + g * z + bb);
+                    if x < a {
+                        sample_range(cum, j0, jz - 1, x / a)
+                    } else if x < a + g * z || bb <= 0.0 {
+                        Some(jz)
+                    } else {
+                        sample_range(cum, jz + 1, n - 1, ((x - a - g * z) / bb).min(1.0))
+                    }
+                };
+                let Some(j) = drawn else {
                     self.stats.borrow_mut().trunc_empty += 1;
                     return;
                 };
@@ -1727,15 +1861,7 @@ impl M1 {
     /// EV-21: an opposing IOC at the level's price for a share r of its displayed queue, if it is still its side's
     /// best.
     #[allow(clippy::too_many_arguments)]
-    fn place_hit(
-        &mut self,
-        n: u64,
-        side: Side,
-        price: Price,
-        v: &BgView,
-        ids: &mut IdAlloc,
-        out: &mut Vec<Inbound>,
-    ) {
+    fn place_hit(&mut self, n: u64, side: Side, price: Price, v: &BgView, ids: &mut IdAlloc, out: &mut Vec<Inbound>) {
         let disp = v.book.level(side, price).map_or(0, |l| l.disp);
         if v.book.best_displayed(side) != Some(price) || disp == 0 {
             self.stats.borrow_mut().hits_dropped += 1;
@@ -1818,7 +1944,8 @@ impl Background for M1 {
         let refill = self.refill_heap.peek().map(|Reverse((t, ..))| (*t).max(now));
         let join = self.burst_heap.peek().map(|Reverse((t, ..))| (*t).max(now));
         let hit = self.hit_heap.peek().map(|Reverse((t, ..))| (*t).max(now));
-        [self.due, planned, kid, refill, join, hit, self.p.season.next_edge(now)].into_iter().flatten().min()
+        let la = self.la_next_edge(now);
+        [self.due, planned, kid, refill, join, hit, la, self.p.season.next_edge(now)].into_iter().flatten().min()
     }
 
     fn wake(&mut self, t: TsNs, v: &BgView, ids: &mut IdAlloc, out: &mut Vec<Inbound>) {
@@ -2014,7 +2141,9 @@ impl Background for M1 {
             }
             // EV-21: a batch in which one of our hits executed is not an excitation parent
             let quiet_batch = !self.quiet_mkt.is_empty()
-                && evs.iter().any(|e| matches!(e.ev, Event::Fill { id, owner: BACKGROUND_OWNER, .. } if self.quiet_mkt.contains(&id)));
+                && evs.iter().any(
+                    |e| matches!(e.ev, Event::Fill { id, owner: BACKGROUND_OWNER, .. } if self.quiet_mkt.contains(&id)),
+                );
             if quiet_batch {
                 for e in evs {
                     if let Event::Fill { id, owner: BACKGROUND_OWNER, .. } = e.ev {

@@ -99,6 +99,7 @@ fn params() -> M1Params {
         refill: None,
         refill_cancel: None,
         burst: None,
+        level_age: None,
     }
 }
 
@@ -1092,7 +1093,10 @@ fn m1_13_refill_and_burst() {
     assert!((1.6..2.6).contains(&m), "joiners per level within 0.1 ms: {m} (expected about 2)");
     // EV-21 hits: scheduled at their rate per level, sent unless the level has gone, not excitation parents
     let h = s.hits_scheduled as f64 / s.burst_levels as f64;
-    eprintln!("m1_13: hits scheduled {} sent {} dropped {} ({h:.3} per level)", s.hits_scheduled, s.hits_sent, s.hits_dropped);
+    eprintln!(
+        "m1_13: hits scheduled {} sent {} dropped {} ({h:.3} per level)",
+        s.hits_scheduled, s.hits_sent, s.hits_dropped
+    );
     assert!((0.35..0.55).contains(&h), "hits per level {h} (expected 0.45)");
     assert!(s.hits_sent > 0 && s.hits_sent + s.hits_dropped == s.hits_scheduled);
     let mut np = 0u64;
@@ -1102,7 +1106,55 @@ fn m1_13_refill_and_burst() {
         }
     }
     // every population event is a parent except the quiet joiners and the hits
-    assert_eq!(s.parents + s.burst_placed + s.hits_sent, np, "parents {} joiners {} hits {}", s.parents, s.burst_placed, s.hits_sent);
+    assert_eq!(
+        s.parents + s.burst_placed + s.hits_sent,
+        np,
+        "parents {} joiners {} hits {}",
+        s.parents,
+        s.burst_placed,
+        s.hits_sent
+    );
     let again = free_run(p, 21, Who::Nobody, 1800);
     assert_eq!(r.obs.sink.flow, again.obs.sink.flow, "deterministic");
+}
+
+/// M1-14 (M4, level age): validation; the join multiplier g raises the joins at the best per second and the cancel
+/// multiplier k the cancels per order-second at the best, both measured with the observer's level-age exposure; the
+/// run is deterministic.
+#[test]
+fn m1_14_level_age() {
+    let mut p = params();
+    // an age-flat hazard at the best, so that the cancels per order-second at the best are h · k whatever the ages
+    let best: Vec<Vec<f64>> = p.cancel.planned[0].iter().map(|c| vec![0.3; c.len()]).collect();
+    p.cancel.best = Some(BestMult { planned: [best.clone(), best], mult: [vec![1.0; N_ZP], vec![1.0; N_ZP]] });
+    let one = [vec![1.0; N_LA], vec![1.0; N_LA]];
+    let mut bad = params();
+    bad.level_age = Some(LevelAge { join: one.clone(), cancel: one.clone() });
+    assert!(bad.validate().is_err(), "level_age needs cancel.best");
+    let mut bad = p.clone();
+    bad.level_age = Some(LevelAge { join: [vec![1.0; 3], vec![1.0; N_LA]], cancel: one.clone() });
+    assert!(bad.validate().is_err(), "one multiplier per level-age bin");
+    let rates = |q: &M1Params, seed: u64| {
+        let r = free_run(q.clone(), seed, Who::Nobody, 1200);
+        assert_eq!(r.obs.counts.anomalies, 0);
+        let x = &r.obs.exposure;
+        let (secs, osecs): (f64, f64) = (x.la_secs.iter().flatten().sum(), x.la_osecs.iter().flatten().sum());
+        let f = &r.obs.sink.flow;
+        let joins = f.iter().filter(|w| w.kind == ADD && w.off == Some(0)).count() as f64;
+        let cancels = f.iter().filter(|w| w.kind == CANCEL && w.off == Some(0)).count() as f64;
+        (joins / secs, cancels / osecs, r.stats.clone())
+    };
+    let (j0, c0, _) = rates(&p, 61);
+    let mut pg = p.clone();
+    pg.level_age = Some(LevelAge { join: [vec![4.0; N_LA], vec![4.0; N_LA]], cancel: one.clone() });
+    pg.validate().unwrap();
+    let (j1, _, s1) = rates(&pg, 61);
+    let mut pk = p.clone();
+    pk.level_age = Some(LevelAge { join: one.clone(), cancel: [vec![3.0; N_LA], vec![3.0; N_LA]] });
+    let (_, c2, _) = rates(&pk, 61);
+    eprintln!("m1_14: joins/s {j0:.2} → {j1:.2} (g 4); cancels per order-second at the best {c0:.3} → {c2:.3} (k 3)");
+    assert!((2.0..6.0).contains(&(j1 / j0)), "joins follow g: {}", j1 / j0);
+    assert!((2.4..3.8).contains(&(c2 / c0)), "best cancels follow k: {}", c2 / c0);
+    let (j1b, _, s1b) = rates(&pg, 61);
+    assert_eq!((j1, s1.events), (j1b, s1b.events), "deterministic");
 }

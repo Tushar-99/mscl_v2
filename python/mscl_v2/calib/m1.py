@@ -1547,3 +1547,50 @@ def lone_oe(stats: list[dict], params: dict) -> dict:
                 "cancels_other": int(NA - NL), "oe_other": float(oe_o), "ratio": float(oe_l / oe_o),
                 "lone_exposure_share": float(S["E_lone"][k][:, m].sum() / max(S["E_all"][k][:, m].sum(), 1e-12))}
     return out
+
+
+LA_EDGES = np.array([1e-3, 1e-2, 0.1, 0.3, 1.0, 3.0, 10.0])  # level-age bins (s), `observe::LA_EDGES_NS`
+N_LA = len(LA_EDGES) + 1
+
+
+def la_stats(u: Unit) -> dict:
+    """Level-age statistics of one unit (Stage 7 increment 7, M4): per side and level-age bin (time since the side's
+    best price last changed, as the observer defines it), the joins at the best (displayed adds at offset 0, replaces
+    included), the cancels at the best (full cancels and replaces of displayed orders), the seconds with the side
+    non-empty and the visible-order-seconds at the best (`Exposure.la_secs` / `la_osecs`)."""
+    x = u.summary["exposure"]
+    if "la_secs" not in x:
+        raise ValueError(f"{u.stem}: observer without la_secs")
+    f = u.flow
+    ts = f["ts"].astype(np.int64)
+    w = (ts >= u.t0) & (ts < u.t1)
+    out = {"joins": np.zeros((2, N_LA)), "cancels": np.zeros((2, N_LA)),
+           "secs": np.array([x["la_secs"][k] for k in range(2)], dtype=float),
+           "osecs": np.array([x["la_osecs"][k] for k in range(2)], dtype=float)}
+    for k, (sg, col) in enumerate([(1, "bid"), (-1, "ask")]):
+        b = np.nan_to_num(f[col].astype(float), nan=-1.0)  # best before each row
+        chg = np.where(b[1:] != b[:-1])[0]  # row i changed the best (seen before row i + 1)
+        rows = np.arange(len(ts))
+        pos = np.searchsorted(chg, rows - 1, side="right") - 1
+        t0 = np.where(pos >= 0, ts[chg[np.maximum(pos, 0)]], ts[0])
+        lab = np.searchsorted(LA_EDGES, (ts - t0) / NS, side="right")
+        at = w & (f["side"] == sg) & (f["off"] == 0)
+        for key, kind in (("joins", ADD), ("cancels", CANCEL)):
+            m = at & (f["kind"] == kind)
+            np.add.at(out[key][k], lab[m], 1)
+    return out
+
+
+def la_ratio(real: list[dict], sim: list[dict], min_events: int = 30) -> dict:
+    """One indirect-inference step for the level-age multipliers: per side and bin, the real rate over the simulated
+    rate, joins per second and cancels per order-second at the best (bins with fewer than `min_events` real or
+    simulated events take 1)."""
+    R = {k: sum(s[k] for s in real) for k in ("joins", "cancels", "secs", "osecs")}
+    S = {k: sum(s[k] for s in sim) for k in ("joins", "cancels", "secs", "osecs")}
+    out = {}
+    for name, num, den in (("join", "joins", "secs"), ("cancel", "cancels", "osecs")):
+        r = np.ones((2, N_LA))
+        ok = (R[num] >= min_events) & (S[num] >= min_events) & (R[den] > 0) & (S[den] > 0)
+        r[ok] = (R[num][ok] / R[den][ok]) / (S[num][ok] / S[den][ok])
+        out[name] = r
+    return out

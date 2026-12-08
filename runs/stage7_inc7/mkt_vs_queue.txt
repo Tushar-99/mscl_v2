@@ -1,0 +1,6 @@
+INTC
+  real/INTC  MKT  7207  opp queue q25/50/75    229    660   1687  executed    54   100    206  r median 0.25  clears (r ≥ 1) 0.31  queue ≤ 200 sh 0.23
+  simr_INTC  MKT  7833  opp queue q25/50/75    700   1500   2499  executed    89   100    300  r median 0.11  clears (r ≥ 1) 0.10  queue ≤ 200 sh 0.07
+AMD
+  real/AMD   MKT 15742  opp queue q25/50/75    200    500   1100  executed    69   100    303  r median 0.50  clears (r ≥ 1) 0.37  queue ≤ 200 sh 0.29
+  simr_AMD   MKT 17460  opp queue q25/50/75    868   2136   4141  executed    87   100    300  r median 0.08  clears (r ≥ 1) 0.11  queue ≤ 200 sh 0.07

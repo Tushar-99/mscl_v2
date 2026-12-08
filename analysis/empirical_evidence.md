@@ -414,3 +414,28 @@ EV-20 burst (m3qdrc1rb), seed 3 (`runs/stage7_inc6/`):
 
 **Consequence.** Adds and cancels at the best must depend on the level's age, jointly, not through a separate
 joiner burst on top of state-only rates.
+
+## EV-23 Real best levels churn when young and settle when old, but matching that by level age does not fix level life (Stage 7 increment 7)
+
+Real ÷ simulated rates by level age (time since the side's best price last changed), INTC / AMD, 30 Dec 2019, bid
+side, M3qdr + capped prior + refill. The ask side is alike.
+
+| Level age | < 1 ms | 1–10 ms | 10–100 ms | 0.1–0.3 s | 0.3–1 s | 1–3 s | 3–10 s | ≥ 10 s |
+|---|---|---|---|---|---|---|---|---|
+| Joins per second, INTC | 4.67 | 1.74 | 1.44 | 1.25 | 0.75 | 0.65 | 0.59 | 0.50 |
+| Cancels per order-second, INTC | 3.69 | 3.51 | 1.35 | 1.09 | 0.68 | 0.54 | 0.43 | 0.29 |
+| Joins per second, AMD | 3.94 | 3.55 | 1.55 | 1.07 | 0.78 | 0.72 | 0.59 | 0.44 |
+| Cancels per order-second, AMD | 4.57 | 3.45 | 1.78 | 1.29 | 0.93 | 0.78 | 0.58 | 0.42 |
+
+* **Young levels.** The cancel excess below 10 ms is mostly composition: real young levels hold many fleeting joiners.
+  A per-order multiplier also hits the level's creator, whose hazard by its own age already holds that. Applied to
+  all best orders (M4, multipliers iterated to the real rates), levels die in milliseconds: median life 5 ms
+  (INTC) and 1 ms (AMD), against 1.67 s and 0.49 s real.
+* **Restricted to ages ≥ 10 ms, on top of the β-scaled burst.** After five damped steps the rates match by level age
+  (cancel ratios 0.9–1.1, joins 0.7–1.0). Level life is still wrong, and further from real than the burst alone:
+  * INTC: 442 levels against 3 009 real, median life 7.7 s against 1.7 s;
+  * AMD: 3 018 against 8 793, 0.68 s against 0.49 s, upper quartile 4.8 s against 2.2 s.
+
+**Consequence.** The add and cancel rates at the best, conditioned on level age, do not determine level formation and
+death. The missing piece is in how queues are depleted (executions against thin queues, cancellation sizes), not in
+level age.

@@ -223,6 +223,12 @@ pub struct Exposure {
     /// visible order), same index (Stage 7 increment 6: is the cancellation of lone best orders mispredicted?).
     #[serde(default)]
     pub pop_best_lone: [Vec<f64>; 2],
+    /// Seconds with a non-empty side by level-age bin (`la_bin` of the time since the side's best price last
+    /// changed), and visible-order-seconds at that best (Stage 7 increment 7, M4).
+    #[serde(default)]
+    pub la_secs: [Vec<f64>; 2],
+    #[serde(default)]
+    pub la_osecs: [Vec<f64>; 2],
     /// Order-seconds of P **behind** the same-side best by birth class × age bin × distance bin (`dist_bin` of the
     /// ticks behind the best), index (class · AGE_EDGES_NS.len() + age bin) · N_DIST + bin: the joint exposure of the
     /// distance covariate of cancellation away from the best (Stage 7 increment 3).
@@ -289,6 +295,18 @@ pub const N_SIZE: usize = SIZE_EDGES.len() + 1;
 pub const N_ZP: usize = 3 * N_IMB;
 /// Full at-best covariate z = (queue third · N_IMB + imbalance bin) · N_SIZE + size bin.
 pub const N_Z: usize = N_ZP * N_SIZE;
+
+/// Level-age bins (ns): the time since the side's best price last changed; bin j = [e_{j−1}, e_j), the last open:
+/// < 1 ms, 1–10 ms, 10–100 ms, 0.1–0.3 s, 0.3–1 s, 1–3 s, 3–10 s, ≥ 10 s (Stage 7 increment 7, M4).
+pub const LA_EDGES_NS: [TsNs; 7] =
+    [1_000_000, 10_000_000, 100_000_000, 300_000_000, 1_000_000_000, 3_000_000_000, 10_000_000_000];
+pub const N_LA: usize = LA_EDGES_NS.len() + 1;
+
+/// Level-age bin of an age `a` (ns).
+#[inline]
+pub fn la_bin(a: TsNs) -> usize {
+    LA_EDGES_NS.partition_point(|e| *e <= a)
+}
 
 /// Distance bins behind the same-side best (ticks ≥ 1): 1, 2, 3–4, 5–9, 10–19, 20–49, ≥ 50.
 pub const DIST_EDGES: [i32; 6] = [2, 3, 5, 10, 20, 50];
@@ -452,6 +470,9 @@ pub struct FlowObserver<S: ObsSink> {
     apop: [FxHashMap<OrderId, (TsNs, u8, Price)>; 2],
     abest: [Option<Price>; 2],
     aseg: [TsNs; 2],
+    /// Best price per side and when it became the best (level age, M4).
+    lpx: [Option<Price>; 2],
+    lt0: [TsNs; 2],
 }
 
 /// Order-seconds of population levels (from the best outward) by distance from the opposite best `o`.
@@ -494,6 +515,8 @@ impl<S: ObsSink> FlowObserver<S> {
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
             ],
+            la_secs: [vec![0.0; N_LA], vec![0.0; N_LA]],
+            la_osecs: [vec![0.0; N_LA], vec![0.0; N_LA]],
             pop_best_lone: [
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
                 vec![0.0; N_CLASS * AGE_EDGES_NS.len() * N_Z],
@@ -534,6 +557,8 @@ impl<S: ObsSink> FlowObserver<S> {
             apop: [FxHashMap::default(), FxHashMap::default()],
             abest: [None, None],
             aseg: [0, 0],
+            lpx: [None, None],
+            lt0: [0, 0],
         }
     }
 
@@ -776,6 +801,29 @@ impl<S: ObsSink> FlowObserver<S> {
 
     fn accumulate(&mut self, lo: TsNs, hi: TsNs) {
         let dt = (hi - lo) as f64 * 1e-9;
+        // level age: a side's best changed with the message at `lo`
+        for side in [Side::Buy, Side::Sell] {
+            let k = side.idx();
+            let b = self.book.best(side).map(|x| x.0);
+            if b != self.lpx[k] {
+                self.lpx[k] = b;
+                self.lt0[k] = lo;
+            }
+            if b.is_none() {
+                continue;
+            }
+            let (mut a0, a1) = (lo - self.lt0[k], hi - self.lt0[k]);
+            let mut j = la_bin(a0);
+            let x = &mut self.exposure;
+            while a0 < a1 {
+                let end = if j < LA_EDGES_NS.len() { LA_EDGES_NS[j].min(a1) } else { a1 };
+                let d = (end - a0) as f64 * 1e-9;
+                x.la_secs[k][j] += d;
+                x.la_osecs[k][j] += d * self.bn[k] as f64;
+                a0 = end;
+                j += 1;
+            }
+        }
         // joint at-best exposure by birth class × age bin × (queue third, imbalance)
         for side in [Side::Buy, Side::Sell] {
             let k = side.idx();
