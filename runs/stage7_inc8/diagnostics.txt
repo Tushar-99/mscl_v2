@@ -1,0 +1,22 @@
+INTC
+  real/INTC  best changes   6018  better 0.50  by MKT 0.37  by cancel 0.13  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simplain_INTC best changes   5707  better 0.50  by MKT 0.15  by cancel 0.35  other 0.00 | queue before MKT depletion median 298 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm5_INTC best changes   9492  better 0.50  by MKT 0.25  by cancel 0.25  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm5c90_INTC best changes  10706  better 0.50  by MKT 0.17  by cancel 0.33  other 0.00 | queue before MKT depletion median 199 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm5c90m_INTC best changes   9026  better 0.50  by MKT 0.15  by cancel 0.35  other 0.00 | queue before MKT depletion median 199 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+AMD
+  real/AMD   best changes  17552  better 0.50  by MKT 0.33  by cancel 0.17  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simplain_AMD best changes  10361  better 0.50  by MKT 0.14  by cancel 0.36  other 0.00 | queue before MKT depletion median 376 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm5c90_AMD best changes  23154  better 0.50  by MKT 0.16  by cancel 0.34  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm5c90m_AMD best changes  23479  better 0.50  by MKT 0.13  by cancel 0.37  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+INTC
+  real/INTC  MKT  7207  opp queue q25/50/75    229    660   1687  executed    54   100    206  r median 0.25  clears (r ≥ 1) 0.31  queue ≤ 200 sh 0.23
+  simplain_INTC MKT  7800  opp queue q25/50/75    610   1400   2462  executed    90   100    300  r median 0.12  clears (r ≥ 1) 0.11  queue ≤ 200 sh 0.07
+  simm5_INTC MKT 11555  opp queue q25/50/75    300    636   1976  executed    78   100    272  r median 0.21  clears (r ≥ 1) 0.20  queue ≤ 200 sh 0.19
+  simm5c90_INTC MKT  8415  opp queue q25/50/75    288    600   1562  executed    76   100    229  r median 0.23  clears (r ≥ 1) 0.22  queue ≤ 200 sh 0.21
+  simm5c90m_INTC MKT  7147  opp queue q25/50/75    300    700   2064  executed    77   100    266  r median 0.20  clears (r ≥ 1) 0.19  queue ≤ 200 sh 0.18
+AMD
+  real/AMD   MKT 15742  opp queue q25/50/75    200    500   1100  executed    69   100    303  r median 0.50  clears (r ≥ 1) 0.37  queue ≤ 200 sh 0.29
+  simplain_AMD MKT 17639  opp queue q25/50/75   1232   2969   5045  executed    93   100    325  r median 0.06  clears (r ≥ 1) 0.08  queue ≤ 200 sh 0.05
+  simm5c90_AMD MKT 34330  opp queue q25/50/75    900   3950   6122  executed    84   100    300  r median 0.05  clears (r ≥ 1) 0.11  queue ≤ 200 sh 0.09
+  simm5c90m_AMD MKT 19584  opp queue q25/50/75    500   2000   4722  executed    80   100    300  r median 0.09  clears (r ≥ 1) 0.15  queue ≤ 200 sh 0.13

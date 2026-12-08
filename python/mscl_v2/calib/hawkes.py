@@ -27,6 +27,7 @@ from numba import njit
 from ..bench.tables import ADD, CANCEL, MKT, NS
 from . import m1
 
+RHO_PRIOR = 5.0  # M5: pseudo-children shrinking each cell's excitation multiplier toward its current level
 DECAYS = np.array([1e5, 1e4, 1e3, 1e2, 1e1, 1.0])  # ω (1/s): mean delays 10 µs, 100 µs, 1 ms, 10 ms, 0.1 s, 1 s
 N_CHILD, N_PARENT = 4, 6  # children: ADD b, ADD a, MKT buy, MKT sell; parents: ADD b, ADD a, CAN b, CAN a, MKT buy, MKT sell
 CHILD_OF_PARENT = np.array([0, 1, -1, -1, 2, 3])  # parent type → child type (cancels are not children)
@@ -81,12 +82,47 @@ def day_den(ev: dict) -> np.ndarray:
 
 
 @njit(cache=True, nogil=True)
-def _estep(ts, ptype, ctype, cell, sbin, base, alpha, omega):
+def _kernel_by_cell(ts, ptype, cell, omega, t1, npar, ncell):
+    """M5: I[p, m, x] = ∫ 1{x_t = x} ω_m Σ_{parents j of type p, t_j < t} exp(−ω_m (t − t_j)) dt over [ts[0], t1]: the
+    excitation exposure by state cell. The state between rows k and k + 1 is the cell of row k + 1 (state before it);
+    after the last row, the last row's cell. Σ_x I equals `_den` up to the parents of the last timestamp."""
+    nm = len(omega)
+    I = np.zeros((npar, nm, ncell))
+    R = np.zeros((npar, nm))
+    n = len(ts)
+    for k in range(n):
+        p = ptype[k]
+        if p >= 0:
+            for m in range(nm):
+                R[p, m] += 1.0
+        t_next = ts[k + 1] if k + 1 < n else t1
+        x = cell[k + 1] if k + 1 < n else cell[k]
+        dt = (t_next - ts[k]) * 1e-9
+        if dt > 0:
+            for m in range(nm):
+                f = np.exp(-omega[m] * dt)
+                for q in range(npar):
+                    if R[q, m] > 0:
+                        I[q, m, x] += R[q, m] * (1.0 - f)
+                        R[q, m] *= f
+    return I
+
+
+def day_kernel(ev: dict, ncell: int) -> np.ndarray:
+    """`_kernel_by_cell` of one day, computed once and kept in the event dict."""
+    if "kcell" not in ev or ev["kcell"].shape[2] != ncell:
+        ev["kcell"] = _kernel_by_cell(ev["ts"], ev["ptype"], ev["cell"], DECAYS, ev["t1"], N_PARENT, ncell)
+    return ev["kcell"]
+
+
+@njit(cache=True, nogil=True)
+def _estep(ts, ptype, ctype, cell, sbin, base, alpha, omega, rho):
     """One pass: baseline responsibilities by (child type, cell, bin), α numerators and Σ log λ. One exp per decay
     and timestamp gap (2.9× faster than one per (parent, decay) on Haswell, same values bit for bit)."""
     nc, ncell, nb = base.shape
     npar, nm = alpha.shape[1], alpha.shape[2]
     pi0 = np.zeros((nc, ncell, nb))
+    exc = np.zeros((nc, ncell))
     num = np.zeros((nc, npar, nm))
     R = np.zeros((npar, nm))
     e = np.zeros(nm)
@@ -114,14 +150,16 @@ def _estep(ts, ptype, ctype, cell, sbin, base, alpha, omega):
             if c >= 0:
                 b0 = base[c, cell[j], sbin[j]]
                 lam = b0
+                r_c = rho[c, cell[j]]
                 for p in range(npar):
                     for m in range(nm):
-                        x = alpha[c, p, m] * omega[m] * R[p, m]
+                        x = r_c * alpha[c, p, m] * omega[m] * R[p, m]
                         contrib[p, m] = x
                         lam += x
                 if lam > 0:
                     ll += np.log(lam)
                     pi0[c, cell[j], sbin[j]] += b0 / lam
+                    exc[c, cell[j]] += 1.0 - b0 / lam
                     for p in range(npar):
                         for m in range(nm):
                             num[c, p, m] += contrib[p, m] / lam
@@ -131,17 +169,20 @@ def _estep(ts, ptype, ctype, cell, sbin, base, alpha, omega):
             if p >= 0:
                 pending[p] += 1
         i = j
-    return pi0, num, ll
+    return pi0, num, ll, exc
 
 
-def _estep_day(ev: dict, base: np.ndarray, alpha: np.ndarray):
-    pi0, num, ll = _estep(ev["ts"], ev["ptype"], ev["ctype"], ev["cell"], ev["sbin"], base, alpha, DECAYS)
-    return pi0, num, day_den(ev), ll
+def _estep_day(ev: dict, base: np.ndarray, alpha: np.ndarray, rho: np.ndarray | None = None):
+    r = np.ones((base.shape[0], base.shape[1])) if rho is None else rho
+    pi0, num, ll, exc = _estep(ev["ts"], ev["ptype"], ev["ctype"], ev["cell"], ev["sbin"], base, alpha, DECAYS, r)
+    if rho is None:
+        return pi0, num, day_den(ev), ll
+    return pi0, num, day_den(ev), ll, exc, day_kernel(ev, base.shape[1])
 
 
-def estep_days(days_ev: list[dict], base: np.ndarray, alpha: np.ndarray, threads: int = 1):
+def estep_days(days_ev: list[dict], base: np.ndarray, alpha: np.ndarray, threads: int = 1, rho: np.ndarray | None = None):
     """The E-step over days, in parallel threads (the numba kernels release the GIL)."""
-    run = lambda ev: _estep_day(ev, base, alpha)  # noqa: E731
+    run = lambda ev: _estep_day(ev, base, alpha, rho)  # noqa: E731
     if threads > 1 and len(days_ev) > 1:
         with ThreadPoolExecutor(threads) as ex:
             return list(ex.map(run, days_ev))
@@ -149,7 +190,8 @@ def estep_days(days_ev: list[dict], base: np.ndarray, alpha: np.ndarray, threads
 
 
 def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: float = 1e-8, alpha0: float = 0.01,
-       verbose: bool | int = False, init: dict | None = None, threads: int = 1, accel: str | None = None) -> dict:
+       verbose: bool | int = False, init: dict | None = None, threads: int = 1, accel: str | None = None,
+       modulate: bool = False, rho_prior: float = RHO_PRIOR) -> dict:
     """Joint EM of the baseline (μ per cell, seasonality per child type) and the excitation α [child, parent, decay].
     `T` [day, cell, bin] occupation; `params` an M1/M2 parameter object (bins, cell merges, starting baseline);
     `init` a previous fit to start from (warm start of leave-one-day-out folds). `iters` bounds the E-steps.
@@ -160,7 +202,14 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
     x = log θ for the positive parameters (zeros stay zero: EM keeps them there), takes one stabilising EM step, and
     falls back to θ2 when the log-likelihood at the extrapolated point is below that at θ1 (monotone by construction).
     The step bound starts at 1 and grows ×4 whenever it binds (and the step is accepted), shrinks ÷4 after a
-    rejection."""
+    rejection.
+
+    `modulate=True` (M5, Stage 7 increment 8): the excitation of child type c is multiplied by ρ_c(x_t), a profile
+    over the state cells, λ_c = μ_c(x) s_c(τ) + ρ_c(x) Σ α φ. M-step: α_cpm = num_cpm / Σ_x ρ_c(x) I_pm(x) and
+    ρ_c(x) = (exc_c(x) + κ ρ_c(x)) / (Σ_pm α_cpm I_pm(x) + κ) with κ = `rho_prior` pseudo-children toward the current
+    level, then normalised to an exposure-weighted mean 1 (Σ_x ρ_c(x) K_c(x) = Σ_x K_c(x), K_c = Σ_pm α I), which
+    fixes the scale between ρ and α. exc_c(x) are the children of type c in cell x attributed to excitation, I the
+    excitation exposure by cell (`_kernel_by_cell`)."""
     nq = len(params["queue_edges"]) + 1
     ncell = (len(params["spread_edges"]) + 2) * nq * nq
     labels = m1.merge_labels(params)
@@ -168,25 +217,47 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
     mu = np.array([params["add_rate"][0], params["add_rate"][1], params["mkt_rate"][0], params["mkt_rate"][1]])
     season = np.array([params["season"]["add"][0], params["season"]["add"][1], params["season"]["mkt"][0], params["season"]["mkt"][1]])
     alpha = np.full((N_CHILD, N_PARENT, len(DECAYS)), alpha0)
+    rho = np.ones((N_CHILD, ncell))
     if init is not None:
         mu, season, alpha = init["mu"].copy(), init["season"].copy(), init["alpha"].copy()
+        if modulate and init.get("rho") is not None:
+            rho = init["rho"].copy()
     Tsum = T.sum(axis=0, keepdims=True)
 
-    def step(mu, season, alpha):
-        """E-step at θ = (μ, s, α) → log-likelihood at θ; M-step → the next θ."""
+    def step(mu, season, alpha, rho):
+        """E-step at θ = (μ, s, α, ρ) → log-likelihood at θ; M-step → the next θ."""
         base = mu[:, :, None] * season[:, None, :]
         pi0 = np.zeros((N_CHILD, ncell, m1.N_SEASON))
         num = np.zeros_like(alpha)
         den = np.zeros((N_PARENT, len(DECAYS)))
+        exc = np.zeros((N_CHILD, ncell))
+        I = np.zeros((N_PARENT, len(DECAYS), ncell))
         ll = 0.0
-        for p0, nu, de, l_ in estep_days(days_ev, base, alpha, threads):
-            pi0 += p0
-            num += nu
-            den += de
-            ll += l_
-        comp = float((base[None, :, :, :] * T[:, None, :, :]).sum() + (alpha * den[None, :, :]).sum())
-        ll -= comp
-        a_new = np.where(den[None, :, :] > 0, num / np.where(den[None, :, :] > 0, den[None, :, :], 1), 0.0)
+        for out in estep_days(days_ev, base, alpha, threads, rho if modulate else None):
+            pi0 += out[0]
+            num += out[1]
+            den += out[2]
+            ll += out[3]
+            if modulate:
+                exc += out[4]
+                I += out[5]
+        if not modulate:
+            comp = float((base[None, :, :, :] * T[:, None, :, :]).sum() + (alpha * den[None, :, :]).sum())
+            ll -= comp
+            a_new = np.where(den[None, :, :] > 0, num / np.where(den[None, :, :] > 0, den[None, :, :], 1), 0.0)
+            r_new = rho
+        else:
+            # denominators per child: Σ_x ρ_c(x) I_pm(x)
+            D = np.einsum("cx,pmx->cpm", rho, I)
+            comp = float((base[None, :, :, :] * T[:, None, :, :]).sum() + (alpha * D).sum())
+            ll -= comp
+            a_new = np.where(D > 0, num / np.where(D > 0, D, 1), 0.0)
+            K = np.einsum("cpm,pmx->cx", a_new, I)  # excitation exposure by cell at the new α
+            r_new = (exc + rho_prior * rho) / (K + rho_prior)
+            for c in range(N_CHILD):
+                w = K[c].sum()
+                if w > 0:
+                    r_new[c] *= w / (r_new[c] * K[c]).sum()
         # baseline: occupation-time IPF on the baseline responsibilities (pooled over days)
         mu_new, s_new = mu.copy(), season.copy()
         for c in range(N_CHILD):
@@ -194,7 +265,7 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
             Nd[0] = pi0[c]
             r = m1.ipf(Nd, Tsum, lab[c])
             mu_new[c], s_new[c] = r["mu"], r["season"]
-        return ll, (mu_new, s_new, a_new)
+        return ll, (mu_new, s_new, a_new, r_new)
 
     def report(k, ll, a):
         if verbose and k % int(verbose) == 0:  # verbose = True, or report every `verbose` E-steps
@@ -204,18 +275,19 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
     if accel is None:
         prev = -np.inf
         for it in range(iters):
-            ll, nxt = step(mu, season, alpha)
+            ll, nxt = step(mu, season, alpha, rho)
             hist.append(ll)
             report(it, ll, alpha)
             if abs(ll - prev) <= tol * max(1.0, abs(ll)):
                 break
             prev = ll
-            mu, season, alpha = nxt
-        return {"mu": mu, "season": season, "alpha": alpha, "loglik": hist, "iterations": it + 1}
+            mu, season, alpha, rho = nxt
+        return {"mu": mu, "season": season, "alpha": alpha, "loglik": hist, "iterations": it + 1,
+                **({"rho": rho} if modulate else {})}
     if accel != "squarem":
         raise ValueError(accel)
     flat = lambda th: np.concatenate([x.ravel() for x in th])  # noqa: E731
-    shapes = [mu.shape, season.shape, alpha.shape]
+    shapes = [mu.shape, season.shape, alpha.shape, rho.shape]
 
     def unflat(x):
         out, k = [], 0
@@ -225,7 +297,7 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
             k += n
         return tuple(out)
 
-    th0 = (mu, season, alpha)
+    th0 = (mu, season, alpha, rho)
     n_e, prev, step_max, accepted = 0, -np.inf, 1.0, 0
     while n_e < iters:
         ll0, th1 = step(*th0)
@@ -261,9 +333,9 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
         else:
             th0 = th2
             step_max = max(1.0, step_max / 4.0)
-    mu, season, alpha = th0
+    mu, season, alpha, rho = th0
     return {"mu": mu, "season": season, "alpha": alpha, "loglik": hist, "iterations": n_e, "accel": accel,
-            "accepted": accepted}
+            "accepted": accepted, **({"rho": rho} if modulate else {})}
 
 
 def arrival_ll(ev: dict, T: np.ndarray, params: dict) -> dict:
@@ -274,6 +346,12 @@ def arrival_ll(ev: dict, T: np.ndarray, params: dict) -> dict:
     base = mu[:, :, None] * season[:, None, :]
     h = params.get("hawkes")
     alpha = np.asarray(h["alpha"]) if h else np.zeros((N_CHILD, N_PARENT, len(DECAYS)))
+    if h and h.get("rho") is not None:  # M5
+        rho = np.asarray(h["rho"], dtype=float)
+        out = _estep_day(ev, base, alpha, rho)
+        ll, I = out[3], out[5]
+        comp = float((base * T[None, :, :]).sum() + (alpha * np.einsum("cx,pmx->cpm", rho, I)).sum())
+        return {"ll": ll - comp, "n": int((ev["ctype"] >= 0).sum())}
     _, _, den, ll = _estep_day(ev, base, alpha)
     comp = float((base * T[None, :, :]).sum() + (alpha * den[None, :, :]).sum())
     return {"ll": ll - comp, "n": int((ev["ctype"] >= 0).sum())}
@@ -304,6 +382,8 @@ def add_to_params(params: dict, fit: dict) -> dict:
     season["mkt"] = [fit["season"][2].tolist(), fit["season"][3].tolist()]
     out["season"] = season
     out["hawkes"] = {"decays": DECAYS.tolist(), "alpha": fit["alpha"].tolist()}
+    if fit.get("rho") is not None:
+        out["hawkes"]["rho"] = fit["rho"].tolist()
     prov = dict(params.get("provenance", {}))
     prov["model"] = "m3"
     prov["hawkes"] = {"iterations": fit["iterations"], "loglik": fit["loglik"][-1], "spectral_radius": spectral_radius(fit["alpha"]),

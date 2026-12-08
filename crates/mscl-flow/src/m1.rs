@@ -205,6 +205,11 @@ pub struct Hawkes {
     pub decays: Vec<f64>,
     /// α[child 0…3][parent 0…5][decay]: expected children of that type per parent through that decay.
     pub alpha: Vec<Vec<Vec<f64>>>,
+    /// M5 (Stage 7 increment 8): ρ[child][state cell], the state profile of the excitation (exposure-weighted mean 1):
+    /// child intensity μ(x) s(τ) + ρ(x) Σ α φ. Simulated exactly by thinning: children are drawn with α · max ρ and
+    /// kept with probability ρ(x)/max ρ in the state when they fire. Empty = none (ρ ≡ 1).
+    #[serde(default)]
+    pub rho: Vec<Vec<f64>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -539,6 +544,16 @@ impl M1Params {
             if h.alpha.iter().flatten().flatten().any(|x| !(x.is_finite() && *x >= 0.0)) {
                 return Err("m1: hawkes.alpha must be finite and non-negative".into());
             }
+            if !h.rho.is_empty() {
+                if h.rho.len() != 4 || h.rho.iter().any(|r| r.len() != self.n_cells()) {
+                    return Err("m1: hawkes.rho must be [4][state cells]".into());
+                }
+                if h.rho.iter().flatten().any(|x| !(x.is_finite() && *x >= 0.0))
+                    || h.rho.iter().any(|r| r.iter().all(|x| *x == 0.0))
+                {
+                    return Err("m1: hawkes.rho must be finite, non-negative and not all zero per child".into());
+                }
+            }
         }
         if let Some(la) = &self.level_age {
             if c.best.is_none() {
@@ -635,6 +650,9 @@ pub struct M1Stats {
     pub parents: u64,
     pub children: u64,
     pub children_fired: u64,
+    /// M5: children dropped by the state thinning.
+    #[serde(default)]
+    pub children_thinned: u64,
     /// EV-19: trade-opened gaps seen; refills scheduled, placed, and dropped (price no longer inside the spread).
     /// Gaps seen by opener [trade, cancel].
     pub refill_gaps: [u64; 2],
@@ -779,6 +797,9 @@ pub struct M1 {
     kids: Stream,
     kmarks: Stream,
     hk_cum: Vec<Vec<f64>>,
+    /// M5: max ρ per child type, and the state cell of the last `total`.
+    rho_max: Vec<f64>,
+    cell_now: usize,
     n_par: u64,
     n_kid: u64,
     kid_heap: BinaryHeap<Reverse<(TsNs, u64, u8)>>,
@@ -841,14 +862,21 @@ impl M1 {
         extra: [Stream; 2],
     ) -> Result<Self, String> {
         p.validate()?;
+        let rho_max: Vec<f64> = p.hawkes.as_ref().map_or(vec![], |h| {
+            if h.rho.is_empty() {
+                vec![1.0; 4]
+            } else {
+                h.rho.iter().map(|r| r.iter().cloned().fold(0.0, f64::max)).collect()
+            }
+        });
         let hk_cum = p.hawkes.as_ref().map_or(vec![], |h| {
             (0..6)
                 .map(|par| {
                     let mut c = 0.0;
                     let mut v = Vec::new();
-                    for ch in &h.alpha {
+                    for (k, ch) in h.alpha.iter().enumerate() {
                         for a in &ch[par] {
-                            c += a;
+                            c += a * rho_max[k];
                             v.push(c);
                         }
                     }
@@ -897,6 +925,8 @@ impl M1 {
             kids,
             kmarks,
             hk_cum,
+            rho_max,
+            cell_now: 0,
             n_par: 0,
             n_kid: 0,
             kid_heap: BinaryHeap::new(),
@@ -1023,6 +1053,7 @@ impl M1 {
             _ => None,
         };
         let c = cell(spread, q(Side::Buy, bid), q(Side::Sell, ask), &self.p.queue_edges, &self.p.spread_edges);
+        self.cell_now = c;
         let j = self.p.season.bin(t);
         let (p, s) = (&self.p, &self.p.season);
         self.w = [
@@ -2006,6 +2037,13 @@ impl Background for M1 {
             if tk <= t {
                 self.kid_heap.pop();
                 let b = self.kmarks.block(cid);
+                if let Some(h) = self.p.hawkes.as_ref().filter(|h| !h.rho.is_empty()) {
+                    let acc = h.rho[c as usize][self.cell_now] / self.rho_max[c as usize];
+                    if u01(self.kmarks.block(cid | (1 << 62))[0]) >= acc {
+                        self.stats.borrow_mut().children_thinned += 1;
+                        return;
+                    }
+                }
                 self.stats.borrow_mut().children_fired += 1;
                 let n0 = out.len();
                 if v.session == SessionState::Continuous {

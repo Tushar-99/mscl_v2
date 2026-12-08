@@ -439,3 +439,14 @@ side, M3qdr + capped prior + refill. The ask side is alike.
 **Consequence.** The add and cancel rates at the best, conditioned on level age, do not determine level formation and
 death. The missing piece is in how queues are depleted (executions against thin queues, cancellation sizes), not in
 level age.
+
+## EV-24 Real excitation is state-dependent and locally supercritical in some states (Stage 7 increment 8)
+
+Fitting the excitation with a state profile ρ_c(x) (M5) on INTC, 30 Dec 2019, raises the log-likelihood by 9 928 over
+the state-blind fit (in-sample, 300 extra parameters). Market-order children are concentrated where the opposite queue
+is thin: ρ up to 2.4 (buys, thin ask with thick bid) and 4.3 (sells, thin bid with thick ask). These states are locally
+supercritical: the branching radius is 1.26 on INTC and 1.47 on AMD, against 0.57 overall. In real markets they end
+within milliseconds; a simulation with the unconstrained ρ explodes on AMD. With ρ on market orders only and the
+radius capped at 0.9, simulated market orders hit thin queues as real ones do on INTC: median opposite queue 700
+against 660 real, 1 400 without ρ. The cancellation-driven excess of level deaths is unchanged
+(`reports/stage7_increment8.md`).

@@ -299,3 +299,74 @@ def test_sqrt_law_fit_unbiased_under_noise():
         pos = y > 0
         d_pos = np.polyfit(np.log(phi[pos]), np.log(y[pos]), 1)[0]
         assert abs(d_pos - delta) > 0.1  # the selected fit is biased
+
+
+def test_ph2_state_modulated_excitation_recovered():
+    """PH-2 (M5): with an exogenous two-cell state and the excitation of each child type thinned by ρ_c(cell), the EM
+    with `modulate=True` recovers ρ's ratio between the cells and α; plain EM (ρ ≡ 1) does not see the ratio, and the
+    modulated fit has the higher likelihood. With modulation absent the E-step is unchanged (ρ ≡ 1 bit for bit)."""
+    from mscl_v2.calib import hawkes
+
+    rng = np.random.default_rng(5)
+    t0, T_ns = m1.SEASON_FROM, 3 * 3600 * NS
+    # exogenous state: alternating cells 0 / 1 with Exp(20 s) sojourns
+    sw = [t0]
+    while sw[-1] < t0 + T_ns:
+        sw.append(sw[-1] + int(rng.exponential(20.0) * NS) + 1)
+    sw = np.array(sw[1:], dtype=np.int64)
+    cell_at = lambda t: int(np.searchsorted(sw, t, side="right") % 2)  # noqa: E731
+    rho = np.array([[1.6, 0.4], [1.6, 0.4], [1.8, 0.2], [1.8, 0.2]])  # per child type, cells 0 / 1
+    rmax = rho.max(axis=1)
+    mu = np.array([3.0, 2.5, 0.6, 0.5])
+    alpha = np.zeros((4, 6, len(hawkes.DECAYS)))
+    alpha[0, 0, 1], alpha[1, 1, 1], alpha[0, 4, 2], alpha[2, 4, 3], alpha[3, 5, 4] = 0.25, 0.2, 0.3, 0.25, 0.2
+    parent_of = [0, 1, 4, 5]
+    ev, queue = [], []
+    for c in range(4):
+        queue += [(int(t0 + x), c) for x in rng.uniform(0, T_ns, rng.poisson(mu[c] * T_ns / 1e9))]
+    while queue:
+        t, c = queue.pop()
+        ev.append((t, c))
+        for c2 in range(4):
+            for m, w in enumerate(hawkes.DECAYS):
+                for _ in range(rng.poisson(alpha[c2, parent_of[c], m] * rmax[c2])):
+                    tc = t + max(1, int(np.ceil(rng.exponential(1 / w) * 1e9)))
+                    if tc < t0 + T_ns and rng.uniform() < rho[c2, cell_at(tc)] / rmax[c2]:
+                        queue.append((tc, c2))
+    ev.sort()
+    ts = np.array([e[0] for e in ev], dtype=np.int64)
+    ct = np.array([e[1] for e in ev], dtype=np.int8)
+    # the state as rows: the events plus a state-change row at each switch (not a parent, not a child)
+    ts_all = np.concatenate([ts, sw[sw < t0 + T_ns]])
+    ct_all = np.concatenate([ct, np.full((sw < t0 + T_ns).sum(), -1, np.int8)])
+    o = np.argsort(ts_all, kind="stable")
+    ts_all, ct_all = ts_all[o], ct_all[o]
+    pt_all = np.where(ct_all >= 0, np.array([0, 1, 4, 5], np.int8)[np.maximum(ct_all, 0)], -1).astype(np.int8)
+    cells = np.array([cell_at(t - 1) for t in ts_all], dtype=np.int32)  # state before each row
+    days = [{"ts": ts_all, "ptype": pt_all, "ctype": ct_all, "cell": cells, "sbin": m1.season_bin(ts_all).astype(np.int16),
+             "t1": int(t0 + T_ns)}]
+    nb = m1.N_SEASON
+    edges = m1.SEASON_FROM + np.arange(nb + 1) * m1.SEASON_STEP
+    T = np.zeros((1, 2, nb))
+    bounds = np.concatenate([[t0], sw[sw < t0 + T_ns], [t0 + T_ns]])
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        x = cell_at(a)
+        T[0, x] += np.clip(np.minimum(edges[1:], b) - np.maximum(edges[:-1], a), 0, None) / NS
+    lab = {"labels": [0, 1]}
+    params = {"queue_edges": [], "spread_edges": [], "add_rate": [[1.0, 1.0], [1.0, 1.0]], "mkt_rate": [[1.0, 1.0], [1.0, 1.0]],
+              "season": {"add": [list(np.ones(nb))] * 2, "mkt": [list(np.ones(nb))] * 2},
+              "provenance": {"diagnostics": {"merges": {k: lab for k in ("add_0", "add_1", "mkt_0", "mkt_1")}}}}
+    plain = hawkes.em(days, T, params, iters=300)
+    fit = hawkes.em(days, T, params, iters=300, modulate=True)
+    ratio = fit["rho"][:, 0] / fit["rho"][:, 1]
+    true = rho[:, 0] / rho[:, 1]
+    assert np.all(np.abs(np.log(ratio / true)) < 0.35), (ratio, true)
+    for idx in [(0, 0, 1), (1, 1, 1), (0, 4, 2), (2, 4, 3), (3, 5, 4)]:
+        # α is identified up to ρ's normalisation (exposure-weighted mean 1); with ~equal exposure the scale is close
+        assert abs(fit["alpha"][idx] - alpha[idx]) < 0.35 * alpha[idx] + 0.02, (idx, fit["alpha"][idx], alpha[idx])
+    assert fit["loglik"][-1] > plain["loglik"][-1] + 10
+    # ρ ≡ 1 reproduces the plain E-step
+    base = np.ones((4, 2, nb))
+    a = hawkes._estep_day(days[0], base, plain["alpha"])
+    b = hawkes._estep_day(days[0], base, plain["alpha"], np.ones((4, 2)))
+    assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1]) and a[3] == b[3]

@@ -4,9 +4,9 @@ import sys
 import numpy as np
 from mscl_v2.bench.tables import load_unit, MKT
 W = "/var/tmp/s24124/store/lone"
-for S in sys.argv[1:]:
+for S in sys.argv[1].split(","):
     print(S)
-    for name in [f"real/{S}", f"simr_{S}"]:
+    for name in [f"real/{S}"] + [f"{x}_{S}" for x in (sys.argv[2].split(",") if len(sys.argv) > 2 else ["simr"])]:
         u = load_unit(f"{W}/{name}", parts=("flow",)); f = u.flow
         ts = f["ts"].astype(np.int64)
         m = (f["kind"] == MKT) & (f["side"] != 0) & (ts >= u.t0) & (ts < u.t1)

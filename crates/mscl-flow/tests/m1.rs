@@ -753,7 +753,7 @@ fn m1_08_hawkes_branching() {
     let alpha: Vec<Vec<Vec<f64>>> = (0..4)
         .map(|c| (0..6).map(|par| decays.iter().map(|_| 0.02 + 0.01 * ((c + par) % 3) as f64).collect()).collect())
         .collect();
-    p.hawkes = Some(Hawkes { decays, alpha: alpha.clone() });
+    p.hawkes = Some(Hawkes { decays, alpha: alpha.clone(), rho: vec![] });
     // hidden adds, half of them one tick inside the spread: market orders that fill only hidden interest are parents
     // too (the observer counts them, with the side inferred from their price, AS-30)
     p.hidden =
@@ -986,7 +986,7 @@ fn m1_12_follow_covariate() {
 fn m1_13_refill_and_burst() {
     let mut p = params();
     // the feed mirror without excitation
-    p.hawkes = Some(Hawkes { decays: vec![1e3], alpha: vec![vec![vec![0.0]; 6]; 4] });
+    p.hawkes = Some(Hawkes { decays: vec![1e3], alpha: vec![vec![vec![0.0]; 6]; 4], rho: vec![] });
     let na = p.cancel.age_edges.len();
     let one = |q: u64| Pmf { values: vec![q], probs: vec![1.0] };
     let refill = Refill {
@@ -1157,4 +1157,53 @@ fn m1_14_level_age() {
     assert!((2.4..3.8).contains(&(c2 / c0)), "best cancels follow k: {}", c2 / c0);
     let (j1b, _, s1b) = rates(&pg, 61);
     assert_eq!((j1, s1.events), (j1b, s1b.events), "deterministic");
+}
+
+/// M1-15 (M5, state-modulated excitation): validation; ρ ≡ 1 reproduces the run without ρ exactly (the thinning
+/// draws come from their own blocks); a profile with ρ = 1 in half of the cells and 0.25 in the others thins children
+/// only there, about 3/4 of those that fire in such cells; deterministic.
+#[test]
+fn m1_15_state_modulated_excitation() {
+    let mut p = params();
+    let decays = vec![1e4, 1e2, 1.0];
+    let alpha: Vec<Vec<Vec<f64>>> = (0..4)
+        .map(|c| (0..6).map(|par| decays.iter().map(|_| 0.03 + 0.01 * ((c + par) % 3) as f64).collect()).collect())
+        .collect();
+    p.hawkes = Some(Hawkes { decays: decays.clone(), alpha: alpha.clone(), rho: vec![] });
+    let nc = p.n_cells();
+    let mut bad = p.clone();
+    bad.hawkes = Some(Hawkes { decays: decays.clone(), alpha: alpha.clone(), rho: vec![vec![1.0; nc - 1]; 4] });
+    assert!(bad.validate().is_err(), "one ρ per state cell");
+    bad.hawkes = Some(Hawkes { decays: decays.clone(), alpha: alpha.clone(), rho: vec![vec![0.0; nc]; 4] });
+    assert!(bad.validate().is_err(), "ρ not all zero");
+    let plain = free_run(p.clone(), 71, Who::Nobody, 600);
+    let mut ones = p.clone();
+    ones.hawkes = Some(Hawkes { decays: decays.clone(), alpha: alpha.clone(), rho: vec![vec![1.0; nc]; 4] });
+    ones.validate().unwrap();
+    let r1 = free_run(ones, 71, Who::Nobody, 600);
+    assert_eq!(r1.stats.children_thinned, 0);
+    assert_eq!(
+        (r1.stats.children, r1.stats.events, r1.obs.sink.flow.len()),
+        (plain.stats.children, plain.stats.events, plain.obs.sink.flow.len())
+    );
+    assert!(
+        r1.obs.sink.flow.iter().zip(&plain.obs.sink.flow).all(|(a, b)| a.ts == b.ts && a.kind == b.kind),
+        "ρ ≡ 1 is the plain run"
+    );
+    let mut half = p.clone();
+    let prof: Vec<f64> = (0..nc).map(|x| if x % 2 == 0 { 1.0 } else { 0.25 }).collect();
+    half.hawkes = Some(Hawkes { decays, alpha, rho: vec![prof; 4] });
+    half.validate().unwrap();
+    let r2 = free_run(half.clone(), 71, Who::Nobody, 600);
+    let s = &r2.stats;
+    eprintln!("m1_15: children {} fired {} thinned {}", s.children, s.children_fired, s.children_thinned);
+    assert_eq!(r2.obs.counts.anomalies, 0);
+    assert!(s.children_thinned > 0 && s.children_thinned < s.children);
+    let settled = s.children_fired + s.children_thinned;
+    assert!(
+        settled <= s.children && s.children - settled < 50,
+        "every child fires or is thinned (but those pending at the end)"
+    );
+    let r3 = free_run(half, 71, Who::Nobody, 600);
+    assert_eq!((r3.stats.children_thinned, r3.stats.events), (s.children_thinned, s.events), "deterministic");
 }
