@@ -377,14 +377,45 @@ def real_stats(sym: str) -> None:
     print(sym, "real statistics done", flush=True)
 
 
+def sqrt_law_fit(phi: np.ndarray, y: np.ndarray, y_after: np.ndarray | None = None, nbins: int = 8) -> dict:
+    """Square-root-law fit by conditional means [toth2011anomalous]: metaorders are grouped into `nbins` quantile bins of
+    log φ, the mean signed impact I/σ is taken per bin with ALL metaorders kept (negative impacts included), and
+    log mean = log Y + δ log mean φ is fitted by weighted least squares (weights mean / s.e.) over bins with a positive
+    mean. Fitting only the metaorders with I > 0 (the first version of `impact`) selects on noise: small metaorders
+    then report |noise| and the fit gives a biased δ and Y. The decay ratio is the pooled mean I(end + 300 s) over the
+    pooled mean I(end)."""
+    phi, y = np.asarray(phi, float), np.asarray(y, float)
+    ok = np.isfinite(phi) & np.isfinite(y) & (phi > 0)
+    phi, y = phi[ok], y[ok]
+    ya = None if y_after is None else np.asarray(y_after, float)[ok]
+    edges = np.quantile(np.log(phi), np.linspace(0, 1, nbins + 1))
+    b = np.clip(np.digitize(np.log(phi), edges[1:-1]), 0, nbins - 1)
+    used = [k for k in range(nbins) if (b == k).sum() >= 2]
+    mp = np.array([phi[b == k].mean() for k in used])
+    my = np.array([y[b == k].mean() for k in used])
+    se = np.array([y[b == k].std(ddof=1) / np.sqrt((b == k).sum()) for k in used])
+    pos = (my > 0) & (se > 0)
+    if pos.sum() >= 3:
+        d, c = np.polyfit(np.log(mp[pos]), np.log(my[pos]), 1, w=my[pos] / se[pos])
+    else:
+        d, c = np.nan, np.nan
+    dec = None
+    if ya is not None and np.isfinite(ya).any() and y.mean() > 0:
+        f = np.isfinite(ya)
+        dec = float(ya[f].mean() / y[f].mean())
+    return {"n": int(len(y)), "delta": float(d), "Y": float(np.exp(c)), "decay_ratio_300s": dec,
+            "phi_median": float(np.median(phi)), "phi_bins": mp.tolist(), "mean_I_over_sigma": my.tolist(),
+            "se": se.tolist(), "share_negative": float(np.mean(y < 0)), "share_zero": float(np.mean(y == 0))}
+
+
 def impact(configs: list[str], syms: list[str], out: str) -> None:
     """M-LQ-07 on the logged metaorders of the evaluation runs: per completed metaorder the signed impact
-    I = ε (mid_end − mid_start) / mid_start, normalised by the day's volatility σ_day (√ of the 1-minute realised variance
-    of the run), against φ = Q / V_day (V_day from the volume rate while the metaorder ran, over the 6-hour window); fit I/σ_day = Y φ^δ by least squares in logs over
-    metaorders with I > 0 (and report the share with I ≤ 0), with the decay ratio I(end + 300 s) / I(end).
-    Literature ranges (benchmark_metrics.md M-LQ-07): δ 0.4–0.7, Y of order 1, decay to ½–⅔."""
+    I = ε (mid_end − mid_start) / mid_start, normalised by the run's volatility σ (√ of the window's realised variance
+    from 1-minute mid returns), against φ = Q / V_day (V_day from the volume rate while the metaorder ran, over the
+    6-hour window); `sqrt_law_fit` gives δ, Y and the decay ratio I(end + 300 s) / I(end), pooled and per symbol.
+    Literature ranges (price_formation.md §5): δ 0.4–0.7, Y of order 1, decay to ½–⅔. An external diagnostic only.
+    The background carries no counterfactual here (protocol 3 pairs runs with and without the metaorder)."""
     import pickle
-    from .m1_screen import sim_stats_path
     res = {}
     for cfg in configs:
         rows = []
@@ -397,30 +428,137 @@ def impact(configs: list[str], syms: list[str], out: str) -> None:
                     continue
                 sig = float(np.exp(mo[MOMENTS.index("log 1-min realised variance")] / 2))
                 for m in ag.get("metaorders", []):
-                    if not m.get("end") or not m.get("mid_end"):
+                    if not m.get("end") or not m.get("mid_end") or m["executed"] <= 0 or sig <= 0:
                         continue
                     eps = 1.0 if m["buy"] else -1.0
-                    i_end = eps * (m["mid_end"] - m["mid_start"]) / m["mid_start"]
                     after = m.get("mid_after") or []
-                    i_after = eps * (after[-1] - m["mid_start"]) / m["mid_start"] if after else np.nan
                     dur = (m["end"] - m["start"]) / 1e9
-                    rows.append((sym, m["size"], m["executed"], i_end, i_after, sig, m.get("market_volume", 0), dur))
+                    vday = m.get("market_volume", 0) / max(dur, 1.0) * 6 * 3600
+                    if vday <= 0:
+                        continue
+                    rows.append((sym, m["executed"] / vday, eps * (m["mid_end"] / m["mid_start"] - 1) / sig,
+                                 eps * (after[-1] / m["mid_start"] - 1) / sig if after else np.nan))
         if not rows:
             continue
-        a = np.array([r[1:] for r in rows], dtype=float)
-        size, ex, i_end, i_after, sig, mv, dur = a.T
-        # φ = Q / V_day, the day's volume estimated from the volume rate while the metaorder ran over the 6-hour window
-        vday = np.where(dur > 0, mv / np.maximum(dur, 1.0) * 6 * 3600, np.nan)
-        phi = np.where(vday > 0, ex / vday, np.nan)
-        y = i_end / np.where(sig > 0, sig, np.nan)
-        ok = np.isfinite(phi) & np.isfinite(y) & (y > 0) & (phi > 0)
-        fit = np.polyfit(np.log(phi[ok]), np.log(y[ok]), 1) if ok.sum() >= 10 else [np.nan, np.nan]
-        dec = i_after / np.where(np.abs(i_end) > 0, i_end, np.nan)
-        res[cfg] = {"metaorders": int(len(rows)), "positive_impact_share": float(np.mean(i_end > 0)),
-                    "zero_impact_share": float(np.mean(i_end == 0)), "delta": float(fit[0]), "Y": float(np.exp(fit[1])),
-                    "median_decay_ratio_300s": float(np.nanmedian(dec[np.isfinite(dec) & (i_end > 0)])) if (i_end > 0).any() else None,
-                    "median_impact_bp": float(np.median(i_end) * 1e4)}
-        print(cfg, res[cfg], flush=True)
+        sym_a = np.array([r[0] for r in rows])
+        phi, y, ya = np.array([r[1:] for r in rows], dtype=float).T
+        res[cfg] = {"all": sqrt_law_fit(phi, y, ya)}
+        for sym in syms:
+            if (sym_a == sym).sum() >= 50:
+                res[cfg][sym] = sqrt_law_fit(phi[sym_a == sym], y[sym_a == sym], ya[sym_a == sym])
+        for k, v in res[cfg].items():
+            print(f"{cfg:22s} {k:5s} n {v['n']:6d} delta {v['delta']:.2f} Y {v['Y']:.2f} decay {v['decay_ratio_300s']:.2f} "
+                  f"phi_med {v['phi_median']:.1e}", flush=True)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(res, indent=1) + "\n")
+
+
+PROBE_PHIS = [1e-4, 3e-4, 1e-3, 3e-3, 1e-2]
+PROBE_START_S, PROBE_HORIZON_S, PROBE_REC_S, PROBE_REC_N = 2700.0, 1800.0, 30.0, 181  # 10:30, 30 min, 90 min grid
+
+
+def real_day_vol(sym: str, day: str) -> tuple[float, float]:
+    """The real day's executed market-order volume over 09:45–15:45 and its volatility σ (√ of the window's realised
+    variance from 1-minute mid returns, as in `moments`)."""
+    u = load_unit(real_stem(sym, day), parts=("flow",))
+    f = u.flow
+    w = (f["ts"] >= u.t0) & (f["ts"] < u.t1) & (f["kind"] == MKT)
+    vol = float(np.sum(f["vis_qty"][w]) + np.sum(f["hid_qty"][w]))
+    return vol, float(np.exp(moments(real_stem(sym, day))[-1] / 2))
+
+
+def probe(sym: str, era: str, fold: int, config: str, jobs: int, max_days: int, phis: list[float], seeds: int) -> None:
+    """Protocol 3 (price_formation.md §5): paired runs of each held-out test day with the calibrated configuration,
+    one with a dry probe (the counterfactual) and one per (φ, side) with a live TWAP probe of Q = φ V_day shares over
+    30 minutes from 10:30, all on the same seed (`seeds` seeds per day: the paired difference still carries the
+    divergence that follows the probe's first child, about 0.4 σ after 30 minutes, so many pairs are needed); I(t) = ε (m_live(t) − m_dry(t)) / m_dry(start), normalised by the
+    real day's σ. Writes probes.json beside the calibration."""
+    cal, test = folds(era)
+    if fold == 1:
+        cal, test = test, cal
+    test = test[:max_days] if max_days else test
+    if config == "m3qdr":
+        x, tail, anchors = X0, 1.5, None
+    else:
+        c = json.loads((out_dir(sym, era, fold, config) / "calibration.json").read_text())
+        x, tail, anchors = np.array(c["x"]), c["tail"], c.get("anchors")
+    work = out_dir(sym, era, fold, config) / "probe"
+    work.mkdir(parents=True, exist_ok=True)
+    to = "12:05"
+
+    def one(d: str, seed: int, phi: float | None, buy: bool, vday: float) -> dict:
+        tag = f"s{seed}_" + ("dry" if phi is None else f"{'b' if buy else 's'}{phi:.0e}")
+        stem = work / f"{d}_{tag}"
+        pr = {"start_s": PROBE_START_S, "buy": buy, "size": int(max(100, round((phi or 0) * vday / 100) * 100)),
+              "horizon_s": PROBE_HORIZON_S, "check_s": 5.0, "child_min": 100, "record_s": PROBE_REC_S,
+              "record_n": PROBE_REC_N, "dry": phi is None}
+        v = np.exp(_clip(x))
+        pp = json.loads(params_path(MODEL, sym, d).read_text())
+        if config != "m3qdr":
+            pp["scale"] = [float(v[0]), float(v[1])]
+        Path(f"{stem}.params.json").write_text(json.dumps(pp))
+        a = agents_config(x, tail, config, anchors) or {}
+        a["probes"] = [pr]
+        Path(f"{stem}.agents.json").write_text(json.dumps(a))
+        subprocess.run([_flow_sim(), str(DATA / "nasdaq/itch" / d), sym, "--model", MODEL[:2], "--params",
+                        f"{stem}.params.json", "--from", "09:45", "--to", to, "--seed", str(seed), "--agents",
+                        f"{stem}.agents.json", "--out", str(stem)], check=True, stdout=subprocess.DEVNULL)
+        r = json.loads(Path(f"{stem}.flow.json").read_text())["agents"]["probes"][0]
+        for part in ("flow", "orders", "grid"):
+            Path(f"{stem}.{part}.arrow").unlink(missing_ok=True)
+        return {"day": d, "seed": seed, "phi": phi, "buy": buy, **r}
+
+    out = []
+    with ThreadPoolExecutor(jobs) as ex:
+        vols = {d: real_day_vol(sym, d) for d in test}
+        fs = [ex.submit(one, d, SEED + 7 + k, ph, b, vols[d][0]) for d in test for k in range(seeds) for ph, b in
+              [(None, True)] + [(ph, b) for ph in phis for b in (True, False)]]
+        for f in fs:
+            out.append(f.result())
+    res = {"sym": sym, "era": era, "fold": fold, "config": config, "model": MODEL, "days": test,
+           "vday_sigma": vols, "runs": out}
+    (work / "probes.json").write_text(json.dumps(res) + "\n")
+    print(sym, era, fold, config, "probes on", test, flush=True)
+
+
+def probe_summary(paths: list[str], out: str) -> None:
+    """Pool probes.json files: I(t)/σ per run, the impact at the end of execution and 30 / 60 min after, the δ and Y
+    of `sqrt_law_fit` on the impact at the end of execution, and the decay ratios."""
+    i_end, i_30, i_60, phis, syms, curves = [], [], [], [], [], {}
+    k_end = int(PROBE_HORIZON_S / PROBE_REC_S)
+    for p in paths:
+        R = json.loads(Path(p).read_text())
+        dry = {(r["day"], r.get("seed")): r for r in R["runs"] if r["phi"] is None}
+        for r in R["runs"]:
+            if r["phi"] is None:
+                continue
+            d = dry[(r["day"], r.get("seed"))]
+            vday, sig = R["vday_sigma"][r["day"]]
+            m0 = d["mids"][0]
+            e = 1.0 if r["buy"] else -1.0
+            I = np.array([e * (a - b) / m0 / sig if a is not None and b is not None else np.nan
+                          for a, b in zip(r["mids"], d["mids"])])
+            phi = r["executed"] / vday
+            phis.append(phi)
+            syms.append(R["sym"])
+            i_end.append(np.nanmean(I[k_end - 1:k_end + 2]))
+            i_30.append(np.nanmean(I[k_end + 59:k_end + 62]))
+            i_60.append(np.nanmean(I[-3:]))
+            curves.setdefault(f"{r['phi']:.0e}", []).append(I.tolist())
+    phis, i_end, i_30, i_60 = map(np.array, (phis, i_end, i_30, i_60))
+    res = {"n": int(len(phis)), "fit_end": sqrt_law_fit(phis, i_end, i_60, nbins=5)}
+    by = {}
+    for k in sorted(curves, key=float):
+        c = np.array(curves[k])
+        m = np.nanmean(c, axis=0)
+        by[k] = {"n": len(c), "I_end": float(m[k_end]), "I_end_se": float(np.nanstd(c[:, k_end]) / np.sqrt(len(c))),
+                 "I_30": float(m[k_end + 60]), "I_60": float(m[-1]), "decay_30": float(m[k_end + 60] / m[k_end]),
+                 "decay_60": float(m[-1] / m[k_end]), "sqrt_law_Y1": float(float(k) ** 0.5), "mean_curve": m.tolist()}
+        print(f"phi {k}: n {len(c):4d} I_end/σ {by[k]['I_end']:+.4f} ± {by[k]['I_end_se']:.4f} (√φ {float(k)**.5:.4f}) "
+              f"decay 30 min {by[k]['decay_30']:.2f} 60 min {by[k]['decay_60']:.2f}", flush=True)
+    res["by_phi"] = by
+    f = res["fit_end"]
+    print(f"fit at end of execution: delta {f['delta']:.2f} Y {f['Y']:.2f}; decay 60 min {f['decay_ratio_300s']:.2f}")
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(res, indent=1) + "\n")
 
@@ -443,6 +581,18 @@ def main(argv=None) -> None:
     a.add_argument("fold", type=int)
     a.add_argument("config", choices=sorted(CONFIGS))
     a.add_argument("--jobs", type=int, default=8)
+    a = sub.add_parser("probe")
+    a.add_argument("sym")
+    a.add_argument("era")
+    a.add_argument("fold", type=int)
+    a.add_argument("config", choices=sorted(CONFIGS))
+    a.add_argument("--jobs", type=int, default=11)
+    a.add_argument("--max-days", type=int, default=0)
+    a.add_argument("--phis", type=float, nargs="+", default=PROBE_PHIS)
+    a.add_argument("--seeds", type=int, default=8)
+    a = sub.add_parser("probe-summary")
+    a.add_argument("out")
+    a.add_argument("paths", nargs="+")
     a = sub.add_parser("real-stats")
     a.add_argument("sym")
     a = sub.add_parser("impact")
@@ -454,6 +604,10 @@ def main(argv=None) -> None:
         calibrate(x.sym, x.era, x.fold, x.config, x.jobs, x.pop, x.gens, x.max_days)
     elif x.cmd == "evaluate":
         evaluate(x.sym, x.era, x.fold, x.config, x.jobs)
+    elif x.cmd == "probe":
+        probe(x.sym, x.era, x.fold, x.config, x.jobs, x.max_days, x.phis, x.seeds)
+    elif x.cmd == "probe-summary":
+        probe_summary(x.paths, x.out)
     elif x.cmd == "impact":
         impact(x.configs, x.syms, x.out)
     else:

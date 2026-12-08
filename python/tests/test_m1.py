@@ -283,3 +283,19 @@ def test_pm1_8_follow_covariate_recovered(tmp_path):
     est = m1.follow_factors([m1.follow_stats(us, bins)])
     for (a, b), (ta, tb) in zip(est, p["follow"]):
         assert abs((a / b) / (ta / tb) - 1) < 0.10, (a / b, ta / tb)
+
+
+def test_sqrt_law_fit_unbiased_under_noise():
+    """M-LQ-07 estimator: conditional means keep negative impacts, so δ and Y are recovered when noise dominates small
+    metaorders; a positive-only fit would not be."""
+    from mscl_v2.exp.abm_calib import sqrt_law_fit
+    rng = np.random.default_rng(7)
+    phi = np.exp(rng.uniform(np.log(1e-4), np.log(3e-2), 40000))
+    for delta, Y in [(0.5, 1.0), (1.0, 60.0)]:
+        y = Y * phi ** delta + rng.normal(0, 0.05, phi.size)
+        f = sqrt_law_fit(phi, y, 0.6 * y)
+        assert abs(f["delta"] - delta) < 0.05 and abs(np.log(f["Y"] / Y)) < 0.2, f
+        assert abs(f["decay_ratio_300s"] - 0.6) < 0.05
+        pos = y > 0
+        d_pos = np.polyfit(np.log(phi[pos]), np.log(y[pos]), 1)[0]
+        assert abs(d_pos - delta) > 0.1  # the selected fit is biased

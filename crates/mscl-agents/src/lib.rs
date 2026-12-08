@@ -539,6 +539,131 @@ impl Agent for MetaorderExecutor {
     }
 }
 
+// ============================================================================================ impact probe (protocol 3)
+
+/// A synthetic metaorder for the paired impact protocol (`price_formation.md` §5, protocol 3): `size` shares bought or
+/// sold by marketable children on a TWAP schedule over `horizon_s`, starting `start_s` after the run starts. The mid
+/// is recorded every `record_s` seconds from the start, `record_n` times. With `dry` the probe submits nothing and only
+/// records: a run with the dry twin is the counterfactual of the same run with the live probe, because the probe's
+/// stream is its own (installed after all other agents) and the background draws do not depend on it (DR-16).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ProbeParams {
+    pub start_s: f64,
+    pub buy: bool,
+    pub size: Qty,
+    pub horizon_s: f64,
+    pub check_s: f64,
+    pub child_min: Qty,
+    pub record_s: f64,
+    pub record_n: usize,
+    #[serde(default)]
+    pub dry: bool,
+}
+
+/// What one probe saw: mids on its grid (None while a side is empty), its execution, and the market volume traded
+/// by others from its start to the end of its grid.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ProbeRecord {
+    pub start: TsNs,
+    pub end: Option<TsNs>,
+    pub buy: bool,
+    pub size: Qty,
+    pub executed: Qty,
+    pub notional: f64,
+    pub children: u64,
+    pub mids: Vec<Option<f64>>,
+    pub market_volume: Qty,
+}
+
+pub struct Probe {
+    p: ProbeParams,
+    orders: Orders,
+    t0: TsNs,
+    started: bool,
+    pub rec: Rc<RefCell<ProbeRecord>>,
+}
+
+const P_START: u64 = 1;
+const P_CHECK: u64 = 2;
+const P_REC: u64 = 3;
+
+impl Probe {
+    pub fn new(p: ProbeParams) -> Self {
+        let rec = ProbeRecord { buy: p.buy, size: p.size, ..Default::default() };
+        Probe { p, orders: Orders::default(), t0: 0, started: false, rec: Rc::new(RefCell::new(rec)) }
+    }
+}
+
+impl Agent for Probe {
+    fn on_start(&mut self, cx: &mut Ctx) {
+        cx.set_timer(((self.p.start_s * NS) as TsNs).max(1), P_START);
+    }
+    fn on_md(&mut self, _cx: &mut Ctx, m: &MdMsg) {
+        let r = &mut *self.rec.borrow_mut();
+        if self.started && r.mids.len() < self.p.record_n {
+            if let MdMsg::Execute { qty, .. } | MdMsg::Trade { qty, .. } = *m {
+                r.market_volume += qty;
+            }
+        }
+    }
+    fn on_timer(&mut self, cx: &mut Ctx, tag: u64) {
+        match tag {
+            P_START => {
+                self.started = true;
+                self.t0 = cx.now();
+                self.rec.borrow_mut().start = self.t0;
+                self.on_timer(cx, P_REC);
+                if !self.p.dry && self.p.size > 0 {
+                    self.on_timer(cx, P_CHECK);
+                }
+            }
+            P_REC => {
+                let m = mid(cx);
+                let more = {
+                    let mut r = self.rec.borrow_mut();
+                    r.mids.push(m);
+                    r.mids.len() < self.p.record_n
+                };
+                if more {
+                    cx.set_timer(((self.p.record_s * NS) as TsNs).max(1), P_REC);
+                }
+            }
+            _ => {
+                let (executed, size) = {
+                    let r = self.rec.borrow();
+                    (r.executed, r.size)
+                };
+                if executed >= size {
+                    return;
+                }
+                let el = (cx.now() - self.t0) as f64 / NS;
+                let target = ((size as f64 * (el / self.p.horizon_s.max(1e-9)).min(1.0)) as Qty).min(size);
+                let left = size - executed - self.orders.leaves().min(size - executed);
+                let qty = target.saturating_sub(executed + self.orders.leaves()).min(left);
+                if qty >= self.p.child_min.min(left).max(1) {
+                    let side = if self.p.buy { Side::Buy } else { Side::Sell };
+                    if let Some((px, _)) = cx.book().best(side.opposite()) {
+                        let cl = cx.submit(OrderSpec::limit(side, px, qty).ioc());
+                        self.orders.add(cl, side, px, qty);
+                        self.rec.borrow_mut().children += 1;
+                    }
+                }
+                cx.set_timer(((self.p.check_s * NS) as TsNs).max(1), P_CHECK);
+            }
+        }
+    }
+    fn on_report(&mut self, cx: &mut Ctx, r: &ExecReport) {
+        let Some((_, price, qty)) = self.orders.report(&r.r) else { return };
+        let mut rec = self.rec.borrow_mut();
+        rec.executed += qty;
+        rec.notional += price as f64 * qty as f64;
+        if rec.executed >= rec.size && rec.end.is_none() {
+            rec.end = Some(cx.now());
+        }
+    }
+}
+
 // ============================================================================================ configuration
 
 /// A group of identical agents: how many, their latency profile (`LatencyProfile::builtin` name), their parameters.
@@ -560,6 +685,9 @@ pub struct AgentsConfig {
     /// L-B.
     #[serde(default)]
     pub executors: Vec<Group<ExecutorParams>>,
+    /// Impact probes (protocol 3), installed last so that the other agents' streams do not depend on them.
+    #[serde(default)]
+    pub probes: Vec<ProbeParams>,
 }
 
 /// Statistics handles of the installed agents.
@@ -567,6 +695,7 @@ pub struct AgentsConfig {
 pub struct Installed {
     pub market_makers: Vec<Rc<RefCell<MarketMakerStats>>>,
     pub metaorders: Vec<Rc<RefCell<Vec<MetaRecord>>>>,
+    pub probes: Vec<Rc<RefCell<ProbeRecord>>>,
 }
 
 impl Installed {
@@ -576,7 +705,8 @@ impl Installed {
             self.market_makers.iter().map(|s| serde_json::to_value(&*s.borrow()).unwrap()).collect();
         let mut meta: Vec<MetaRecord> = self.metaorders.iter().flat_map(|l| l.borrow().clone()).collect();
         meta.sort_by_key(|m| m.start);
-        serde_json::json!({"market_makers": mm, "metaorders": meta})
+        let probes: Vec<ProbeRecord> = self.probes.iter().map(|r| r.borrow().clone()).collect();
+        serde_json::json!({"market_makers": mm, "metaorders": meta, "probes": probes})
     }
 }
 
@@ -605,6 +735,14 @@ pub fn install(cfg: &AgentsConfig, sim: &mut mscl_kernel::Sim) -> Result<Install
                 AgentCfg { latency: LatencyProfile::builtin(&g.latency)?, sub: Subscription::Mbo },
             );
         }
+    }
+    for p in &cfg.probes {
+        let a = Probe::new(p.clone());
+        out.probes.push(a.rec.clone());
+        sim.add_agent(
+            Box::new(a),
+            AgentCfg { latency: LatencyProfile::builtin("colo_typical")?, sub: Subscription::Mbo },
+        );
     }
     Ok(out)
 }
