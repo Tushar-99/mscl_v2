@@ -100,6 +100,7 @@ fn params() -> M1Params {
         refill_cancel: None,
         burst: None,
         level_age: None,
+        mkt_queue: None,
     }
 }
 
@@ -1206,4 +1207,70 @@ fn m1_15_state_modulated_excitation() {
     );
     let r3 = free_run(half, 71, Who::Nobody, 600);
     assert_eq!((r3.stats.children_thinned, r3.stats.events), (s.children_thinned, s.events), "deterministic");
+}
+
+/// Market orders per second against a thin (< `edge`) and a thick (≥ `edge`) displayed queue at the opposite best,
+/// from the flow rows (the state before row k + 1 holds after row k).
+fn mkt_rates_by_hit_queue(run: &Run, edge: Qty) -> [f64; 2] {
+    let rows = &run.obs.sink.flow;
+    let (mut t, mut n) = ([0.0f64; 2], [0.0f64; 2]);
+    for w in rows.windows(2) {
+        let dt = (w[1].ts - w[0].ts) as f64 * 1e-9;
+        for q in [w[1].st.qa, w[1].st.qb] {
+            if q > 0 {
+                t[usize::from(q >= edge)] += dt;
+            }
+        }
+    }
+    for r in rows.iter().filter(|r| r.kind == MKT && r.side != 0) {
+        let q = if r.side > 0 { r.st.qa } else { r.st.qb };
+        if q > 0 {
+            n[usize::from(q >= edge)] += 1.0;
+        }
+    }
+    [n[0] / t[0], n[1] / t[1]]
+}
+
+/// M1-16 (M6, hit-queue market-order intensity): validation; multipliers ≡ 1 reproduce the run without them exactly;
+/// a multiplier 4 against queues below 200 shares and 1 above raises the market-order rate against thin queues,
+/// relative to thick ones, about 4× over the plain run (baseline and thinned excitation alike); deterministic.
+#[test]
+fn m1_16_hit_queue_market_orders() {
+    let mut p = params();
+    let decays = vec![1e4, 1e2, 1.0];
+    let alpha: Vec<Vec<Vec<f64>>> = (0..4)
+        .map(|c| (0..6).map(|par| decays.iter().map(|_| 0.03 + 0.01 * ((c + par) % 3) as f64).collect()).collect())
+        .collect();
+    p.hawkes = Some(Hawkes { decays, alpha, rho: vec![] });
+    let mq = |e: Vec<u64>, m: Vec<f64>| Some(MktQueue { edges: e, mult: [m.clone(), m] });
+    let mut bad = p.clone();
+    bad.mkt_queue = mq(vec![200], vec![1.0]);
+    assert!(bad.validate().is_err(), "one multiplier per bin");
+    bad.mkt_queue = mq(vec![200, 100], vec![1.0; 3]);
+    assert!(bad.validate().is_err(), "ascending edges");
+    bad.mkt_queue = mq(vec![200], vec![0.0, 1.0]);
+    assert!(bad.validate().is_err(), "positive multipliers");
+    let plain = free_run(p.clone(), 73, Who::Nobody, 1800);
+    let mut ones = p.clone();
+    ones.mkt_queue = mq(vec![200], vec![1.0, 1.0]);
+    ones.validate().unwrap();
+    let r1 = free_run(ones, 73, Who::Nobody, 1800);
+    assert_eq!(r1.stats.children_thinned, 0);
+    assert!(
+        r1.obs.sink.flow.len() == plain.obs.sink.flow.len()
+            && r1.obs.sink.flow.iter().zip(&plain.obs.sink.flow).all(|(a, b)| a.ts == b.ts && a.kind == b.kind),
+        "multipliers ≡ 1 are the plain run"
+    );
+    let mut boost = p.clone();
+    boost.mkt_queue = mq(vec![200], vec![4.0, 1.0]);
+    boost.validate().unwrap();
+    let r2 = free_run(boost.clone(), 73, Who::Nobody, 1800);
+    assert_eq!(r2.obs.counts.anomalies, 0);
+    assert!(r2.stats.children_thinned > 0, "excited market orders against thick queues are thinned");
+    let (a, b) = (mkt_rates_by_hit_queue(&plain, 200), mkt_rates_by_hit_queue(&r2, 200));
+    let gain = (b[0] / b[1]) / (a[0] / a[1]);
+    eprintln!("m1_16: plain thin/thick {:.3}/{:.3}, boosted {:.3}/{:.3}, gain {gain:.2}", a[0], a[1], b[0], b[1]);
+    assert!((3.0..5.3).contains(&gain), "gain {gain}");
+    let r3 = free_run(boost, 73, Who::Nobody, 1800);
+    assert_eq!((r3.stats.children_thinned, r3.stats.events), (r2.stats.children_thinned, r2.stats.events), "deterministic");
 }

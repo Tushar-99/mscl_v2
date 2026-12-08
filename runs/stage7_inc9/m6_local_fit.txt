@@ -1,0 +1,10 @@
+INTC m6: loglik 1566973.8 (plain refit 1565507.2)  E-steps 86  spectral radius 0.583
+   hit-queue bins (shares): ['<100', '<200', '<500', '<1k', '<2k', '<5k', '≥5k']
+   f MKT buy (ask queue) : [3.04 3.02 1.98 0.73 0.57 1.06 0.54]
+   f MKT sell (bid queue): [5.11 4.07 2.65 1.23 0.48 0.48 0.53]
+   MKT children by bin   : [[281, 402, 749, 685, 775, 992, 28], [213, 449, 793, 810, 586, 421, 23]]
+AMD m6: loglik 2792413.6 (plain refit 2789618.6)  E-steps 152  spectral radius 0.572
+   hit-queue bins (shares): ['<100', '<200', '<500', '<1k', '<2k', '<5k', '≥5k']
+   f MKT buy (ask queue) : [3.61 3.34 1.73 0.9  0.41 0.53 1.04]
+   f MKT sell (bid queue): [4.14 2.85 1.78 1.04 0.57 0.47 0.97]
+   MKT children by bin   : [[622, 1406, 2137, 1708, 1063, 667, 219], [569, 945, 1948, 1976, 1677, 597, 208]]

@@ -8,7 +8,7 @@ Status: work in the main tree, not committed. It builds on increment 4 (a731b68)
 |---|---|---|
 | Impact estimator fixed | `abm_calib impact` fitted the square-root law only on metaorders with I > 0. It now uses conditional means per log-φ bin with every metaorder kept (`sqrt_law_fit`, §2) | The positive-only fit is biased when noise dominates small metaorders (unit test). Corrected population result for labc: δ 1.01, Y 67, no decay |
 | Impact protocol 3 (Experiment 14) | A probe agent runs one TWAP metaorder; a dry twin on the same seed gives the counterfactual (§3) | **The square-root law fails.** labc: δ 0.78, Y 15, 81 % of the peak left after 60 min. Background alone: δ 0.92, Y 13, no decay (0.99) |
-| Experiment 13 (31 of 32 tasks) | labc re-fitted on the increment-4 background (m3qdrx) with wide bounds (§4) | Held-out J falls in 5 of 8 against the Experiment 12 labc, e.g. INTC A 3.35 → 2.25, MSFT C 5.22 → 4.22, NVDA A 3.91 → 3.35. Worse on AMD C (6.01 → 6.96) and INTC C (1.42 → 1.50). NVDA C about level on half its days (2.46 vs 2.41) |
+| Experiment 13 (32 of 32 tasks) | labc re-fitted on the increment-4 background (m3qdrx) with wide bounds (§4) | Held-out J falls in 5 of 8 against the Experiment 12 labc, e.g. INTC A 3.35 → 2.25, MSFT C 5.22 → 4.22, NVDA A 3.91 → 3.35. Worse on AMD C (6.01 → 6.96), NVDA C (2.41 → 2.98) and INTC C (1.42 → 1.50). Mean over the 8 stock-eras 3.24 → 3.04, median 2.88 → 2.62 |
 
 **Verdict.** The hybrid simulator reproduces the market's state (closed-loop moments) much better than the background
 alone. Its price response to a large trader is not realistic:
@@ -92,7 +92,8 @@ Literature: δ 0.4–0.7, Y of order 1, decay to ½–⅔ [toth2011anomalous; ba
 * **Background m3qdrx.** Capped prior with a₀ per stock-era (plain prior on AMD A, NVDA A); refill on one-tick
   era-A stocks.
 * **Wide bounds.** Add scale ≥ 0.1, market-order scale ≤ 2.5, participation ≤ 0.6.
-* **Held-out J** (`runs/stage7_inc5/heldout_J13_partial.json`; job 180123, 31 of 32 tasks done; NVDA C fold 0 still calibrating):
+* **Held-out J** (`runs/stage7_inc5/heldout_J13.json`; job 180123, all 32 tasks; the earlier
+  `heldout_J13_partial.json` lacked NVDA C fold 0):
 
 | Stock-era | Background m3qdr | labc (Exp 12) | Background m3qdrx | labc on m3qdrx (Exp 13) |
 |---|---|---|---|---|
@@ -103,14 +104,19 @@ Literature: δ 0.4–0.7, Y of order 1, decay to ½–⅔ [toth2011anomalous; ba
 | INTC A | 20.86 | 3.35 | 2.56 | **2.25** |
 | INTC C | 2.12 | **1.42** | 2.27 | 1.50 |
 | NVDA A | 4.04 | 3.91 | 4.04 | **3.35** |
-| NVDA C | 6.22 | **2.41** | 6.49 | 2.46 (fold 1 only, 4 of 8 days) |
+| NVDA C | 6.22 | **2.41** | 6.49 | 2.98 |
+| Mean (median) | 6.78 (4.50) | 3.24 (2.88) | 4.52 (3.56) | **3.04 (2.62)** |
 
 * **Reading.**
   * The improved background helps where it changed the background: one-tick era A.
   * With wide bounds the agents also fix part of MSFT C and NVDA A, the two failures of increment 4. NVDA A's
     volatility deficit improves from −4.1 to −2.1 sd.
   * Era C of AMD is still the worst stock-era: its volatility is −4.5 sd. The NVDA A spread stays 0.9 sd narrow.
-  * This J (on all days) is the reference for the adoption decision once NVDA C finishes.
+  * NVDA C on all 8 days is worse than Experiment 12 (2.98 vs 2.41). The mean errors are the same or better
+    (volatility −0.84 → −0.11 sd; squared bias 0.93 vs 0.94 of J). The loss is in the day-to-day scatter (1.48 →
+    2.04 of J): some held-out days are fitted much worse.
+  * Experiment 13 is better on average but not uniformly: 5 wins, 3 losses. Losses are on era C, where the
+    increment-4 background changed nothing (no refill on two-tick stocks) and the wide bounds only add freedom.
 
 ## 5. Tests
 
@@ -131,8 +137,9 @@ Literature: δ 0.4–0.7, Y of order 1, decay to ½–⅔ [toth2011anomalous; ba
    * Its parameters are not identified from public LOB data, so adopting it means tuning to the literature, which
      `price_formation.md` §5 currently forbids. Either keep the limitation, or relax §5 for this layer and validate
      it out of sample, e.g. on the CHI-X broker-ID metaorders (EV-10).
-2. **Adopt the Experiment 13 configuration.** It wins 5 of 8 stock-eras, ties NVDA C on half its days and loses AMD C
-   and INTC C. Confirm NVDA C on all 8 days (fold 0 of job 180123) before adopting.
+2. **Adopt the Experiment 13 configuration?** Final: it wins 5 of 8 stock-eras (all four of era A, plus MSFT C) and
+   loses AMD C, NVDA C and INTC C; mean J 3.24 → 3.04. Options: adopt it everywhere; adopt it for era A only and keep
+   the Experiment 12 fit for era C; or keep Experiment 12.
 3. Carried over from increment 4: a joint per-level model of joiners, cancels and hits, and the excess of
    cancel-opened gaps on one-tick stocks.
 
@@ -145,5 +152,5 @@ P="python -m mscl_v2.exp.abm_calib"
 PYTHONPATH=python $P probe-summary runs/stage7_inc5/probe_labc.json data/flow/abm/*_labc/probe/probes.json
 PYTHONPATH=python $P probe-summary runs/stage7_inc5/probe_m3qdr.json data/flow/abm/*_m3qdr/probe/probes.json
 PYTHONPATH=python $P impact runs/stage7_inc5/impact_population.json --configs lab labc labcd labc_m3qdrx_wide
-python runs/stage7_inc4/heldout_J.py runs/stage7_inc5/heldout_J13_partial.json m3qdr labc m3qdr_m3qdrx_wide labc_m3qdrx_wide
+python runs/stage7_inc4/heldout_J.py runs/stage7_inc5/heldout_J13.json m3qdr labc m3qdr_m3qdrx_wide labc_m3qdrx_wide
 ```

@@ -28,14 +28,19 @@ from ..bench.tables import ADD, CANCEL, MKT, NS
 from . import m1
 
 RHO_PRIOR = 5.0  # M5: pseudo-children shrinking each cell's excitation multiplier toward its current level
+# M6 (Stage 7 increment 9): bins of the displayed queue a market order would hit, in shares: [0, 100), [100, 200), …,
+# [5000, ∞), plus one bin for an empty side (multiplier fixed at 1)
+MQ_EDGES = (100, 200, 500, 1000, 2000, 5000)
+MQ_NB = len(MQ_EDGES) + 2
+MQ_PRIOR = 5.0  # M6: pseudo-children shrinking each hit-queue multiplier toward 1
 DECAYS = np.array([1e5, 1e4, 1e3, 1e2, 1e1, 1.0])  # ω (1/s): mean delays 10 µs, 100 µs, 1 ms, 10 ms, 0.1 s, 1 s
 N_CHILD, N_PARENT = 4, 6  # children: ADD b, ADD a, MKT buy, MKT sell; parents: ADD b, ADD a, CAN b, CAN a, MKT buy, MKT sell
 CHILD_OF_PARENT = np.array([0, 1, -1, -1, 2, 3])  # parent type → child type (cancels are not children)
 
 
-def events(u, bins: dict) -> dict:
+def events(u, bins: dict, mq: bool = False) -> dict:
     """Event arrays of one unit, in time order: ts (ns), parent type (−1 none), child type (−1 none), state cell and
-    season bin of child events."""
+    season bin of child events. `mq`: also the M6 tables (`mq_tables`)."""
     f = u.flow
     kind, side = f["kind"], f["side"]
     off = f["off"]
@@ -51,7 +56,7 @@ def events(u, bins: dict) -> dict:
     a = (kind == ADD) & ~f["repl"].astype(bool) & f["pop"].astype(bool) & ok_off
     ctype[a] = s[a]
     ctype[mk] = 2 + s[mk]
-    return {
+    ev = {
         "ts": f["ts"].astype(np.int64),
         "ptype": ptype.astype(np.int8),
         "ctype": ctype.astype(np.int8),
@@ -59,6 +64,42 @@ def events(u, bins: dict) -> dict:
         "sbin": m1.season_bin(f["ts"]).astype(np.int16),
         "t1": int(u.t1),
     }
+    if mq:
+        ev.update(mq_tables(u, ev, m1.n_cells(bins)))
+    return ev
+
+
+def mq_bins(f: dict) -> np.ndarray:
+    """M6: per row, the hit-queue bin before it [MKT buy (best ask queue), MKT sell (best bid queue), row]; MQ_NB − 1
+    when that side is empty. As `m1::MktQueue::bin`."""
+    out = np.empty((2, len(f["ts"])), np.int32)
+    for c, col in enumerate(("qa", "qb")):
+        q = np.nan_to_num(f[col].astype(float))
+        out[c] = np.where(q > 0, np.searchsorted(np.asarray(MQ_EDGES), q, side="right"), MQ_NB - 1)
+    return out
+
+
+def mq_tables(u, ev: dict, nc: int) -> dict:
+    """M6 tables of one day: hit-queue bins `qbin` [2, row]; occupation `Tq` [MKT side, cell, hit-queue bin, season
+    bin] on the convention of `m1._occupation` (Σ over the hit-queue bins = the day's T); market-order children by
+    hit-queue bin `Nq` [MKT side, bin]."""
+    qb = mq_bins(u.flow)
+    Tq = np.stack([m1._occupation(u, ev["cell"].astype(np.int64) * MQ_NB + qb[c], nc * MQ_NB).reshape(nc, MQ_NB, -1)
+                   for c in range(2)])
+    Nq = np.zeros((2, MQ_NB))
+    for c in range(2):
+        k = ev["ctype"] == 2 + c
+        np.add.at(Nq[c], qb[c][k], 1)
+    return {"qbin": qb, "Tq": Tq, "Nq": Nq}
+
+
+def day_mq_kernel(ev: dict) -> np.ndarray:
+    """M6: excitation exposure by hit-queue bin, Iq [MKT side, parent, decay, bin] (`_kernel_by_cell` on the bins),
+    computed once and kept in the event dict."""
+    if "Iq" not in ev:
+        ev["Iq"] = np.stack([_kernel_by_cell(ev["ts"], ev["ptype"], ev["qbin"][c], DECAYS, ev["t1"], N_PARENT, MQ_NB)
+                             for c in range(2)])
+    return ev["Iq"]
 
 
 @njit(cache=True, nogil=True)
@@ -191,7 +232,7 @@ def estep_days(days_ev: list[dict], base: np.ndarray, alpha: np.ndarray, threads
 
 def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: float = 1e-8, alpha0: float = 0.01,
        verbose: bool | int = False, init: dict | None = None, threads: int = 1, accel: str | None = None,
-       modulate: bool = False, rho_prior: float = RHO_PRIOR) -> dict:
+       modulate: bool = False, rho_prior: float = RHO_PRIOR, qmod: bool = False, mq_prior: float = MQ_PRIOR) -> dict:
     """Joint EM of the baseline (μ per cell, seasonality per child type) and the excitation α [child, parent, decay].
     `T` [day, cell, bin] occupation; `params` an M1/M2 parameter object (bins, cell merges, starting baseline);
     `init` a previous fit to start from (warm start of leave-one-day-out folds). `iters` bounds the E-steps.
@@ -209,7 +250,16 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
     ρ_c(x) = (exc_c(x) + κ ρ_c(x)) / (Σ_pm α_cpm I_pm(x) + κ) with κ = `rho_prior` pseudo-children toward the current
     level, then normalised to an exposure-weighted mean 1 (Σ_x ρ_c(x) K_c(x) = Σ_x K_c(x), K_c = Σ_pm α I), which
     fixes the scale between ρ and α. exc_c(x) are the children of type c in cell x attributed to excitation, I the
-    excitation exposure by cell (`_kernel_by_cell`)."""
+    excitation exposure by cell (`_kernel_by_cell`).
+
+    `qmod=True` (M6, Stage 7 increment 9): the whole intensity of a market order (baseline and excitation) is
+    multiplied by f_c(b_t), a profile over the bins b of the displayed queue it would hit (`MQ_EDGES`; f ≡ 1 when that
+    side is empty), λ_c = f_c(b) [μ_c(x) s_c(τ) + Σ α φ]. f cancels in the branching responsibilities, so the E-step
+    is unchanged; the M-step weights the exposures by f: μ and s by the IPF on Σ_b f T(x, b, τ), α_cpm = num_cpm /
+    Σ_b f I_pm(b); then f_c(b) = (N_c(b) + κ) / (Λ_c(b) + κ) with Λ the intensity without f integrated over bin b and
+    κ = `mq_prior` pseudo-children toward 1, normalised to Σ_b f Λ = Σ_b Λ. Needs the events with `mq=True`."""
+    if modulate and qmod:
+        raise ValueError("em: modulate (M5) and qmod (M6) are exclusive")
     nq = len(params["queue_edges"]) + 1
     ncell = (len(params["spread_edges"]) + 2) * nq * nq
     labels = m1.merge_labels(params)
@@ -223,9 +273,18 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
         if modulate and init.get("rho") is not None:
             rho = init["rho"].copy()
     Tsum = T.sum(axis=0, keepdims=True)
+    fq = np.ones((2, MQ_NB))
+    if qmod:
+        if init is not None and init.get("fq") is not None:
+            fq = init["fq"].copy()
+        Tq = sum(ev["Tq"] for ev in days_ev)
+        Iq = sum(day_mq_kernel(ev) for ev in days_ev)
+        Nq = sum(ev["Nq"] for ev in days_ev)
+        if not np.allclose(Tq.sum(axis=2), Tsum[0][None], rtol=1e-6, atol=1e-6):
+            raise ValueError("em: the M6 occupation does not add up to T")
 
-    def step(mu, season, alpha, rho):
-        """E-step at θ = (μ, s, α, ρ) → log-likelihood at θ; M-step → the next θ."""
+    def step(mu, season, alpha, rho, fq):
+        """E-step at θ = (μ, s, α, ρ, f) → log-likelihood at θ; M-step → the next θ."""
         base = mu[:, :, None] * season[:, None, :]
         pi0 = np.zeros((N_CHILD, ncell, m1.N_SEASON))
         num = np.zeros_like(alpha)
@@ -241,7 +300,17 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
             if modulate:
                 exc += out[4]
                 I += out[5]
-        if not modulate:
+        f_new = fq
+        Tw = [Tsum] * N_CHILD
+        if qmod:
+            ll += float((Nq * np.log(fq)).sum())
+            Tw = [Tsum, Tsum] + [np.einsum("xbs,b->xs", Tq[c], fq[c])[None] for c in range(2)]
+            D = np.stack([den, den] + [np.einsum("pmb,b->pm", Iq[c], fq[c]) for c in range(2)])
+            comp = float(sum((base[c] * Tw[c][0]).sum() for c in range(N_CHILD)) + (alpha * D).sum())
+            ll -= comp
+            a_new = np.where(D > 0, num / np.where(D > 0, D, 1), 0.0)
+            r_new = rho
+        elif not modulate:
             comp = float((base[None, :, :, :] * T[:, None, :, :]).sum() + (alpha * den[None, :, :]).sum())
             ll -= comp
             a_new = np.where(den[None, :, :] > 0, num / np.where(den[None, :, :] > 0, den[None, :, :], 1), 0.0)
@@ -263,9 +332,16 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
         for c in range(N_CHILD):
             Nd = np.zeros((1, ncell, m1.N_SEASON))
             Nd[0] = pi0[c]
-            r = m1.ipf(Nd, Tsum, lab[c])
+            r = m1.ipf(Nd, Tw[c], lab[c])
             mu_new[c], s_new[c] = r["mu"], r["season"]
-        return ll, (mu_new, s_new, a_new, r_new)
+        if qmod:
+            f_new = np.ones_like(fq)
+            for c in range(2):
+                lam = (np.einsum("xs,xbs->b", mu_new[2 + c][:, None] * s_new[2 + c][None, :], Tq[c])
+                       + np.einsum("pm,pmb->b", a_new[2 + c], Iq[c]))[:-1]
+                f = (Nq[c, :-1] + mq_prior) / (lam + mq_prior)
+                f_new[c, :-1] = f * lam.sum() / (f * lam).sum()
+        return ll, (mu_new, s_new, a_new, r_new, f_new)
 
     def report(k, ll, a):
         if verbose and k % int(verbose) == 0:  # verbose = True, or report every `verbose` E-steps
@@ -275,19 +351,19 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
     if accel is None:
         prev = -np.inf
         for it in range(iters):
-            ll, nxt = step(mu, season, alpha, rho)
+            ll, nxt = step(mu, season, alpha, rho, fq)
             hist.append(ll)
             report(it, ll, alpha)
             if abs(ll - prev) <= tol * max(1.0, abs(ll)):
                 break
             prev = ll
-            mu, season, alpha, rho = nxt
+            mu, season, alpha, rho, fq = nxt
         return {"mu": mu, "season": season, "alpha": alpha, "loglik": hist, "iterations": it + 1,
-                **({"rho": rho} if modulate else {})}
+                **({"rho": rho} if modulate else {}), **({"fq": fq} if qmod else {})}
     if accel != "squarem":
         raise ValueError(accel)
     flat = lambda th: np.concatenate([x.ravel() for x in th])  # noqa: E731
-    shapes = [mu.shape, season.shape, alpha.shape, rho.shape]
+    shapes = [mu.shape, season.shape, alpha.shape, rho.shape, fq.shape]
 
     def unflat(x):
         out, k = [], 0
@@ -297,7 +373,7 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
             k += n
         return tuple(out)
 
-    th0 = (mu, season, alpha, rho)
+    th0 = (mu, season, alpha, rho, fq)
     n_e, prev, step_max, accepted = 0, -np.inf, 1.0, 0
     while n_e < iters:
         ll0, th1 = step(*th0)
@@ -333,9 +409,9 @@ def em(days_ev: list[dict], T: np.ndarray, params: dict, iters: int = 200, tol: 
         else:
             th0 = th2
             step_max = max(1.0, step_max / 4.0)
-    mu, season, alpha, rho = th0
+    mu, season, alpha, rho, fq = th0
     return {"mu": mu, "season": season, "alpha": alpha, "loglik": hist, "iterations": n_e, "accel": accel,
-            "accepted": accepted, **({"rho": rho} if modulate else {})}
+            "accepted": accepted, **({"rho": rho} if modulate else {}), **({"fq": fq} if qmod else {})}
 
 
 def arrival_ll(ev: dict, T: np.ndarray, params: dict) -> dict:
@@ -346,6 +422,18 @@ def arrival_ll(ev: dict, T: np.ndarray, params: dict) -> dict:
     base = mu[:, :, None] * season[:, None, :]
     h = params.get("hawkes")
     alpha = np.asarray(h["alpha"]) if h else np.zeros((N_CHILD, N_PARENT, len(DECAYS)))
+    mq = params.get("mkt_queue")
+    if mq is not None:  # M6
+        if tuple(mq["edges"]) != MQ_EDGES:
+            raise ValueError("arrival_ll: mkt_queue edges differ from MQ_EDGES")
+        fq = np.c_[np.asarray(mq["mult"], dtype=float), np.ones(2)]
+        _, _, den, ll = _estep_day(ev, base, alpha)
+        Iq = day_mq_kernel(ev)
+        ll += float((ev["Nq"] * np.log(fq)).sum())
+        comp = float(sum((base[c] * T).sum() + (alpha[c] * den).sum() for c in range(2))
+                     + sum((base[2 + c] * np.einsum("xbs,b->xs", ev["Tq"][c], fq[c])).sum()
+                           + (alpha[2 + c] * np.einsum("pmb,b->pm", Iq[c], fq[c])).sum() for c in range(2)))
+        return {"ll": ll - comp, "n": int((ev["ctype"] >= 0).sum())}
     if h and h.get("rho") is not None:  # M5
         rho = np.asarray(h["rho"], dtype=float)
         out = _estep_day(ev, base, alpha, rho)
@@ -384,6 +472,8 @@ def add_to_params(params: dict, fit: dict) -> dict:
     out["hawkes"] = {"decays": DECAYS.tolist(), "alpha": fit["alpha"].tolist()}
     if fit.get("rho") is not None:
         out["hawkes"]["rho"] = fit["rho"].tolist()
+    if fit.get("fq") is not None:
+        out["mkt_queue"] = {"edges": list(MQ_EDGES), "mult": fit["fq"][:, :-1].tolist()}
     prov = dict(params.get("provenance", {}))
     prov["model"] = "m3"
     prov["hawkes"] = {"iterations": fit["iterations"], "loglik": fit["loglik"][-1], "spectral_radius": spectral_radius(fit["alpha"]),

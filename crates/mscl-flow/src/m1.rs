@@ -374,6 +374,41 @@ pub struct M1Params {
     /// levels − 1 ticks through the opposite best.
     #[serde(default)]
     pub mkt_templates: Option<[Vec<Vec<[f64; 3]>>; 2]>,
+    /// M6: market-order intensity by the size of the queue it would hit (EV-25). Absent = none.
+    #[serde(default)]
+    pub mkt_queue: Option<MktQueue>,
+}
+
+/// M6 (Stage 7 increment 9, EV-25): the whole intensity of a market order (baseline and excitation) is multiplied by
+/// `mult[side][b]`, b the bin of the displayed queue at the opposite best it would hit (a buy hits the best ask);
+/// bins [0, e₁), [e₁, e₂), …, [e_last, ∞) shares. 1 when that side is empty. Real market orders hit thin queues far
+/// more often than the state cells' coarse queue bins allow: about 3/s at ≤ 100 shares against 0.1/s at 1–2k on
+/// INTC and AMD. The excited part is simulated by thinning children drawn at `max mult`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MktQueue {
+    pub edges: Vec<u64>,
+    pub mult: [Vec<f64>; 2],
+}
+
+impl MktQueue {
+    /// Bin of a displayed queue q > 0 (`hawkes.mq_bins`: the number of edges ≤ q).
+    pub fn bin(&self, q: Qty) -> usize {
+        self.edges.partition_point(|e| *e <= q)
+    }
+
+    /// Multiplier of a market order of side index k (0 buy, 1 sell) against a displayed queue q (0 = side empty).
+    pub fn at(&self, k: usize, q: Qty) -> f64 {
+        if q == 0 {
+            1.0
+        } else {
+            self.mult[k][self.bin(q)]
+        }
+    }
+
+    pub fn max(&self, k: usize) -> f64 {
+        self.mult[k].iter().cloned().fold(1.0, f64::max)
+    }
 }
 
 /// M4 (Stage 7 increment 7, EV-22): multipliers by the age a of the side's best level (time since its best price
@@ -552,6 +587,17 @@ impl M1Params {
                     || h.rho.iter().any(|r| r.iter().all(|x| *x == 0.0))
                 {
                     return Err("m1: hawkes.rho must be finite, non-negative and not all zero per child".into());
+                }
+            }
+        }
+        if let Some(mq) = &self.mkt_queue {
+            if mq.edges.is_empty() || mq.edges.windows(2).any(|w| w[0] >= w[1]) || mq.edges[0] == 0 {
+                return Err("m1: mkt_queue.edges must be non-empty, positive and strictly ascending".into());
+            }
+            for s in 0..2 {
+                check_rates("mkt_queue.mult", &mq.mult[s], mq.edges.len() + 1)?;
+                if mq.mult[s].iter().any(|x| *x <= 0.0) {
+                    return Err("m1: mkt_queue multipliers must be positive".into());
                 }
             }
         }
@@ -800,6 +846,8 @@ pub struct M1 {
     /// M5: max ρ per child type, and the state cell of the last `total`.
     rho_max: Vec<f64>,
     cell_now: usize,
+    /// M6: hit-queue multipliers [MKT buy, MKT sell] in the current state (set by `total`).
+    mq_now: [f64; 2],
     n_par: u64,
     n_kid: u64,
     kid_heap: BinaryHeap<Reverse<(TsNs, u64, u8)>>,
@@ -862,12 +910,18 @@ impl M1 {
         extra: [Stream; 2],
     ) -> Result<Self, String> {
         p.validate()?;
+        // candidate multiplier of each child type's excitation: max ρ (M5) × max hit-queue multiplier (M6, MKT only)
         let rho_max: Vec<f64> = p.hawkes.as_ref().map_or(vec![], |h| {
-            if h.rho.is_empty() {
-                vec![1.0; 4]
-            } else {
-                h.rho.iter().map(|r| r.iter().cloned().fold(0.0, f64::max)).collect()
-            }
+            (0..4)
+                .map(|k| {
+                    let r = if h.rho.is_empty() { 1.0 } else { h.rho[k].iter().cloned().fold(0.0, f64::max) };
+                    let m = match (&p.mkt_queue, k) {
+                        (Some(mq), 2 | 3) => mq.max(k - 2),
+                        _ => 1.0,
+                    };
+                    r * m
+                })
+                .collect()
         });
         let hk_cum = p.hawkes.as_ref().map_or(vec![], |h| {
             (0..6)
@@ -927,6 +981,7 @@ impl M1 {
             hk_cum,
             rho_max,
             cell_now: 0,
+            mq_now: [1.0; 2],
             n_par: 0,
             n_kid: 0,
             kid_heap: BinaryHeap::new(),
@@ -1084,6 +1139,11 @@ impl M1 {
                     *x *= fl[i][if up_side == (d > 0) { 0 } else { 1 }];
                 }
             }
+        }
+        if let Some(mq) = &self.p.mkt_queue {
+            self.mq_now = [mq.at(0, q(Side::Sell, ask)), mq.at(1, q(Side::Buy, bid))];
+            self.w[2] *= self.mq_now[0];
+            self.w[3] *= self.mq_now[1];
         }
         if self.p.level_age.is_some() {
             self.level_age(t, v);
@@ -2037,8 +2097,12 @@ impl Background for M1 {
             if tk <= t {
                 self.kid_heap.pop();
                 let b = self.kmarks.block(cid);
-                if let Some(h) = self.p.hawkes.as_ref().filter(|h| !h.rho.is_empty()) {
-                    let acc = h.rho[c as usize][self.cell_now] / self.rho_max[c as usize];
+                let ci = c as usize;
+                let mq = self.p.mkt_queue.as_ref().filter(|_| ci >= 2);
+                if let Some(h) = self.p.hawkes.as_ref().filter(|h| !h.rho.is_empty() || mq.is_some()) {
+                    let r = if h.rho.is_empty() { 1.0 } else { h.rho[ci][self.cell_now] };
+                    let m = mq.map_or(1.0, |_| self.mq_now[ci - 2]);
+                    let acc = r * m / self.rho_max[ci];
                     if u01(self.kmarks.block(cid | (1 << 62))[0]) >= acc {
                         self.stats.borrow_mut().children_thinned += 1;
                         return;

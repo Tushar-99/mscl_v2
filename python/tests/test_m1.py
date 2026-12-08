@@ -370,3 +370,92 @@ def test_ph2_state_modulated_excitation_recovered():
     a = hawkes._estep_day(days[0], base, plain["alpha"])
     b = hawkes._estep_day(days[0], base, plain["alpha"], np.ones((4, 2)))
     assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1]) and a[3] == b[3]
+
+
+def test_ph3_hit_queue_market_orders_recovered():
+    """PH-3 (M6): with an exogenous hit-queue state (a buy sees a thin ask exactly when a sell sees a thick bid) and
+    the whole market-order intensity of each side multiplied by f_c(bin), the EM with `qmod=True` recovers f's ratio
+    between the bins and α; plain EM does not see it, the M6 fit has the higher likelihood, and `arrival_ll` of the
+    fitted parameters equals the fit's log-likelihood."""
+    from mscl_v2.calib import hawkes
+
+    rng = np.random.default_rng(7)
+    t0, T_ns = m1.SEASON_FROM, 3 * 3600 * NS
+    sw = [t0]
+    while sw[-1] < t0 + T_ns:
+        sw.append(sw[-1] + int(rng.exponential(15.0) * NS) + 1)
+    sw = np.array(sw[1:], dtype=np.int64)
+    state_at = lambda t: int(np.searchsorted(sw, t, side="right") % 2)  # noqa: E731
+    B_THIN, B_THICK = 0, 4
+    qbin_at = lambda c, t: (B_THIN if state_at(t) == c else B_THICK)  # noqa: E731  (buy thin in state 0, sell in 1)
+    f_true = np.array([[3.0, 0.5], [2.0, 0.6]])  # [side][thin, thick]
+    fmax = f_true.max(axis=1)
+    mult = lambda c, t: (1.0 if c < 2 else f_true[c - 2, 0 if qbin_at(c - 2, t) == B_THIN else 1])  # noqa: E731
+    cmax = np.array([1.0, 1.0, fmax[0], fmax[1]])
+    mu = np.array([3.0, 2.5, 0.4, 0.35])
+    alpha = np.zeros((4, 6, len(hawkes.DECAYS)))
+    alpha[0, 0, 1], alpha[1, 1, 1], alpha[0, 4, 2], alpha[2, 4, 3], alpha[3, 5, 4], alpha[2, 0, 2] = 0.25, 0.2, 0.3, 0.2, 0.2, 0.05
+    parent_of = [0, 1, 4, 5]
+    ev, queue = [], []
+    for c in range(4):
+        for x in rng.uniform(0, T_ns, rng.poisson(mu[c] * cmax[c] * T_ns / 1e9)):
+            t = int(t0 + x)
+            if rng.uniform() < mult(c, t) / cmax[c]:
+                queue.append((t, c))
+    while queue:
+        t, c = queue.pop()
+        ev.append((t, c))
+        for c2 in range(4):
+            for m, w in enumerate(hawkes.DECAYS):
+                for _ in range(rng.poisson(alpha[c2, parent_of[c], m] * cmax[c2])):
+                    tc = t + max(1, int(np.ceil(rng.exponential(1 / w) * 1e9)))
+                    if tc < t0 + T_ns and rng.uniform() < mult(c2, tc) / cmax[c2]:
+                        queue.append((tc, c2))
+    ev.sort()
+    ts = np.array([e[0] for e in ev], dtype=np.int64)
+    ct = np.array([e[1] for e in ev], dtype=np.int8)
+    ts_all = np.concatenate([ts, sw[sw < t0 + T_ns]])
+    ct_all = np.concatenate([ct, np.full((sw < t0 + T_ns).sum(), -1, np.int8)])
+    o = np.argsort(ts_all, kind="stable")
+    ts_all, ct_all = ts_all[o], ct_all[o]
+    pt_all = np.where(ct_all >= 0, np.array([0, 1, 4, 5], np.int8)[np.maximum(ct_all, 0)], -1).astype(np.int8)
+    qbin = np.array([[qbin_at(c, t - 1) for t in ts_all] for c in range(2)], dtype=np.int32)
+    nb = m1.N_SEASON
+    edges = m1.SEASON_FROM + np.arange(nb + 1) * m1.SEASON_STEP
+    T = np.zeros((1, 2, nb))
+    Tq = np.zeros((2, 2, hawkes.MQ_NB, nb))
+    bounds = np.concatenate([[t0], sw[sw < t0 + T_ns], [t0 + T_ns]])
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        d = np.clip(np.minimum(edges[1:], b) - np.maximum(edges[:-1], a), 0, None) / NS
+        T[0, 0] += d
+        for c in range(2):
+            Tq[c, 0, qbin_at(c, a)] += d
+    Nq = np.zeros((2, hawkes.MQ_NB))
+    for c in range(2):
+        np.add.at(Nq[c], qbin[c][ct_all == 2 + c], 1)
+    day = {"ts": ts_all, "ptype": pt_all, "ctype": ct_all, "cell": np.zeros(len(ts_all), np.int32),
+           "sbin": m1.season_bin(ts_all).astype(np.int16), "t1": int(t0 + T_ns), "qbin": qbin, "Tq": Tq, "Nq": Nq}
+    lab = {"labels": [0, 0]}
+    params = {"queue_edges": [], "spread_edges": [], "add_rate": [[1.0, 1.0], [1.0, 1.0]], "mkt_rate": [[1.0, 1.0], [1.0, 1.0]],
+              "season": {"add": [list(np.ones(nb))] * 2, "mkt": [list(np.ones(nb))] * 2},
+              "provenance": {"diagnostics": {"merges": {k: lab for k in ("add_0", "add_1", "mkt_0", "mkt_1")}}}}
+    plain = hawkes.em([day], T, params, iters=300)
+    fit = hawkes.em([day], T, params, iters=300, qmod=True, accel="squarem")
+    ratio = fit["fq"][:, B_THIN] / fit["fq"][:, B_THICK]
+    true = f_true[:, 0] / f_true[:, 1]
+    assert np.all(np.abs(np.log(ratio / true)) < 0.25), (ratio, true)
+    assert np.allclose(fit["fq"][:, -1], 1.0)
+    for idx in [(0, 0, 1), (1, 1, 1), (0, 4, 2)]:
+        assert abs(fit["alpha"][idx] - alpha[idx]) < 0.2 * alpha[idx] + 0.02, (idx, fit["alpha"][idx], alpha[idx])
+    # MKT children's α and μ are identified up to f's normalisation; their product with f is what is checked
+    for c, idx in ((2, (2, 4, 3)), (3, (3, 5, 4))):
+        w = Tq[c - 2].sum(axis=(0, 2))
+        fbar_true = (f_true[c - 2, 0] * w[B_THIN] + f_true[c - 2, 1] * w[B_THICK]) / (w[B_THIN] + w[B_THICK])
+        fbar_fit = (fit["fq"][c - 2] * w).sum() / w.sum()
+        assert abs(fit["alpha"][idx] * fbar_fit - alpha[idx] * fbar_true) < 0.25 * alpha[idx] * fbar_true + 0.02
+    assert fit["loglik"][-1] > plain["loglik"][-1] + 50
+    out = {"mu": fit["mu"], "season": fit["season"], "alpha": fit["alpha"], "fq": fit["fq"], "iterations": 1, "loglik": [0.0]}
+    q = hawkes.add_to_params(params, out)
+    assert q["mkt_queue"]["edges"] == list(hawkes.MQ_EDGES) and len(q["mkt_queue"]["mult"][0]) == hawkes.MQ_NB - 1
+    ll = hawkes.arrival_ll(day, T[0], q)["ll"]
+    assert abs(ll - fit["loglik"][-1]) < 1e-4 * abs(ll) + 1.0, (ll, fit["loglik"][-1])

@@ -1,0 +1,14 @@
+INTC
+  real/INTC: hits 7207, depleting 2223, median queue-bin of hits ≤1000
+      ≤100:    320s  2.91/s dep 0.85 size/q 1.00    ≤200:    496s  1.42/s dep 0.49 size/q 1.00    ≤500:   2327s  0.60/s dep 0.40 size/q 0.71   ≤1000:   7491s  0.19/s dep 0.24 size/q 0.28
+     ≤2000:  19395s  0.07/s dep 0.11 size/q 0.08   ≤5000:  12666s  0.11/s dep 0.03 size/q 0.04   >5000:    505s  0.10/s dep 0.06 size/q 0.02
+  simplain_INTC: hits 7800, depleting 848, median queue-bin of hits ≤2000
+      ≤100:    905s  0.33/s dep 0.80 size/q 1.00    ≤200:    799s  0.33/s dep 0.48 size/q 0.90    ≤500:   2921s  0.35/s dep 0.24 size/q 0.37   ≤1000:   6871s  0.21/s dep 0.10 size/q 0.17
+     ≤2000:  16448s  0.13/s dep 0.03 size/q 0.09   ≤5000:  14872s  0.16/s dep 0.01 size/q 0.04   >5000:    383s  0.65/s dep 0.00 size/q 0.02
+AMD
+  real/AMD: hits 15742, depleting 5818, median queue-bin of hits ≤500
+      ≤100:    804s  3.31/s dep 0.83 size/q 1.00    ≤200:   1196s  1.53/s dep 0.47 size/q 0.91    ≤500:   4549s  0.79/s dep 0.37 size/q 0.62   ≤1000:   9276s  0.36/s dep 0.27 size/q 0.33
+     ≤2000:  18225s  0.15/s dep 0.15 size/q 0.14   ≤5000:   8174s  0.15/s dep 0.08 size/q 0.05   >5000:    976s  0.43/s dep 0.08 size/q 0.04
+  simplain_AMD: hits 17639, depleting 1428, median queue-bin of hits ≤5000
+      ≤100:    880s  0.49/s dep 0.78 size/q 1.00    ≤200:    823s  0.47/s dep 0.46 size/q 0.86    ≤500:   2453s  0.46/s dep 0.28 size/q 0.40   ≤1000:   4596s  0.38/s dep 0.12 size/q 0.17
+     ≤2000:   8401s  0.32/s dep 0.07 size/q 0.10   ≤5000:  17426s  0.39/s dep 0.02 size/q 0.04   >5000:   8621s  0.52/s dep 0.01 size/q 0.02

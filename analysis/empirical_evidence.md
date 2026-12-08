@@ -450,3 +450,15 @@ within milliseconds; a simulation with the unconstrained ρ explodes on AMD. Wit
 radius capped at 0.9, simulated market orders hit thin queues as real ones do on INTC: median opposite queue 700
 against 660 real, 1 400 without ρ. The cancellation-driven excess of level deaths is unchanged
 (`reports/stage7_increment8.md`).
+
+## EV-25 Real market orders target thin queues; thin levels die by trades (Stage 7 increment 9)
+
+On INTC and AMD, 30 Dec 2019, the real market-order rate depends strongly on the displayed size of the queue it hits:
+about 3/s against queues under 100 shares, 1.4–1.5/s at 100–200, 0.6–0.8/s at 200–500 and 0.07–0.15/s at 1–2k
+shares. The M3qdr closed loop is nearly flat (0.3–0.5/s), because its state cells resolve the queue only above
+~750 shares and its excitation ignores the state. Real best levels thinner than 500 shares therefore end by a trade
+more often than by a cancel (INTC 1 697 vs 782; AMD 4 396 vs 2 908); simulated ones the other way (614 vs 1 953;
+841 vs 3 490). The cancel hazard of thin levels per second is about right. A market-order intensity multiplier by
+the queue hit (M6) raises the in-sample likelihood by 1 467 and 2 795 nats and moves these statistics halfway to real,
+but it weakens the lag-1 trade-sign autocorrelation in closed loop: J 0.89 → 0.96 (INTC), 1.02 → 1.29 (AMD). It is
+not adopted (`reports/stage7_increment9.md`).

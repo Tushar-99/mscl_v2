@@ -1,0 +1,48 @@
+INTC
+  real/INTC  best changes   6018  better 0.50  by MKT 0.37  by cancel 0.13  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simplain_INTC best changes   5707  better 0.50  by MKT 0.15  by cancel 0.35  other 0.00 | queue before MKT depletion median 298 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm6_INTC best changes   5678  better 0.50  by MKT 0.23  by cancel 0.27  other 0.00 | queue before MKT depletion median 167 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+AMD
+  real/AMD   best changes  17552  better 0.50  by MKT 0.33  by cancel 0.17  other 0.00 | queue before MKT depletion median 200 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simplain_AMD best changes  10361  better 0.50  by MKT 0.14  by cancel 0.36  other 0.00 | queue before MKT depletion median 376 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+  simm6_AMD  best changes  11314  better 0.50  by MKT 0.18  by cancel 0.32  other 0.00 | queue before MKT depletion median 186 sh, before cancel depletion median 100 sh, last-order cancels 1.00
+INTC
+  real/INTC  MKT  7207  opp queue q25/50/75    229    660   1687  executed    54   100    206  r median 0.25  clears (r ≥ 1) 0.31  queue ≤ 200 sh 0.23
+  simplain_INTC MKT  7800  opp queue q25/50/75    610   1400   2462  executed    90   100    300  r median 0.12  clears (r ≥ 1) 0.11  queue ≤ 200 sh 0.07
+  simm6_INTC MKT  7229  opp queue q25/50/75    325   1000   2358  executed    80   100    291  r median 0.17  clears (r ≥ 1) 0.18  queue ≤ 200 sh 0.17
+AMD
+  real/AMD   MKT 15742  opp queue q25/50/75    200    500   1100  executed    69   100    303  r median 0.50  clears (r ≥ 1) 0.37  queue ≤ 200 sh 0.29
+  simplain_AMD MKT 17639  opp queue q25/50/75   1232   2969   5045  executed    93   100    325  r median 0.06  clears (r ≥ 1) 0.08  queue ≤ 200 sh 0.05
+  simm6_AMD  MKT 13456  opp queue q25/50/75    552   2360   5300  executed    78   100    300  r median 0.08  clears (r ≥ 1) 0.15  queue ≤ 200 sh 0.13
+INTC
+      ≤100:    320s  2.91/s dep 0.85 q/size 1.00    ≤200:    496s  1.42/s dep 0.49 q/size 1.00    ≤500:   2327s  0.60/s dep 0.40 q/size 0.71   ≤1000:   7491s  0.19/s dep 0.24 q/size 0.28
+     ≤2000:  19395s  0.07/s dep 0.11 q/size 0.08   ≤5000:  12666s  0.11/s dep 0.03 q/size 0.04   >5000:    505s  0.10/s dep 0.06 q/size 0.02
+  simm6_INTC: hits 7229, depleting 1333, median queue-bin of hits ≤1000
+      ≤100:    603s  1.20/s dep 0.79 q/size 1.00    ≤200:    606s  0.88/s dep 0.49 q/size 0.97    ≤500:   2436s  0.54/s dep 0.25 q/size 0.35   ≤1000:   6554s  0.16/s dep 0.11 q/size 0.18
+     ≤2000:  17057s  0.07/s dep 0.04 q/size 0.09   ≤5000:  15600s  0.14/s dep 0.00 q/size 0.05   >5000:    346s  0.26/s dep 0.00 q/size 0.02
+AMD
+      ≤100:    804s  3.31/s dep 0.83 q/size 1.00    ≤200:   1196s  1.53/s dep 0.47 q/size 0.91    ≤500:   4549s  0.79/s dep 0.37 q/size 0.62   ≤1000:   9276s  0.36/s dep 0.27 q/size 0.33
+     ≤2000:  18225s  0.15/s dep 0.15 q/size 0.14   ≤5000:   8174s  0.15/s dep 0.08 q/size 0.05   >5000:    976s  0.43/s dep 0.08 q/size 0.04
+  simm6_AMD: hits 13456, depleting 2000, median queue-bin of hits ≤5000
+      ≤100:    698s  1.54/s dep 0.78 q/size 1.00    ≤200:    721s  0.90/s dep 0.45 q/size 0.86    ≤500:   2401s  0.64/s dep 0.28 q/size 0.39   ≤1000:   4612s  0.33/s dep 0.14 q/size 0.17
+     ≤2000:   9280s  0.16/s dep 0.08 q/size 0.09   ≤5000:  18049s  0.19/s dep 0.02 q/size 0.04   >5000:   7439s  0.52/s dep 0.01 q/size 0.02
+INTC
+    seconds [own ≤100,≤200,≤500] × [opp ≤500,≤2000,>2000]: [[0.0, 200.0, 120.0], [0.0, 263.0, 233.0], [28.0, 1204.0, 1095.0]]
+    cancel-depletions per second: [[13.562, 2.107, 1.413], [0.0, 0.221, 0.094], [0.0, 0.056, 0.036]]
+    trade-depletions per second:  [[13.562, 1.466, 4.132], [0.0, 0.564, 0.836], [0.144, 0.214, 0.271]]
+    totals: thin-level seconds 3144, cancel deaths 782, trade deaths 1697
+  simm6_INTC
+    seconds [own ≤100,≤200,≤500] × [opp ≤500,≤2000,>2000]: [[13.0, 345.0, 246.0], [14.0, 343.0, 249.0], [56.0, 1336.0, 1044.0]]
+    cancel-depletions per second: [[1.753, 1.475, 2.165], [0.504, 0.312, 0.506], [0.018, 0.046, 0.087]]
+    trade-depletions per second:  [[0.398, 0.56, 1.507], [0.144, 0.26, 0.683], [0.143, 0.1, 0.183]]
+    totals: thin-level seconds 3644, cancel deaths 1457, trade deaths 1163
+AMD
+    seconds [own ≤100,≤200,≤500] × [opp ≤500,≤2000,>2000]: [[64.0, 533.0, 206.0], [135.0, 763.0, 298.0], [563.0, 2851.0, 1135.0]]
+    cancel-depletions per second: [[3.16, 2.437, 2.906], [0.252, 0.313, 0.389], [0.02, 0.081, 0.154]]
+    trade-depletions per second:  [[2.102, 1.918, 5.099], [0.733, 0.573, 1.077], [0.311, 0.23, 0.439]]
+    totals: thin-level seconds 6549, cancel deaths 2908, trade deaths 4396
+  simm6_AMD
+    seconds [own ≤100,≤200,≤500] × [opp ≤500,≤2000,>2000]: [[43.0, 217.0, 437.0], [42.0, 240.0, 439.0], [153.0, 767.0, 1480.0]]
+    cancel-depletions per second: [[2.253, 3.287, 3.733], [0.59, 0.597, 0.779], [0.078, 0.143, 0.201]]
+    trade-depletions per second:  [[0.805, 0.766, 1.456], [0.283, 0.246, 0.513], [0.065, 0.112, 0.225]]
+    totals: thin-level seconds 3819, cancel deaths 3372, trade deaths 1563
