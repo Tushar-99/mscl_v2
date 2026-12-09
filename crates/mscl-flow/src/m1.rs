@@ -1018,6 +1018,16 @@ impl M1 {
         })
     }
 
+    /// Replace the random streams (same roles as in `new`) before the first wake. The warm phase only mirrors the
+    /// feed and draws nothing, so a generator warmed once and reseeded equals one built with these streams and
+    /// warmed the same way (EXP-5 fork driver, `mscl_kernel::Sim::warm_advance`).
+    pub fn reseed(&mut self, arrivals: Stream, marks: Stream, births: Stream, adopts: Stream, extra: [Stream; 2]) {
+        assert!(!self.adopted && self.k == 0 && self.nb == 0 && self.n_par == 0, "reseed before the first wake");
+        let [kids, kmarks] = extra;
+        (self.arrivals, self.marks, self.births, self.adopts, self.kids, self.kmarks) =
+            (arrivals, marks, births, adopts, kids, kmarks);
+    }
+
     #[inline]
     fn tick(&self, p: Price) -> Price {
         self.profile.tick_at(p.max(1))

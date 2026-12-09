@@ -692,6 +692,7 @@ dependencies = [
 name = "mscl-tools"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mscl-agents",
  "mscl-book",
  "mscl-core",
@@ -701,6 +702,7 @@ dependencies = [
  "mscl-io",
  "mscl-kernel",
  "mscl-profile",
+ "rustc-hash",
  "serde",
  "serde_json",
  "zip",

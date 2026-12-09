@@ -20,6 +20,8 @@ mscl-agents.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
+libc.workspace = true
+rustc-hash.workspace = true
 
 [[bin]]
 name = "replay-check"
@@ -64,3 +66,7 @@ path = "src/bin/flow_extract.rs"
 [[bin]]
 name = "flow-sim"
 path = "src/bin/flow_sim.rs"
+
+[[bin]]
+name = "exp5"
+path = "src/bin/exp5.rs"

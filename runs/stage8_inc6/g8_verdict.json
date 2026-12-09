@@ -1,0 +1,55 @@
+{
+ "stock_days": 76,
+ "missing": [],
+ "metrics": {
+  "M-EX-01 any": {
+   "cells": 2680,
+   "fail": 1551,
+   "cells_small": 1792,
+   "fail_small": 1023,
+   "holm_rejected": 84
+  },
+  "M-EX-01 full": {
+   "cells": 2680,
+   "fail": 1678,
+   "cells_small": 1792,
+   "fail_small": 1071,
+   "holm_rejected": 138
+  },
+  "M-EX-02": {
+   "cells": 670,
+   "fail": 483,
+   "cells_small": 448,
+   "fail_small": 318,
+   "holm_rejected": 21
+  },
+  "M-EX-03": {
+   "cells": 468,
+   "fail": 402,
+   "cells_small": 24,
+   "fail_small": 16,
+   "holm_rejected": 55
+  },
+  "M-EX-04": {
+   "cells": 620,
+   "fail": 290,
+   "cells_small": 414,
+   "fail_small": 193,
+   "holm_rejected": 3
+  },
+  "M-EX-05": {
+   "cells": 2512,
+   "fail": 2202,
+   "cells_small": 1691,
+   "fail_small": 1438,
+   "holm_rejected": 486
+  }
+ },
+ "cells": 9630,
+ "fail": 6606,
+ "cells_small": 6161,
+ "fail_small": 4059,
+ "evaluated_all_metrics": true,
+ "met_as_written": false,
+ "met_small_only": false
+}

@@ -419,6 +419,15 @@ pub trait ReplaySource {
     fn next_item(&mut self) -> Option<(TsNs, ReplayItem)>;
 }
 
+/// An exhausted replay source (`Sim::end_replays`).
+struct Ended;
+
+impl ReplaySource for Ended {
+    fn next_item(&mut self) -> Option<(TsNs, ReplayItem)> {
+        None
+    }
+}
+
 struct ReplaySlot {
     src: Box<dyn ReplaySource>,
     next: Option<(TsNs, ReplayItem)>,
@@ -881,6 +890,15 @@ impl Sim {
     /// Warm phase: apply every replay item before `w` in time order (ties by source index); nothing is delivered to
     /// strategies and the background does not run.
     fn warm(&mut self, w: TsNs) {
+        self.apply_replays_before(w);
+        self.now = self.now.max(w);
+        if let Some(r) = self.recorder.as_mut() {
+            r.warm_end(self.now, self.publisher.batches(), self.publisher.book());
+        }
+    }
+
+    /// The warm loop: every replay item with time < `w`, silently (backgrounds see the engine events).
+    fn apply_replays_before(&mut self, w: TsNs) {
         self.warming = true;
         loop {
             let mut best: Option<(TsNs, usize)> = None;
@@ -897,10 +915,41 @@ impl Sim {
             self.apply_replay_item(r);
         }
         self.warming = false;
-        self.now = self.now.max(w);
-        if let Some(r) = self.recorder.as_mut() {
-            r.warm_end(self.now, self.publisher.batches(), self.publisher.book());
+    }
+
+    /// Fork driver (EXP-5, Stage 8 increment 6): advance a warm start in steps before `start`. Applies every replay
+    /// item with time < `t`, exactly as the warm phase of `start` would, and leaves the warm start open: a later
+    /// `set_warm_start(w)` with w ≥ `t` and `start` finish it. One warm pass can then be forked (copied by the OS) at
+    /// many entry times, each copy ending the real stream there (`end_replays`), taking its own seed (`reseed`) and
+    /// running on. A copy is the same run as a fresh simulation warm-started at that time (`tests/fork.rs`).
+    pub fn warm_advance(&mut self, t: TsNs) {
+        assert!(!self.started, "warm_advance is a warm-phase operation (before start)");
+        self.apply_replays_before(t);
+    }
+
+    /// The real stream stops here: every replay source is dropped (before start). With a warm start at w, this is
+    /// `ItchSource::open(…, end = w − 1)` after `warm_advance(w)`.
+    pub fn end_replays(&mut self) {
+        assert!(!self.started, "end_replays must come before start");
+        for r in self.replays.iter_mut() {
+            r.src = Box::new(Ended);
+            r.next = None;
         }
+    }
+
+    /// Change the run's random key (seed, run) before start and before any agent (agents take their streams from
+    /// the key when added). Nothing before start draws from the key, so this equals creating the simulation with
+    /// that seed, except for the public-id permutation, which keeps the original key (used only by subscribers'
+    /// feeds; the event log has engine ids).
+    pub fn reseed(&mut self, seed: u64, run: u64) {
+        assert!(!self.started && self.agents.is_empty(), "reseed must come before start and before any agent");
+        self.key = Key::new(seed, run);
+    }
+
+    /// Market data is published (and the publisher's book kept) even without a subscriber or recorder, so that a
+    /// recorder set later in a forked copy sees a complete book.
+    pub fn set_publish(&mut self) {
+        self.publish = true;
     }
 
     /// Call `on_start` on every agent and schedule the first events.
