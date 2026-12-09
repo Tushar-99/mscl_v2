@@ -34,6 +34,8 @@ abm_labc, abm_m3qdr), with the trade-sign metric M-TM-02.
     python -m mscl_v2.exp.abm_calib calibrate SYM ERA FOLD CONFIG [--jobs N] [--pop 10] [--gens 20]
     python -m mscl_v2.exp.abm_calib evaluate SYM ERA FOLD CONFIG [--jobs N]
     python -m mscl_v2.exp.abm_calib real-stats SYM
+    python -m mscl_v2.exp.abm_calib recover SYM ERA FOLD CONFIG J [--jobs N] [--pop 8] [--gens 16]   (EXP-2a, G7)
+    python -m mscl_v2.exp.abm_calib recovery-summary OUT.json DIR [DIR ...]
 
 Experiment 13 (Stage 7 increment 4): Experiment 12 rerun on the improved background, selected by the environment:
 ABM_MODEL (the background's params model, default m3qdr; m3qdrx = capped cancellation prior with a₀ per stock-era and
@@ -285,6 +287,106 @@ class CMA:
         self.sigma *= np.exp((self.cs / self.damps) * (np.linalg.norm(self.ps) / self.chin - 1))
 
 
+def _cma(sym: str, cal: list[str], target: np.ndarray, w: np.ndarray, tail: float, config: str, od: Path, jobs: int,
+         pop: int, gens: int, anchors: dict | None, seed: int, label: str) -> tuple[tuple, list]:
+    """CMA-ES on the free parameters of `config`: every candidate simulated on every day of `cal` with the seeds
+    SEED + k (common random numbers), objective Σ w (m̄ − target)². Returns (objective, free x, m̄) of the best
+    candidate and the history."""
+    free = CONFIGS[config]
+    es = CMA(X0[free], 0.5, pop, seed=seed)
+    hist, best = [], (np.inf, None, None)
+    with ThreadPoolExecutor(jobs) as ex:
+        for g in range(gens):
+            xs = np.clip(es.ask(), LO[free], HI[free])
+            futs = {(i, d): ex.submit(simulate, sym, d, full_x(xs[i], config), tail, SEED + k, od, config, anchors)
+                    for i in range(pop) for k, d in enumerate(cal)}
+            sims = {key: f.result() for key, f in futs.items()}
+            fs = []
+            for i in range(pop):
+                mbar = np.mean([sims[(i, d)] for d in cal], axis=0)
+                fs.append(float(np.sum(w * (mbar - target) ** 2)))
+                if fs[-1] < best[0]:
+                    best = (fs[-1], xs[i].tolist(), mbar.tolist())
+            es.tell(np.array(fs))
+            hist.append({"gen": g, "best": float(min(fs)), "median": float(np.median(fs)), "sigma": float(es.sigma)})
+            print(f"{label} gen {g}: best {min(fs):.2f} median {np.median(fs):.2f} sigma {es.sigma:.3f}", flush=True)
+    return best, hist
+
+
+RECOV_SEED = 7_000_000  # synthetic "real" days of the agent recovery: seeds disjoint from the candidates' SEED + k
+
+
+def recover(sym: str, era: str, fold: int, config: str, j: int, jobs: int, pop: int, gens: int, max_days: int = 0) -> None:
+    """EXP-2a for the agent layers (S4, G7 = Stage 7 increment 10). Truth: the calibrated parameters x* of the fold.
+    Dataset j: x* simulated on every calibration day of the fold from its real 09:45 book with seeds RECOV_SEED +
+    1000 j + k; the synthetic moments replace the real ones (target = their mean, weights = 1 / their variance across
+    days, floor as in `calibrate`). The same CMA-ES as `calibrate` (same candidate seeds, optimiser seed SEED + 100 + j)
+    then estimates x̂. Also recorded: the objective at x* with the candidates' seeds (the noise floor of J). Writes
+    `<out_dir>/recov/<j>.json`."""
+    c = json.loads((out_dir(sym, era, fold, config) / "calibration.json").read_text())
+    cal = c["calibration_days"][: max_days or None]
+    x_true, tail, anchors = np.array(c["x"]), float(c["tail"]), c.get("anchors")
+    od = out_dir(sym, era, fold, config) / "recov"
+    out = od / f"{j:02d}.json"
+    if out.exists():
+        return
+    od.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(jobs) as ex:
+        syn = np.stack(list(ex.map(lambda kd: simulate(sym, kd[1], x_true, tail, RECOV_SEED + 1000 * j + kd[0], od, config,
+                                                       anchors), enumerate(cal))))
+        at_truth = np.mean(list(ex.map(lambda kd: simulate(sym, kd[1], x_true, tail, SEED + kd[0], od, config, anchors),
+                                       enumerate(cal))), axis=0)
+    target = syn.mean(axis=0)
+    w = 1 / np.maximum(syn.var(axis=0, ddof=1), 1e-3)
+    best, hist = _cma(sym, cal, target, w, tail, config, od, jobs, pop, gens, anchors, SEED + 100 + j,
+                      f"{sym} {era} fold {fold} {config} recovery {j}")
+    free = CONFIGS[config]
+    res = {"symbol": sym, "era": era, "fold": fold, "config": config, "set": j, "days": cal, "tail": tail,
+           "free": [NAMES[i] for i in free], "x_true": x_true[free].tolist(), "x_hat": best[1], "objective": best[0],
+           "objective_at_truth": float(np.sum(w * (at_truth - target) ** 2)), "target": target.tolist(),
+           "weights": w.tolist(), "fit": best[2], "history": hist, "model": MODEL, "bounds": BOUNDS,
+           "lo": LO[free].tolist(), "hi": HI[free].tolist()}
+    out.write_text(json.dumps(res, indent=1) + "\n")
+    print("saved", out, flush=True)
+
+
+def recovery_summary(out: str, dirs: list[str]) -> None:
+    """Per parameter of each recovery directory (`<out_dir>/recov`): bias and RMSE of log x̂ − log x*, the z of the
+    bias across sets, the share of sets at a bound, and the objectives at x̂ and at x*. EXP-2a flags a bias beyond
+    2 SE (`bias_beyond_2se`); a parameter counts as identified by these moments when its RMSE is at most log 1.5 and
+    its bias at most log 1.2 (a significant bias smaller than 20 % is reported, not failed). The bootstrap intervals
+    of S6 would need ≥ 200 calibrations per set and are not run."""
+    res = {}
+    for d in dirs:
+        sets = [json.loads(f.read_text()) for f in sorted(Path(d).glob("[0-9][0-9].json"))]
+        if not sets:
+            continue
+        s0 = sets[0]
+        err = np.array([np.array(x["x_hat"]) - np.array(x["x_true"]) for x in sets])
+        xh = np.array([x["x_hat"] for x in sets])
+        at_b = (np.isclose(xh, np.array(s0["lo"]), atol=1e-6) | np.isclose(xh, np.array(s0["hi"]), atol=1e-6)).mean(axis=0)
+        n = len(sets)
+        bias, sd = err.mean(axis=0), err.std(axis=0, ddof=1) if n > 1 else np.full(err.shape[1], np.nan)
+        z = bias / (sd / np.sqrt(n))
+        rmse = np.sqrt((err ** 2).mean(axis=0))
+        par = {}
+        for i, name in enumerate(s0["free"]):
+            par[name] = {"truth": float(np.exp(s0["x_true"][i])), "bias_log": float(bias[i]), "sd_log": float(sd[i]),
+                         "rmse_log": float(rmse[i]), "z": float(z[i]), "at_bound": float(at_b[i]),
+                         "bias_beyond_2se": bool(abs(z[i]) > 2),
+                         "identified": bool(rmse[i] <= np.log(1.5) and abs(bias[i]) <= np.log(1.2))}
+            print(f"{s0['symbol']} {s0['era']} {s0['config']:5s} {name:18s} truth {par[name]['truth']:10.4g}  bias {bias[i]:+.3f}  "
+                  f"rmse {rmse[i]:.3f}  z {z[i]:+.2f}  at bound {at_b[i]:.2f}  {'ok' if par[name]['identified'] else 'NOT identified'}")
+        J = np.array([x["objective"] for x in sets])
+        J0 = np.array([x["objective_at_truth"] for x in sets])
+        print(f"   objective at x̂ {np.median(J):.2f} (median), at x* {np.median(J0):.2f}; x̂ beats x* in {np.mean(J < J0):.2f} of {n} sets")
+        res[d] = {"symbol": s0["symbol"], "era": s0["era"], "config": s0["config"], "model": s0["model"], "bounds": s0["bounds"],
+                  "n_sets": n, "days": s0["days"], "params": par, "objective_median": float(np.median(J)),
+                  "objective_at_truth_median": float(np.median(J0)), "share_xhat_beats_truth": float(np.mean(J < J0))}
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(res, indent=1) + "\n")
+
+
 def calibrate(sym: str, era: str, fold: int, config: str, jobs: int, pop: int, gens: int, max_days: int = 0) -> None:
     cal, test = folds(era)
     if fold == 1:
@@ -301,24 +403,9 @@ def calibrate(sym: str, era: str, fold: int, config: str, jobs: int, pop: int, g
     if anchors:
         print(f"{sym} {era} fold {fold} anchors: sigma {anchors['sigma']:.3f} ticks/√s, A {anchors['a']:.3f}/s, "
               f"kappa {anchors['kappa']:.3f}/tick, withdraw at {anchors['withdraw_vol']:.2f} ticks/√s", flush=True)
+    best, hist = _cma(sym, cal, target, w, tail, config, od, jobs, pop, gens, anchors, SEED + fold,
+                      f"{sym} {era} fold {fold} {config}")
     free = CONFIGS[config]
-    es = CMA(X0[free], 0.5, pop, seed=SEED + fold)
-    hist, best = [], (np.inf, None, None)
-    with ThreadPoolExecutor(jobs) as ex:
-        for g in range(gens):
-            xs = np.clip(es.ask(), LO[free], HI[free])
-            futs = {(i, d): ex.submit(simulate, sym, d, full_x(xs[i], config), tail, SEED + k, od, config, anchors)
-                    for i in range(pop) for k, d in enumerate(cal)}
-            sims = {key: f.result() for key, f in futs.items()}
-            fs = []
-            for i in range(pop):
-                mbar = np.mean([sims[(i, d)] for d in cal], axis=0)
-                fs.append(float(np.sum(w * (mbar - target) ** 2)))
-                if fs[-1] < best[0]:
-                    best = (fs[-1], xs[i].tolist(), mbar.tolist())
-            es.tell(np.array(fs))
-            hist.append({"gen": g, "best": float(min(fs)), "median": float(np.median(fs)), "sigma": float(es.sigma)})
-            print(f"{sym} {era} fold {fold} {config} gen {g}: best {min(fs):.2f} median {np.median(fs):.2f} sigma {es.sigma:.3f}", flush=True)
     xb = full_x(np.array(best[1]), config)
     res = {"symbol": sym, "era": era, "fold": fold, "config": config, "calibration_days": cal, "test_days": test,
            "tail": tail, "objective": best[0], "free": [NAMES[i] for i in free],
@@ -595,6 +682,19 @@ def main(argv=None) -> None:
     a.add_argument("paths", nargs="+")
     a = sub.add_parser("real-stats")
     a.add_argument("sym")
+    a = sub.add_parser("recover")
+    a.add_argument("sym")
+    a.add_argument("era")
+    a.add_argument("fold", type=int)
+    a.add_argument("config", choices=sorted(CONFIGS))
+    a.add_argument("j", type=int)
+    a.add_argument("--jobs", type=int, default=8)
+    a.add_argument("--pop", type=int, default=8)
+    a.add_argument("--gens", type=int, default=16)
+    a.add_argument("--max-days", type=int, default=0)
+    a = sub.add_parser("recovery-summary")
+    a.add_argument("out")
+    a.add_argument("dirs", nargs="+")
     a = sub.add_parser("impact")
     a.add_argument("out")
     a.add_argument("--configs", nargs="+", default=["lab", "labc"])
@@ -610,6 +710,10 @@ def main(argv=None) -> None:
         probe_summary(x.paths, x.out)
     elif x.cmd == "impact":
         impact(x.configs, x.syms, x.out)
+    elif x.cmd == "recover":
+        recover(x.sym, x.era, x.fold, x.config, x.j, x.jobs, x.pop, x.gens, x.max_days)
+    elif x.cmd == "recovery-summary":
+        recovery_summary(x.out, x.dirs)
     else:
         real_stats(x.sym)
 

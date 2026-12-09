@@ -1,0 +1,18 @@
+{
+ "BG_GOOD_MAX": "1.3 %",
+ "I_BEH_BIAS": "−3.8 %",
+ "I_BEH_MAX": "14.7 %",
+ "I_BEH_NLOW": "7",
+ "I_BEH_LOWCOV": "0.00–0.45",
+ "ABC_BIAS": "0.3–0.4 %",
+ "ABC_COV": "0.07–0.12",
+ "RFP_BIAS": "+2.5 %",
+ "RFP_MAX": "6.5 %",
+ "RFD_BIAS": "−9.5 %",
+ "RFD_MAX": "40.1 %",
+ "RF_COV": "0.34 (probability) and 0.31 (delay)",
+ "COV_FAIL": "INTC A: behind-best rate 0.51, at-best counts 0.07, refill probability 0.33, refill delay 0.31; AMD C: at-best rate 0.77, behind-best rate 0.72, at-best counts 0.12, replace marks 0.26",
+ "COV_PASS": "INTC A: at-best rate 0.81, behind-best counts 0.90, replace marks 0.80; AMD C: behind-best counts 0.88",
+ "INFLATE": "INTC A: at-best rate 1.40×, behind-best rate 3.95×, at-best counts 4.05×, replace marks 1.55×, refill probability 3.70×, refill delay 31.55×; AMD C: at-best rate 1.55×, behind-best rate 1.75×, at-best counts 3.25×, behind-best counts 1.05×, replace marks 5.05×",
+ "NCOV": "4 of 7 interval groups on INTC A and 4 of 5 on AMD C"
+}

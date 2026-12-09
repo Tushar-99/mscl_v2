@@ -1,0 +1,10 @@
+abm INTC A 0 labc 0 m3qdrx wide
+abm AMD C 0 labc 0 m3qdr default
+abm INTC A 0 labc 1 m3qdrx wide
+abm AMD C 0 labc 1 m3qdr default
+abm INTC A 0 labc 2 m3qdrx wide
+abm AMD C 0 labc 2 m3qdr default
+abm INTC A 0 labc 3 m3qdrx wide
+abm AMD C 0 labc 3 m3qdr default
+abm INTC A 0 labc 4 m3qdrx wide
+abm AMD C 0 labc 4 m3qdr default

@@ -1,0 +1,139 @@
+{
+ "AMD": {
+  "groups": {
+   "at-best rate h_B\u00b7r, 8 top cells per side (ratio to truth)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "mean_rel_bias": 0.00405683180442099,
+    "max_abs_rel_bias": 0.011298250587504721,
+    "rel_rmse": 0.012701779699439768,
+    "max_abs_z_bias": 4.993387045796971,
+    "coverage_90": 0.778125,
+    "coverage_by_param": [
+     0.9,
+     0.8,
+     0.85,
+     0.8,
+     0.75,
+     0.75,
+     0.75,
+     0.7,
+     0.85,
+     0.6,
+     0.8,
+     0.75,
+     0.65,
+     0.8,
+     0.9,
+     0.8
+    ],
+    "inflate_to_90": 1.55
+   },
+   "behind-best rate h_P\u00b7g, 8 top cells per side (ratio to truth)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "mean_rel_bias": -0.001172585085180075,
+    "max_abs_rel_bias": 0.03396751220288611,
+    "rel_rmse": 0.011021738362488287,
+    "max_abs_z_bias": 21.78851363197525,
+    "coverage_90": 0.725,
+    "coverage_by_param": [
+     0.9,
+     0.9,
+     0.75,
+     0.95,
+     0.9,
+     0.9,
+     0.8,
+     0.9,
+     0.45,
+     0.7,
+     0.6,
+     0.85,
+     0.55,
+     0.0,
+     0.75,
+     0.7
+    ],
+    "inflate_to_90": 1.75
+   },
+   "at-best expected cancels, cells \u2265 200 (ratio to truth, per side)": {
+    "n_sets": 20,
+    "n_params": 2,
+    "mean_rel_bias": 0.0038151209984416627,
+    "max_abs_rel_bias": 0.004433008852224552,
+    "rel_rmse": 0.004073404709292602,
+    "max_abs_z_bias": 16.499317158832447,
+    "coverage_90": 0.125,
+    "coverage_by_param": [
+     0.25,
+     0.0
+    ],
+    "inflate_to_90": 3.25
+   },
+   "behind-best expected cancels, cells \u2265 200 (ratio to truth, per side)": {
+    "n_sets": 20,
+    "n_params": 2,
+    "mean_rel_bias": -0.00024526890647391387,
+    "max_abs_rel_bias": 0.0002847222289896756,
+    "rel_rmse": 0.0006052890466611129,
+    "max_abs_z_bias": 2.42216869758901,
+    "coverage_90": 0.875,
+    "coverage_by_param": [
+     0.9,
+     0.85
+    ],
+    "inflate_to_90": 1.05
+   },
+   "replace probability by location (3 per side)": {
+    "n_sets": 20,
+    "n_params": 6,
+    "mean_rel_bias": -0.013031157293378804,
+    "max_abs_rel_bias": 0.03041519949267804,
+    "rel_rmse": 0.01826174878938037,
+    "max_abs_z_bias": 27.546177023619794,
+    "coverage_90": 0.26666666666666666,
+    "coverage_by_param": [
+     0.0,
+     0.75,
+     0.35,
+     0.0,
+     0.5,
+     0.0
+    ],
+    "inflate_to_90": 5.05
+   },
+   "children per parent (6 parent types)": {
+    "n_sets": 20,
+    "n_params": 6,
+    "mean_rel_bias": -0.004976451919947354,
+    "max_abs_rel_bias": 0.015076886960050787,
+    "rel_rmse": 0.0096618997236516,
+    "max_abs_z_bias": 21.224929194420408
+   },
+   "alpha, 8 largest cells": {
+    "n_sets": 20,
+    "n_params": 8,
+    "mean_rel_bias": -0.01153621872368275,
+    "max_abs_rel_bias": 0.04692643916933316,
+    "rel_rmse": 0.018273191857020938,
+    "max_abs_z_bias": 33.116988367269194
+   },
+   "spectral radius": {
+    "n_sets": 20,
+    "n_params": 1,
+    "mean_rel_bias": -0.004358396982761204,
+    "max_abs_rel_bias": 0.004358396982761204,
+    "rel_rmse": 0.0044546087814254344,
+    "max_abs_z_bias": 20.631337887785815
+   }
+  },
+  "n_sets": 20,
+  "days_per_set": 10,
+  "bootstrap_draws": 100,
+  "truth": "data/flow/params/m3qdr/AMD/loo_2025-12-08.json",
+  "model": "m3qdr",
+  "era": "C",
+  "prior_cap": null
+ }
+}

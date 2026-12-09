@@ -1,0 +1,36 @@
+INTC  at-best rate h_B·r, 8 top cells per side (ratio to truth) cov 0.806  bias +0.0003  rmse 0.0042  max|z| 1.787343222130742
+INTC  behind-best rate h_P·g, 8 top cells per side (ratio to truth) cov 0.516  bias -0.0379  rmse 0.0647  max|z| 27.78963818225182
+INTC  at-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.075  bias -0.0034  rmse 0.0036  max|z| 15.635253895212912
+INTC  behind-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.900  bias +0.0001  rmse 0.0011  max|z| 1.1746897394161464
+INTC  replace probability by location (3 per side) cov 0.800  bias -0.0000  rmse 0.0072  max|z| 1.8618553354611302
+INTC  refill probability (2 kinds × 2 openers)     cov 0.338  bias +0.0247  rmse 0.0499  max|z| 23.02433535217382
+INTC  refill median latent delay (2 kinds × 2 openers) cov 0.312  bias -0.0954  rmse 0.2294  max|z| 174.95197847262736
+INTC  children per parent (6 parent types)         bias +0.0041  rmse 0.0166  max|z| 32.02696759130453
+INTC  alpha, 8 largest cells                       bias -0.0002  rmse 0.0086  max|z| 9.257136023324076
+INTC  spectral radius                              bias +0.0047  rmse 0.0062  max|z| 5.113091895571865
+AMD   at-best rate h_B·r, 8 top cells per side (ratio to truth) cov 0.778  bias +0.0041  rmse 0.0127  max|z| 4.993387045796971
+AMD   behind-best rate h_P·g, 8 top cells per side (ratio to truth) cov 0.725  bias -0.0012  rmse 0.0110  max|z| 21.78851363197525
+AMD   at-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.125  bias +0.0038  rmse 0.0041  max|z| 16.499317158832447
+AMD   behind-best expected cancels, cells ≥ 200 (ratio to truth, per side) cov 0.875  bias -0.0002  rmse 0.0006  max|z| 2.42216869758901
+AMD   replace probability by location (3 per side) cov 0.267  bias -0.0130  rmse 0.0183  max|z| 27.546177023619794
+AMD   children per parent (6 parent types)         bias -0.0050  rmse 0.0097  max|z| 21.224929194420408
+AMD   alpha, 8 largest cells                       bias -0.0115  rmse 0.0183  max|z| 33.116988367269194
+AMD   spectral radius                              bias -0.0044  rmse 0.0045  max|z| 20.631337887785815
+/wd/users/s24124/mscl_v2_g7/python/mscl_v2/exp/abm_calib.py:370: RuntimeWarning: invalid value encountered in divide
+  z = bias / (sd / np.sqrt(n))
+INTC A labc  scale_add          truth        0.1  bias +0.000  rmse 0.000  z +nan  at bound 1.00  ok
+INTC A labc  scale_mkt          truth        2.5  bias +0.000  rmse 0.000  z +nan  at bound 1.00  ok
+INTC A labc  mm_gamma           truth     0.1228  bias -0.151  rmse 2.496  z -0.12  at bound 0.40  NOT identified
+INTC A labc  mm_kappa           truth     0.4651  bias -0.392  rmse 1.233  z -0.67  at bound 0.20  NOT identified
+INTC A labc  lb_rate            truth  0.0001709  bias +0.873  rmse 0.917  z +6.27  at bound 0.00  NOT identified
+INTC A labc  lb_size_min        truth       7263  bias -2.066  rmse 2.176  z -6.05  at bound 0.00  NOT identified
+INTC A labc  lb_participation   truth        0.6  bias -2.431  rmse 3.182  z -2.37  at bound 0.40  NOT identified
+   objective at x̂ 0.78 (median), at x* 0.62; x̂ beats x* in 0.60 of 5 sets
+AMD C labc  scale_add          truth        0.3  bias +0.155  rmse 0.348  z +1.00  at bound 0.80  ok
+AMD C labc  scale_mkt          truth        1.5  bias +0.000  rmse 0.000  z +nan  at bound 1.00  ok
+AMD C labc  mm_gamma           truth     0.2663  bias -1.345  rmse 1.522  z -3.77  at bound 0.00  NOT identified
+AMD C labc  mm_kappa           truth        0.2  bias +0.000  rmse 0.000  z +nan  at bound 1.00  ok
+AMD C labc  lb_rate            truth    0.01667  bias -0.093  rmse 0.149  z -1.60  at bound 0.60  ok
+AMD C labc  lb_size_min        truth  4.516e+04  bias -0.358  rmse 0.519  z -1.90  at bound 0.40  NOT identified
+AMD C labc  lb_participation   truth        0.3  bias -0.161  rmse 0.361  z -1.00  at bound 0.80  ok
+   objective at x̂ 0.66 (median), at x* 9.76; x̂ beats x* in 0.80 of 5 sets

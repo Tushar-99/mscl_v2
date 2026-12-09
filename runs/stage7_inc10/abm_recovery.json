@@ -1,0 +1,182 @@
+{
+ "data/flow/abm/INTC_A_0_labc_m3qdrx_wide/recov": {
+  "symbol": "INTC",
+  "era": "A",
+  "config": "labc",
+  "model": "m3qdrx",
+  "bounds": "wide",
+  "n_sets": 5,
+  "days": [
+   "2019-01-30",
+   "2019-05-30",
+   "2019-08-30",
+   "2019-10-30",
+   "2020-01-30",
+   "2021-08-13"
+  ],
+  "params": {
+   "scale_add": {
+    "truth": 0.10000000000000002,
+    "bias_log": 0.0,
+    "sd_log": 0.0,
+    "rmse_log": 0.0,
+    "z": NaN,
+    "at_bound": 1.0,
+    "bias_beyond_2se": false,
+    "identified": true
+   },
+   "scale_mkt": {
+    "truth": 2.5,
+    "bias_log": 0.0,
+    "sd_log": 0.0,
+    "rmse_log": 0.0,
+    "z": NaN,
+    "at_bound": 1.0,
+    "bias_beyond_2se": false,
+    "identified": true
+   },
+   "mm_gamma": {
+    "truth": 0.12276284803791616,
+    "bias_log": -0.15081773302809792,
+    "sd_log": 2.785638690715142,
+    "rmse_log": 2.4961114399727973,
+    "z": -0.121063332580531,
+    "at_bound": 0.4,
+    "bias_beyond_2se": false,
+    "identified": false
+   },
+   "mm_kappa": {
+    "truth": 0.46513596440701893,
+    "bias_log": -0.39239513300137385,
+    "sd_log": 1.3065359402283898,
+    "rmse_log": 1.2327217329510956,
+    "z": -0.6715637621708016,
+    "at_bound": 0.2,
+    "bias_beyond_2se": false,
+    "identified": false
+   },
+   "lb_rate": {
+    "truth": 0.000170876602206466,
+    "bias_log": 0.8731147017437424,
+    "sd_log": 0.3116179096725531,
+    "rmse_log": 0.9165227000484044,
+    "z": 6.265184909638145,
+    "at_bound": 0.0,
+    "bias_beyond_2se": true,
+    "identified": false
+   },
+   "lb_size_min": {
+    "truth": 7262.565223585297,
+    "bias_log": -2.065576225003433,
+    "sd_log": 0.7639530239785398,
+    "rmse_log": 2.1756618578207867,
+    "z": -6.04588071104333,
+    "at_bound": 0.0,
+    "bias_beyond_2se": true,
+    "identified": false
+   },
+   "lb_participation": {
+    "truth": 0.6,
+    "bias_log": -2.4312366476555227,
+    "sd_log": 2.296003556050631,
+    "rmse_log": 3.182486056594904,
+    "z": -2.3677709031503653,
+    "at_bound": 0.4,
+    "bias_beyond_2se": true,
+    "identified": false
+   }
+  },
+  "objective_median": 0.7832198108032262,
+  "objective_at_truth_median": 0.6193550230614076,
+  "share_xhat_beats_truth": 0.6
+ },
+ "data/flow/abm/AMD_C_0_labc/recov": {
+  "symbol": "AMD",
+  "era": "C",
+  "config": "labc",
+  "model": "m3qdr",
+  "bounds": "default",
+  "n_sets": 5,
+  "days": [
+   "2025-12-08",
+   "2025-12-10",
+   "2025-12-12",
+   "2026-05-18"
+  ],
+  "params": {
+   "scale_add": {
+    "truth": 0.3,
+    "bias_log": 0.15544028651279013,
+    "sd_log": 0.3475750470846425,
+    "rmse_log": 0.3475750470846425,
+    "z": 1.0,
+    "at_bound": 0.8,
+    "bias_beyond_2se": false,
+    "identified": true
+   },
+   "scale_mkt": {
+    "truth": 1.5,
+    "bias_log": 0.0,
+    "sd_log": 0.0,
+    "rmse_log": 0.0,
+    "z": NaN,
+    "at_bound": 1.0,
+    "bias_beyond_2se": false,
+    "identified": true
+   },
+   "mm_gamma": {
+    "truth": 0.2662514775942492,
+    "bias_log": -1.3449658120998111,
+    "sd_log": 0.7973969595901701,
+    "rmse_log": 1.5223687347841268,
+    "z": -3.7715656513339195,
+    "at_bound": 0.0,
+    "bias_beyond_2se": true,
+    "identified": false
+   },
+   "mm_kappa": {
+    "truth": 0.2,
+    "bias_log": 0.0,
+    "sd_log": 0.0,
+    "rmse_log": 0.0,
+    "z": NaN,
+    "at_bound": 1.0,
+    "bias_beyond_2se": false,
+    "identified": true
+   },
+   "lb_rate": {
+    "truth": 0.01666666666666667,
+    "bias_log": -0.09297213313680323,
+    "sd_log": 0.13015717167629337,
+    "rmse_log": 0.14898499592584868,
+    "z": -1.5972382238305654,
+    "at_bound": 0.6,
+    "bias_beyond_2se": false,
+    "identified": true
+   },
+   "lb_size_min": {
+    "truth": 45161.44086338237,
+    "bias_log": -0.35764448846711366,
+    "sd_log": 0.42103030243585177,
+    "rmse_log": 0.519348430811419,
+    "z": -1.8994295264827186,
+    "at_bound": 0.4,
+    "bias_beyond_2se": false,
+    "identified": false
+   },
+   "lb_participation": {
+    "truth": 0.3,
+    "bias_log": -0.1614821011779172,
+    "sd_log": 0.36108495538332175,
+    "rmse_log": 0.3610849553833217,
+    "z": -1.0,
+    "at_bound": 0.8,
+    "bias_beyond_2se": false,
+    "identified": true
+   }
+  },
+  "objective_median": 0.6648475778128182,
+  "objective_at_truth_median": 9.76093586226867,
+  "share_xhat_beats_truth": 0.8
+ }
+}

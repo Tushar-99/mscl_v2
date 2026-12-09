@@ -20,6 +20,13 @@ the truth on the real days, and the expected-count ratio Σ E·λ̂ / Σ E·λ o
 expected cancels in the set (E the set's exposure); 1 when recovered. With the replace probability by location (3 per
 side). Excitation: the expected children per parent type (6), the 8 largest α cells, the spectral radius.
 
+G7 (Stage 7 increment 10): the environment selects the truth's model and era, RECOV_MODEL (default m3qdr) and
+RECOV_ERA (default A), and the number of sets RECOV_SETS (default 10). A truth with a capped cancellation prior
+(m3qdrx: `provenance.m3qdrx.prior_cap`) is refitted with the same cap; a truth with the trade-gap refill (EV-19) also
+gets the refill checked: its probability and median latent delay per kind and opener, from `m1.refill_stats` of the
+synthetic days, with day-block bootstrap intervals. Outputs of a model or era other than m3qdr / A go to
+`recov_<model>_<era>` (the increment-3 sets stay as they are).
+
 Steps:
   python -m mscl_v2.exp.m3_recovery truth SYM
   python -m mscl_v2.exp.m3_recovery set SYM J [--threads N]
@@ -39,16 +46,16 @@ from pathlib import Path
 
 import numpy as np
 
-from ..bench.tables import load_unit
+from ..bench.tables import CANCEL, MKT, load_unit
 from ..calib import hawkes, m1
 from .common import DATA, ROOT, load_pickle, save_pickle
 from .m1_screen import bins_path, daystats_path, params_path, screen_days
 
-N_SETS, N_DAYS, B = 10, 10, 100
-ERA = "A"
-
-
-MODEL = "m3qdr"
+N_DAYS, B = 10, 100
+N_SETS = int(os.environ.get("RECOV_SETS", "10"))
+ERA = os.environ.get("RECOV_ERA", "A")
+MODEL = os.environ.get("RECOV_MODEL", "m3qdr")
+TAG = MODEL if (MODEL, ERA) == ("m3qdr", "A") else f"{MODEL}_{ERA}"
 
 
 def truth_path(sym: str) -> Path:
@@ -60,11 +67,34 @@ def checks_path(sym: str) -> Path:
 
 
 def result_path(sym: str, j: int) -> Path:
-    return DATA / "flow" / "stats" / f"recov_{MODEL}" / sym / f"{j:02d}.json"
+    return DATA / "flow" / "stats" / f"recov_{TAG}" / sym / f"{j:02d}.json"
 
 
 def sets_path(sym: str, j: int) -> Path:
-    return DATA / "flow" / "stats" / f"recov_{MODEL}" / sym / f"{j:02d}_daystats.pkl"
+    return DATA / "flow" / "stats" / f"recov_{TAG}" / sym / f"{j:02d}_daystats.pkl"
+
+
+def refill_sets_path(sym: str, j: int) -> Path:
+    return DATA / "flow" / "stats" / f"recov_{TAG}" / sym / f"{j:02d}_refill.pkl"
+
+
+def prior_cap(p: dict) -> float | None:
+    """The capped-prior weight a0 the truth was fitted with (None = the plain prior)."""
+    return ((p.get("provenance") or {}).get("m3qdrx") or {}).get("prior_cap")
+
+
+REFILL_GROUPS = ("refill probability (2 kinds × 2 openers)", "refill median latent delay (2 kinds × 2 openers)")
+
+
+def vector_refill(st: list[dict] | None = None, p: dict | None = None) -> dict[str, np.ndarray]:
+    """Refill probability and median latent delay per kind (follow, against) and opener (trade, cancel): fitted from the
+    day statistics `st`, or the truth's values from the params `p`."""
+    if st is not None:
+        pm, pc = m1.refill_params([x["mkt"] for x in st]), m1.refill_params([x["cancel"] for x in st])
+    else:
+        pm, pc = p["refill"], p["refill_cancel"]
+    q = pm["delay_q"] + pc["delay_q"]
+    return dict(zip(REFILL_GROUPS, (np.array(pm["prob"] + pc["prob"], float), np.array([x[len(x) // 2] for x in q], float))))
 
 
 def truth(sym: str) -> None:
@@ -159,10 +189,10 @@ def vector_hawkes(alpha: np.ndarray, ck: dict) -> dict[str, np.ndarray]:
                                     np.array([hawkes.spectral_radius(alpha)]))))
 
 
-def _c2(days: list, idx=None) -> list[dict]:
+def _c2(days: list, idx=None, cap: float | None = None) -> list[dict]:
     sel = days if idx is None else [days[i] for i in idx]
     Nc, EP, ER, EB, NcD, ED, RL = (sum(getattr(d, a) for d in sel) for a in ("Nc", "EP", "ER", "EB", "NcD", "ED", "repl_loc"))
-    out = [m1.em_c2(Nc[k], EP[k], ER[k], EB[k], size=True, NcD=NcD[k], ED=ED[k]) for k in range(2)]
+    out = [m1.em_c2(Nc[k], EP[k], ER[k], EB[k], size=True, NcD=NcD[k], ED=ED[k], prior_cap=cap) for k in range(2)]
     for k in range(2):
         out[k]["loc_prob"] = RL[k, :, 1] / np.maximum(RL[k, :, 0], 1)
     return out
@@ -182,9 +212,9 @@ def one_set(sym: str, j: int, threads: int = 1) -> None:
     days, bins = ck["days"], ck["bins"]
     tp = truth_path(sym)
     p = json.loads(tp.read_text())
-    work = DATA / "flow" / "sim_recov_m3" / f"{sym}_{j:02d}"
+    work = DATA / "flow" / "sim_recov_m3" / (f"{sym}_{j:02d}" if TAG == "m3qdr" else f"{TAG}_{sym}_{j:02d}")
     work.mkdir(parents=True, exist_ok=True)
-    ds, evs = [], []
+    ds, evs, rs = [], [], []
     for k in range(N_DAYS):
         d = days[k % len(days)]
         stem = work / f"{k:02d}"
@@ -193,17 +223,23 @@ def one_set(sym: str, j: int, threads: int = 1) -> None:
         u = load_unit(stem, parts=("flow", "orders"), orders_alive=True)
         ds.append(m1.day_stats(u, bins, f"{sym} recov3 {j} {k}"))
         evs.append(hawkes.events(u, bins))
+        if p.get("refill") is not None:
+            rs.append({"mkt": m1.refill_stats(u, opener=MKT), "cancel": m1.refill_stats(u, opener=CANCEL)})
         del u
         for part in ("flow", "orders", "grid"):
             Path(f"{stem}.{part}.arrow").unlink(missing_ok=True)
         print(f"set {j} day {k} ({d}) done", flush=True)
     save_pickle(ds, sets_path(sym, j))
+    if rs:
+        save_pickle(rs, refill_sets_path(sym, j))
     start = dict(p)
     start.pop("hawkes", None)
     fit = hawkes.em(evs, np.stack([d.T for d in ds]), start, iters=800, threads=threads, accel="squarem")
     res = {"estimate": {g: v.tolist() for g, v in vector_hawkes(fit["alpha"], ck).items()}, "q05": {}, "q95": {},
            "hawkes_iterations": fit["iterations"]}
     _cancel_into(res, sym, j, ds, p)
+    if rs:
+        _refill_into(res, j, rs)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res) + "\n")
     print("set done", out, flush=True)
@@ -213,15 +249,26 @@ def _cancel_into(res: dict, sym: str, j: int, ds: list, p: dict) -> None:
     """Cancellation part of set j into its result `res`: estimate on all days, 90 % day-block bootstrap intervals."""
     top = top_cells(sym, p["cancel"])
     EB, ED = sum(d.EB for d in ds), sum(d.ED for d in ds)
-    est = vector_cancel(_c2(ds), p["cancel"], EB, ED, top)
+    cap = prior_cap(p)
+    est = vector_cancel(_c2(ds, cap=cap), p["cancel"], EB, ED, top)
     rng = np.random.default_rng(9000 + j)
-    boots = [vector_cancel(_c2(ds, rng.integers(0, len(ds), len(ds))), p["cancel"], EB, ED, top) for _ in range(B)]
+    boots = [vector_cancel(_c2(ds, rng.integers(0, len(ds), len(ds)), cap), p["cancel"], EB, ED, top) for _ in range(B)]
     for part in ("estimate", "q05", "q95"):  # drop the cancellation groups of an earlier check
-        res[part] = {g: v for g, v in res[part].items() if g in HAWKES_GROUPS}
+        res[part] = {g: v for g, v in res[part].items() if g in HAWKES_GROUPS or g in REFILL_GROUPS}
     res["estimate"].update({g: v.tolist() for g, v in est.items()})
     res["q05"].update({g: np.quantile([b[g] for b in boots], 0.05, axis=0).tolist() for g in est})
     res["q95"].update({g: np.quantile([b[g] for b in boots], 0.95, axis=0).tolist() for g in est})
     res["cancel_cells"] = top
+
+
+def _refill_into(res: dict, j: int, rs: list[dict]) -> None:
+    """Refill part of set j: estimate on all days, 90 % day-block bootstrap intervals."""
+    est = vector_refill(rs)
+    rng = np.random.default_rng(9500 + j)
+    boots = [vector_refill([rs[i] for i in rng.integers(0, len(rs), len(rs))]) for _ in range(B)]
+    res["estimate"].update({g: v.tolist() for g, v in est.items()})
+    res["q05"].update({g: np.quantile([b[g] for b in boots], 0.05, axis=0).tolist() for g in est})
+    res["q95"].update({g: np.quantile([b[g] for b in boots], 0.95, axis=0).tolist() for g in est})
 
 
 def recheck_cancel(sym: str, j: int) -> None:
@@ -240,6 +287,8 @@ def analyze(out: str, syms: list[str]) -> None:
         ck = json.loads(checks_path(sym).read_text())
         p = json.loads(truth_path(sym).read_text())
         tc = truth_vector_cancel(p)
+        if p.get("refill") is not None:
+            tc.update(vector_refill(p=p))
         th = vector_hawkes(np.asarray(p["hawkes"]["alpha"]), ck)
         sets = [json.loads(result_path(sym, j).read_text()) for j in range(N_SETS) if result_path(sym, j).exists()]
         groups = {}
@@ -259,10 +308,15 @@ def analyze(out: str, syms: list[str]) -> None:
                 cov = (lo <= tv) & (tv <= hi)
                 gr["coverage_90"] = float(cov.mean())
                 gr["coverage_by_param"] = cov.mean(axis=0).round(3).tolist()
+                # smallest factor on the bootstrap half-widths (about the interval centre) that reaches 0.9 coverage
+                c, h = (lo + hi) / 2, (hi - lo) / 2
+                gr["inflate_to_90"] = next((float(k) for k in np.round(np.arange(1.0, 50.001, 0.05), 2)
+                                            if (np.abs(tv - c) <= k * h).mean() >= 0.9), None)
             groups[g] = gr
             print(f"{sym:5s} {g:44s} " + (f"cov {gr['coverage_90']:.3f}  " if "coverage_90" in gr else "") +
                   f"bias {gr['mean_rel_bias']:+.4f}  rmse {gr['rel_rmse']:.4f}  max|z| {gr['max_abs_z_bias']}")
-        res[sym] = {"groups": groups, "n_sets": len(sets), "days_per_set": N_DAYS, "bootstrap_draws": B, "truth": ck["source"]}
+        res[sym] = {"groups": groups, "n_sets": len(sets), "days_per_set": N_DAYS, "bootstrap_draws": B, "truth": ck["source"],
+                    "model": MODEL, "era": ERA, "prior_cap": prior_cap(p)}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(res, indent=1, default=float) + "\n")
 

@@ -1,0 +1,171 @@
+{
+ "INTC": {
+  "groups": {
+   "at-best rate h_B\u00b7r, 8 top cells per side (ratio to truth)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "mean_rel_bias": 0.00031733799596966286,
+    "max_abs_rel_bias": 0.0018738840917215283,
+    "rel_rmse": 0.0041747734776500355,
+    "max_abs_z_bias": 1.787343222130742,
+    "coverage_90": 0.80625,
+    "coverage_by_param": [
+     0.75,
+     0.9,
+     0.8,
+     0.9,
+     0.8,
+     0.85,
+     0.85,
+     0.8,
+     0.85,
+     0.7,
+     0.8,
+     0.7,
+     0.8,
+     0.85,
+     0.75,
+     0.8
+    ],
+    "inflate_to_90": 1.4
+   },
+   "behind-best rate h_P\u00b7g, 8 top cells per side (ratio to truth)": {
+    "n_sets": 20,
+    "n_params": 16,
+    "mean_rel_bias": -0.03785919042616844,
+    "max_abs_rel_bias": 0.146665551308875,
+    "rel_rmse": 0.06467278915404777,
+    "max_abs_z_bias": 27.78963818225182,
+    "coverage_90": 0.515625,
+    "coverage_by_param": [
+     0.85,
+     0.05,
+     0.85,
+     0.8,
+     0.05,
+     0.7,
+     0.45,
+     0.05,
+     0.95,
+     0.8,
+     0.0,
+     0.7,
+     0.0,
+     0.8,
+     0.3,
+     0.9
+    ],
+    "inflate_to_90": 3.95
+   },
+   "at-best expected cancels, cells \u2265 200 (ratio to truth, per side)": {
+    "n_sets": 20,
+    "n_params": 2,
+    "mean_rel_bias": -0.003397322961324398,
+    "max_abs_rel_bias": 0.003943636027004716,
+    "rel_rmse": 0.003587838089707183,
+    "max_abs_z_bias": 15.635253895212912,
+    "coverage_90": 0.075,
+    "coverage_by_param": [
+     0.05,
+     0.1
+    ],
+    "inflate_to_90": 4.05
+   },
+   "behind-best expected cancels, cells \u2265 200 (ratio to truth, per side)": {
+    "n_sets": 20,
+    "n_params": 2,
+    "mean_rel_bias": 9.670628421270532e-05,
+    "max_abs_rel_bias": 0.00030539249005707145,
+    "rel_rmse": 0.0011063830229540493,
+    "max_abs_z_bias": 1.1746897394161464,
+    "coverage_90": 0.9,
+    "coverage_by_param": [
+     0.9,
+     0.9
+    ],
+    "inflate_to_90": 1.0
+   },
+   "replace probability by location (3 per side)": {
+    "n_sets": 20,
+    "n_params": 6,
+    "mean_rel_bias": -6.152231318360779e-06,
+    "max_abs_rel_bias": 0.0017416927177020623,
+    "rel_rmse": 0.00721022220988629,
+    "max_abs_z_bias": 1.8618553354611302,
+    "coverage_90": 0.8,
+    "coverage_by_param": [
+     0.8,
+     0.9,
+     0.8,
+     0.8,
+     0.75,
+     0.75
+    ],
+    "inflate_to_90": 1.55
+   },
+   "refill probability (2 kinds \u00d7 2 openers)": {
+    "n_sets": 20,
+    "n_params": 4,
+    "mean_rel_bias": 0.02472866060410014,
+    "max_abs_rel_bias": 0.06468557170712794,
+    "rel_rmse": 0.049896866398942114,
+    "max_abs_z_bias": 23.02433535217382,
+    "coverage_90": 0.3375,
+    "coverage_by_param": [
+     0.65,
+     0.55,
+     0.15,
+     0.0
+    ],
+    "inflate_to_90": 3.7
+   },
+   "refill median latent delay (2 kinds \u00d7 2 openers)": {
+    "n_sets": 20,
+    "n_params": 4,
+    "mean_rel_bias": -0.0954283305576556,
+    "max_abs_rel_bias": 0.40062951987378614,
+    "rel_rmse": 0.22935574592840943,
+    "max_abs_z_bias": 174.95197847262736,
+    "coverage_90": 0.3125,
+    "coverage_by_param": [
+     0.0,
+     0.75,
+     0.35,
+     0.15
+    ],
+    "inflate_to_90": 31.55
+   },
+   "children per parent (6 parent types)": {
+    "n_sets": 20,
+    "n_params": 6,
+    "mean_rel_bias": 0.004118445583160488,
+    "max_abs_rel_bias": 0.019165513702418122,
+    "rel_rmse": 0.016587134197773558,
+    "max_abs_z_bias": 32.02696759130453
+   },
+   "alpha, 8 largest cells": {
+    "n_sets": 20,
+    "n_params": 8,
+    "mean_rel_bias": -0.00023358638539900983,
+    "max_abs_rel_bias": 0.008549157543913118,
+    "rel_rmse": 0.008623999650071754,
+    "max_abs_z_bias": 9.257136023324076
+   },
+   "spectral radius": {
+    "n_sets": 20,
+    "n_params": 1,
+    "mean_rel_bias": 0.004747633806880657,
+    "max_abs_rel_bias": 0.004747633806880657,
+    "rel_rmse": 0.006238673149603237,
+    "max_abs_z_bias": 5.113091895571865
+   }
+  },
+  "n_sets": 20,
+  "days_per_set": 10,
+  "bootstrap_draws": 100,
+  "truth": "data/flow/params/m3qdrx/INTC/loo_2019-01-30.json",
+  "model": "m3qdrx",
+  "era": "A",
+  "prior_cap": 3.0
+ }
+}

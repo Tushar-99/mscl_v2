@@ -1,0 +1,17 @@
+m3qdr (bg)   Tier A pass 49 fail 15 insuff 0 | Tier B pass 35 fail 13 insuff 0
+    {'AMD/A': 'A 8p/0f/0i (11d)', 'AMD/C': 'A 4p/4f/0i (8d)', 'MSFT/A': 'A 8p/0f/0i (11d)', 'MSFT/C': 'A 5p/3f/0i (8d)', 'INTC/A': 'A 4p/4f/0i (11d)', 'INTC/C': 'A 8p/0f/0i (8d)', 'NVDA/A': 'A 6p/2f/0i (11d)', 'NVDA/C': 'A 6p/2f/0i (8d)'}
+    fails: {'M-OF-03': 7, 'M-OF-05': 4, 'M-OF-07': 4, 'M-OF-11': 3, 'M-OF-04': 3, 'M-BS-02': 2, 'M-OF-06': 2, 'M-BS-01': 2, 'M-OF-01': 1}
+m3qdrx (bg)  Tier A pass 51 fail 13 insuff 0 | Tier B pass 35 fail 13 insuff 0
+    {'AMD/A': 'A 8p/0f/0i (11d)', 'AMD/C': 'A 4p/4f/0i (8d)', 'MSFT/A': 'A 7p/1f/0i (11d)', 'MSFT/C': 'A 5p/3f/0i (8d)', 'INTC/A': 'A 6p/2f/0i (11d)', 'INTC/C': 'A 8p/0f/0i (8d)', 'NVDA/A': 'A 6p/2f/0i (11d)', 'NVDA/C': 'A 7p/1f/0i (8d)'}
+    fails: {'M-OF-03': 7, 'M-OF-05': 3, 'M-OF-07': 3, 'M-OF-04': 3, 'M-OF-11': 3, 'M-BS-02': 2, 'M-OF-06': 2, 'M-BS-04': 1, 'M-OF-01': 1, 'M-BS-01': 1}
+Exp12 labc   Tier A pass 39 fail 25 insuff 0 | Tier B pass 33 fail 15 insuff 0
+    {'AMD/A': 'A 7p/1f/0i (11d)', 'AMD/C': 'A 1p/7f/0i (8d)', 'MSFT/A': 'A 6p/2f/0i (11d)', 'MSFT/C': 'A 5p/3f/0i (8d)', 'INTC/A': 'A 5p/3f/0i (11d)', 'INTC/C': 'A 7p/1f/0i (8d)', 'NVDA/A': 'A 6p/2f/0i (11d)', 'NVDA/C': 'A 2p/6f/0i (8d)'}
+    fails: {'M-OF-11': 6, 'M-OF-03': 6, 'M-OF-07': 6, 'M-BS-01': 3, 'M-BS-02': 3, 'M-OF-05': 3, 'M-OF-04': 3, 'M-OF-06': 3, 'M-BS-03': 2, 'M-BS-04': 2, 'M-TM-02': 2, 'M-OF-01': 1}
+Exp13 labc   Tier A pass 38 fail 26 insuff 0 | Tier B pass 35 fail 13 insuff 0
+    {'AMD/A': 'A 7p/1f/0i (11d)', 'AMD/C': 'A 1p/7f/0i (8d)', 'MSFT/A': 'A 5p/3f/0i (11d)', 'MSFT/C': 'A 5p/3f/0i (8d)', 'INTC/A': 'A 5p/3f/0i (11d)', 'INTC/C': 'A 7p/1f/0i (8d)', 'NVDA/A': 'A 6p/2f/0i (11d)', 'NVDA/C': 'A 2p/6f/0i (8d)'}
+    fails: {'M-OF-11': 6, 'M-OF-03': 6, 'M-OF-07': 6, 'M-OF-05': 4, 'M-BS-02': 3, 'M-BS-04': 3, 'M-OF-06': 3, 'M-BS-01': 2, 'M-BS-03': 2, 'M-OF-04': 2, 'M-TM-02': 2}
+SELECTED     Tier A pass 38 fail 26 insuff 0 | Tier B pass 33 fail 15 insuff 0
+    {'AMD/A': 'A 7p/1f/0i (11d)', 'AMD/C': 'A 1p/7f/0i (8d)', 'MSFT/A': 'A 5p/3f/0i (11d)', 'MSFT/C': 'A 5p/3f/0i (8d)', 'INTC/A': 'A 5p/3f/0i (11d)', 'INTC/C': 'A 7p/1f/0i (8d)', 'NVDA/A': 'A 6p/2f/0i (11d)', 'NVDA/C': 'A 2p/6f/0i (8d)'}
+    fails: {'M-OF-11': 6, 'M-OF-03': 6, 'M-OF-07': 6, 'M-OF-05': 4, 'M-BS-02': 3, 'M-BS-04': 3, 'M-OF-04': 3, 'M-OF-06': 3, 'M-BS-01': 2, 'M-BS-03': 2, 'M-TM-02': 2, 'M-OF-01': 1}
+m3qdrx bg: runs 152, runaway windows 0, largest window 2.70x real rate, clean feeds 152/152
+SELECTED: runs 152, runaway windows 0, largest window 2.61x real rate, clean feeds 152/152
