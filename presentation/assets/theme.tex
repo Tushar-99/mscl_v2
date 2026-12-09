@@ -1,0 +1,128 @@
+% ======================================================================================================================
+%  Slide style for the MSCL v2 status talk (copied from the MSCL-LOB talk; same look). Plain Beamer, no external theme.
+%  Typeface: Fira Sans (package FiraSans); maths letters and digits in the text face (mathastext).
+%  Colours: navy structure; two semantic colours used consistently in text, diagrams and figures:
+%    real data and replay = blue, simulation = orange (also in the figures).
+%  Layout: 16:9 (160 x 90 mm), 7 mm side margins. Each frame has a guiding question (\framesubtitle, grey, above)
+%  and a message title (navy) with a thin progress bar under it.
+% ======================================================================================================================
+\usefonttheme{professionalfonts}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage[italic]{mathastext}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{multicol}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+
+% ---------------------------------------------------------------- colours
+\definecolor{navy}{HTML}{1C3557}
+\definecolor{ink}{HTML}{1E2329}
+\definecolor{ink2}{HTML}{5E6875}
+\definecolor{ink3}{HTML}{8A939D}
+\definecolor{rulec}{HTML}{D5DBE2}
+\definecolor{panel}{HTML}{F1F4F7}
+\definecolor{mech}{HTML}{257DE0}   % mechanism-space conditioning (marks, fills)
+\definecolor{mechd}{HTML}{1A5FAF}  % mechanism, for text
+\definecolor{outc}{HTML}{F47230}   % outcome-space conditioning (marks, fills)
+\definecolor{outcd}{HTML}{B4501B}  % outcome, for text
+\definecolor{good}{HTML}{1E7D3A}
+\definecolor{bad}{HTML}{B3362F}
+\definecolor{warn}{HTML}{8F6200}
+
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=navy}
+\setbeamercolor{alerted text}{fg=mechd}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{framesubtitle}{fg=ink2}
+\setbeamercolor{block title}{fg=navy,bg=panel}
+\setbeamercolor{block body}{fg=ink,bg=panel}
+\setbeamercolor{bibliography entry author}{fg=ink}
+\setbeamercolor{bibliography entry title}{fg=ink}
+\setbeamercolor{bibliography entry location}{fg=ink2}
+\setbeamercolor{bibliography entry note}{fg=ink2}
+
+% ---------------------------------------------------------------- fonts and sizes
+\setbeamerfont{frametitle}{size=\fontsize{13}{15.5}\selectfont,series=\fontseries{sb}}
+\setbeamerfont{framesubtitle}{size=\fontsize{8}{9.5}\selectfont}
+\setbeamerfont{title}{size=\fontsize{19}{23}\selectfont,series=\fontseries{sb}}
+\setbeamerfont{subtitle}{size=\fontsize{11}{14}\selectfont}
+\setbeamerfont{footline}{size=\fontsize{6}{7.5}\selectfont}
+\setbeamerfont{itemize/enumerate subbody}{size=\normalsize}
+\setbeamersize{text margin left=7mm,text margin right=7mm}
+
+% ---------------------------------------------------------------- templates
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{navy}\rule[0.32ex]{0.5ex}{0.5ex}}
+\setbeamertemplate{itemize subitem}{\color{ink3}\textendash}
+\setbeamertemplate{enumerate item}{\color{navy}\bfseries\insertenumlabel.}
+\setlength{\leftmargini}{1.1em}
+\setbeamertemplate{bibliography item}{\color{ink2}[\theenumiv]}
+
+\makeatletter
+\newlength{\progresswidth}
+\setbeamertemplate{frametitle}{%
+  \vspace*{2.2mm}%
+  \ifx\insertframesubtitle\@empty\else
+    {\usebeamerfont{framesubtitle}\usebeamercolor[fg]{framesubtitle}\insertframesubtitle\par}\vspace{0.9mm}%
+  \fi
+  {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle\par}%
+  \vspace{1.3mm}%
+  \ifnum\inserttotalframenumber>0
+    \setlength{\progresswidth}{\dimexpr\textwidth*\insertframenumber/\inserttotalframenumber\relax}%
+  \else\setlength{\progresswidth}{0pt}\fi
+  \begin{tikzpicture}
+    \fill[rulec] (0,0) rectangle (\textwidth,0.32mm);
+    \fill[navy] (0,0) rectangle (\progresswidth,0.32mm);
+  \end{tikzpicture}%
+  \vspace*{-1.8mm}%
+}
+\setbeamertemplate{footline}{%
+  \usebeamerfont{footline}\color{ink3}%
+  \hspace*{7mm}\insertshorttitle\hfill
+  \ifbeamer@noframenumbering backup\else\insertframenumber\,/\,\inserttotalframenumber\fi
+  \hspace*{7mm}\par\vspace*{2.2mm}%
+}
+\makeatother
+
+\setbeamertemplate{title page}{%
+  \vspace*{9mm}%
+  {\usebeamerfont{title}\color{navy}\inserttitle\par}%
+  \vspace{3mm}%
+  {\usebeamerfont{subtitle}\color{ink2}\insertsubtitle\par}%
+  \vspace{5mm}%
+  \begin{tikzpicture}\fill[navy] (0,0) rectangle (24mm,0.6mm);\end{tikzpicture}\par
+  \vspace{5mm}%
+  {\fontsize{11}{14}\selectfont\color{ink}\insertauthor\par}%
+  \vspace{1.2mm}%
+  {\fontsize{9}{11}\selectfont\color{ink2}\insertinstitute\par}%
+  \vspace{1.2mm}%
+  {\fontsize{9}{11}\selectfont\color{ink2}\insertdate\par}%
+}
+
+% ---------------------------------------------------------------- helpers
+\newcommand{\mechw}[1]{\textcolor{mechd}{\textbf{#1}}}        % word in the mechanism colour
+\newcommand{\outw}[1]{\textcolor{outcd}{\textbf{#1}}}          % word in the outcome colour
+\newcommand{\muted}[1]{\textcolor{ink2}{#1}}
+\newcommand{\src}[1]{{\fontsize{6.5}{7.8}\selectfont\color{ink3}#1}}  % small source / note line
+% key message strip at the bottom of a frame
+\newcommand{\takeaway}[1]{%
+  \begin{tikzpicture}
+    \node[fill=panel,rounded corners=1mm,inner xsep=3mm,inner ysep=2.2mm,text width=\dimexpr\textwidth-6mm\relax,
+          align=left,font=\small] {\textcolor{navy}{\textbf{Takeaway.}}\ #1};
+  \end{tikzpicture}}
+% light card with a heading
+\newcommand{\card}[3][\linewidth]{%
+  \begin{tikzpicture}
+    \node[fill=panel,rounded corners=1mm,inner sep=2.6mm,text width=\dimexpr#1-5.2mm\relax,align=left,
+          font=\small] {{\color{navy}\textbf{#2}}\par\smallskip #3};
+  \end{tikzpicture}}
+% verdict chips
+\newcommand{\chip}[2]{\tikz[baseline=(c.base)]\node[fill=#1!13,text=#1,rounded corners=0.8mm,inner xsep=1.2mm,
+  inner ysep=0.5mm,font=\scriptsize\bfseries](c){#2};}
+% numbered circle
+\newcommand{\numc}[1]{\tikz[baseline=(n.base)]\node[circle,fill=navy,text=white,inner sep=0.5mm,minimum size=4mm,
+  font=\scriptsize\bfseries](n){#1};}
