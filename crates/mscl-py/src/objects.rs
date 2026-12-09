@@ -222,7 +222,8 @@ impl TradePrint {
 /// An execution report for one of the strategy's orders.
 #[pyclass(frozen, module = "mscl_v2._core", name = "ExecReport")]
 pub struct ExecReport {
-    /// "ack", "reject", "fill", "cancel_ack", "cancel_reject", "replace_ack" or "expired".
+    /// "ack", "reject", "fill", "cancel_ack", "cancel_reject", "replace_ack", "expired", or "risk_reject" (blocked
+    /// locally by the strategy's own risk limits; `reason` names the rule).
     #[pyo3(get)]
     kind: &'static str,
     #[pyo3(get)]
@@ -322,6 +323,11 @@ impl ExecReport {
                 o.order_id = Some(*id);
                 o.qty = Some(*qty);
                 o.reason = Some(enum_name(reason));
+            }
+            Report::RiskReject { cl, rule } => {
+                o.kind = "risk_reject";
+                o.cl_ord_id = *cl;
+                o.reason = Some(rule.name().to_owned());
             }
         }
         o

@@ -9,6 +9,7 @@
 //! `Simulation` is mutably borrowed, so a strategy that keeps a reference to it cannot call into it. Test-only
 //! oracles (`audit_expected`) return hashes, and only when the simulation was created with `audit=True`.
 
+mod account;
 mod agent;
 mod objects;
 
@@ -244,6 +245,13 @@ impl Simulation {
         Ok(())
     }
 
+    fn check_owner(&self, owner: u32) -> PyResult<()> {
+        if owner == 0 || owner as usize > self.sim.n_agents() {
+            return Err(value_err(format!("no agent with owner {owner}")));
+        }
+        Ok(())
+    }
+
     fn add_agent_box(&mut self, agent: Box<dyn mscl_kernel::Agent>, lat: LatencyProfile, sub: Subscription) -> OwnerId {
         let owner = self.sim.add_agent(agent, AgentCfg { latency: lat, sub });
         self.subs.push((owner, sub));
@@ -301,7 +309,10 @@ impl Simulation {
 
     /// Add a Python strategy; returns its owner id. `latency` and `subscription` are required: every result must
     /// state its latency profile and data subscription. `batch=True` delivers each packet to `on_packet(msgs)`.
-    #[pyo3(signature = (strategy, latency, subscription, batch=false))]
+    /// `fees`: per-share fees in price units with their `source` (default: none, recorded as such). `risk`: pre-trade
+    /// limits (`strategy_interface.md` §7; default: none, recorded as such).
+    #[pyo3(signature = (strategy, latency, subscription, batch=false, fees=None, risk=None))]
+    #[allow(clippy::too_many_arguments)]
     fn add_strategy(
         &mut self,
         py: Python<'_>,
@@ -309,10 +320,14 @@ impl Simulation {
         latency: &Bound<'_, PyAny>,
         subscription: &str,
         batch: bool,
+        fees: Option<&Bound<'_, PyDict>>,
+        risk: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<u32> {
         self.before_start()?;
         let lat = parse_latency(py, latency)?;
         let sub = parse_subscription(subscription)?;
+        let fees = account::parse_fees(fees)?;
+        let limits = account::parse_risk(risk)?;
         let owner = self.sim.n_agents() as u32 + 1;
         let rng = strategy_rng(py, self.seed, self.run, owner)?;
         let ty = strategy.bind(py).get_type();
@@ -325,10 +340,13 @@ impl Simulation {
         let (agent, ctx) = PyAgent::new(py, strategy, owner, sub, rng, batch, self.err.clone())?;
         let got = self.add_agent_box(Box::new(agent), lat.clone(), sub);
         debug_assert_eq!(got, owner);
+        self.sim.set_account(owner, fees.clone(), limits.clone());
+        ctx.bind(py).borrow_mut().set_account(self.sim.account(owner));
         self.ctxs.push((owner, ctx));
         self.components.push(json!({
             "kind": "python_strategy", "owner": owner, "class": name, "module": module, "source_file": file,
             "source_sha256": src_sha, "subscription": sub_str(&sub), "batch": batch, "latency": lat,
+            "fees": fees, "risk": limits,
         }));
         Ok(owner)
     }
@@ -504,6 +522,71 @@ impl Simulation {
         self.hash.as_ref().map(|h| h.borrow().hex())
     }
 
+    /// Account summary of a strategy (any agent owner): position, cash, fees, realised P&L, fills, blocked actions.
+    fn account(&self, py: Python<'_>, owner: u32) -> PyResult<Py<PyAny>> {
+        self.check_owner(owner)?;
+        let a = self.sim.account(owner);
+        let a = a.borrow();
+        let v = json!({
+            "position": a.position, "cash": a.cash(), "fees": a.fees_paid(), "realised": a.realised(),
+            "bought": a.bought, "sold": a.sold, "n_fills": a.fills.len(), "n_orders": a.orders.len(),
+            "n_open_orders": a.open_orders().count(), "risk_events": a.risk_events, "killed": a.killed,
+            "fee_schedule": a.fees, "risk_limits": a.limits, "lots": a.lots,
+        });
+        Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
+    }
+
+    /// Every booked fill of a strategy: dicts with t (local), engine_ts, cl_ord_id, trade_id, side, price, qty,
+    /// liquidity and fee (price units).
+    fn fills(&self, py: Python<'_>, owner: u32) -> PyResult<Py<PyList>> {
+        self.check_owner(owner)?;
+        let a = self.sim.account(owner);
+        let out = PyList::empty(py);
+        for f in &a.borrow().fills {
+            let d = PyDict::new(py);
+            d.set_item("t", f.t)?;
+            d.set_item("engine_ts", f.engine_ts)?;
+            d.set_item("cl_ord_id", f.cl)?;
+            d.set_item("trade_id", f.trade)?;
+            d.set_item("side", if f.side == Side::Buy { "B" } else { "S" })?;
+            d.set_item("price", f.price)?;
+            d.set_item("qty", f.qty)?;
+            d.set_item("liquidity", match f.liq {
+                Liquidity::Add => "add",
+                Liquidity::HiddenAdd => "hidden_add",
+                Liquidity::Remove => "remove",
+            })?;
+            d.set_item("fee", f.fee_milli as f64 / 1000.0)?;
+            out.append(d)?;
+        }
+        Ok(out.unbind())
+    }
+
+    /// Every order of a strategy (any status), in client-id order, with tags for Python strategies.
+    fn orders(&self, owner: u32) -> PyResult<Vec<account::Order>> {
+        self.check_owner(owner)?;
+        let empty = std::collections::HashMap::new();
+        let a = self.sim.account(owner);
+        let a = a.borrow();
+        let ctx = self.ctxs.iter().find(|(o, _)| *o == owner).map(|(_, c)| c);
+        Python::attach(|py| {
+            let c = ctx.map(|c| c.bind(py).borrow());
+            let tags = c.as_ref().map_or(&empty, |c| c.order_tags());
+            Ok(a.orders.values().map(|o| account::Order::from_rec(o, tags)).collect())
+        })
+    }
+
+    /// T-18: the accounting identity of a strategy's account, checked exactly; raises AssertionError if it fails.
+    fn audit_account(&self, owner: u32) -> PyResult<bool> {
+        self.check_owner(owner)?;
+        self.sim
+            .account(owner)
+            .borrow()
+            .audit()
+            .map(|_| true)
+            .map_err(|e| pyo3::exceptions::PyAssertionError::new_err(format!("T-18 owner {owner}: {e}")))
+    }
+
     /// Records written by a strategy with `ctx.log(**fields)`.
     fn strategy_log(&self, py: Python<'_>, owner: u32) -> PyResult<Py<PyList>> {
         let (_, c) = self
@@ -530,6 +613,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<MarketData>()?;
     m.add_class::<TradePrint>()?;
     m.add_class::<ExecReport>()?;
+    m.add_class::<account::Position>()?;
+    m.add_class::<account::Order>()?;
     m.add("PRICE_SCALE", 10_000)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())

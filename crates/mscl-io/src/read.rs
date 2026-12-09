@@ -316,6 +316,10 @@ pub fn reports(dir: &Path) -> Result<Vec<(OwnerId, TsNs, ExecReport)>, String> {
                     new_id: req(r.u64("new_id", i), "new_id"),
                 },
                 "Expired" => Report::Expired { cl, id: id(), qty: qty(), reason: req(r.e("reason", i), "reason") },
+                "RiskReject" => Report::RiskReject {
+                    cl,
+                    rule: req(r.s("reason", i).and_then(mscl_kernel::account::RiskRule::parse), "reason"),
+                },
                 k => return Err(format!("unknown report kind {k}")),
             };
             let er = ExecReport {

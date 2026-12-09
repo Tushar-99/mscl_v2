@@ -460,6 +460,7 @@ impl Agent for ChaosAgent {
             }
             Report::ReplaceAck { cl, .. } => (*cl, Some(true)),
             Report::Expired { cl, .. } => (*cl, Some(true)),
+            Report::RiskReject { cl, .. } => (*cl, Some(true)),
         };
         let Some(m) = self.orders.get_mut(&cl) else {
             if cl != 999_999_999 {
@@ -714,7 +715,7 @@ impl Agent for TwinQuoter {
                     }
                 }
             }
-            Report::Expired { cl, .. } | Report::Reject { cl, .. } => {
+            Report::Expired { cl, .. } | Report::Reject { cl, .. } | Report::RiskReject { cl, .. } => {
                 Self::take(&mut self.open, cl);
                 Self::take(&mut self.pending, cl);
             }

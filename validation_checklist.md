@@ -90,9 +90,9 @@ with evidence: a file, a test or a report. Status as of 2 Dec 2026 (updated afte
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| V-API-1 | API implemented per `strategy_interface.md` | ◐ | Python bindings (`reports/stage6_increment3.md`): `Simulation`, `Context`, `BookView`, messages and reports; Rust and Python twins bitwise identical (P-1); views equal the publisher's after every packet (P-2). `OpenOrders`, `Position`, accounting and risk checks are Stage 8 (`strategy_interface.md` §12) |
+| V-API-1 | API implemented per `strategy_interface.md` | ◐ | Python bindings (`reports/stage6_increment3.md`): `Simulation`, `Context`, `BookView`, messages and reports; Rust and Python twins bitwise identical (P-1); views equal the publisher's after every packet (P-2). Stage 8 increment 1: `ctx.position`, `ctx.orders`, `ctx.order`, `ctx.risk`, order tags, fees and risk limits per strategy, local risk rejects (`reports/stage8_increment1.md`) |
 | V-API-2 | Leak tests T-19 + canaries pass | ☐ | |
-| V-API-3 | Race tests T-17 pass; accounting identity T-18 | ☐ | |
+| V-API-3 | Race tests T-17 pass; accounting identity T-18 | ◐ | T-17 races pass in the engine and kernel (Stage 6). **T-18 (Stage 8 increment 1):** for four ChaosAgents trading 60 s against Poisson noise with fees, every booked fill is an engine fill of that agent, every engine fill older than 1 s is booked, fees follow the schedule by liquidity flag, and C + q·P = realised − fees + unrealised holds exactly in integers (`crates/mscl-kernel/tests/account.rs`); the same identity from Python (PA-1). T-17 through the Python path: P-7 |
 | V-API-4 | Reference strategies run in M2 / M3; RL adapter enforces split-aware resets | ☐ | |
 
 ## V-EXEC: execution credibility (G8, G9)

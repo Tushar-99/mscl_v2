@@ -27,10 +27,12 @@
 //! their own RNG stream and the action methods. Background components get `BgView`, which reads the engine's book
 //! directly (AS-05); that type is never exposed to strategies or to the Python bindings.
 
+pub mod account;
 pub mod latency;
 pub mod rng;
 pub mod testkit;
 
+use account::{Account, FeeSchedule, RiskLimits, RiskRule};
 use latency::{Latency, LatencyProfile, ACK, CANCEL, COMPUTE, ENTRY, FEED};
 use mscl_book::Book;
 use mscl_core::*;
@@ -40,6 +42,7 @@ use mscl_profile::Profile;
 use rng::{streams, Key, Stream};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::cell::{Ref, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
 use std::rc::Rc;
@@ -204,6 +207,12 @@ pub enum Report {
         qty: Qty,
         reason: ExpireReason,
     },
+    /// The strategy's own pre-trade risk check blocked the request (`account::RiskLimits`); delivered locally, with
+    /// no latency, and never sent. `cl`: the new order's or the replacement's client id.
+    RiskReject {
+        cl: ClOrdId,
+        rule: RiskRule,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -227,6 +236,7 @@ pub struct Ctx<'a> {
     rng: &'a mut Stream,
     next_cl: &'a mut ClOrdId,
     out: &'a mut Vec<Cmd>,
+    acct: &'a RefCell<Account>,
 }
 
 impl Ctx<'_> {
@@ -244,6 +254,10 @@ impl Ctx<'_> {
     /// The strategy's own stream (`STRATEGY_BASE + owner`).
     pub fn rng(&mut self) -> &mut Stream {
         self.rng
+    }
+    /// Own orders, position and P&L as known from own actions and delivered reports (`account`).
+    pub fn account(&self) -> Ref<'_, Account> {
+        self.acct.borrow()
     }
     fn cl(&mut self) -> ClOrdId {
         *self.next_cl += 1;
@@ -325,6 +339,7 @@ struct Slot {
     now: TsNs,
     out: Vec<Cmd>,
     stats: AgentStats,
+    acct: Rc<RefCell<Account>>,
 }
 
 impl Slot {
@@ -754,8 +769,20 @@ impl Sim {
             now: self.now,
             out: Vec::new(),
             stats: AgentStats::default(),
+            acct: Rc::new(RefCell::new(Account::new(FeeSchedule::default(), RiskLimits::default()))),
         });
         owner
+    }
+
+    /// Fee schedule and risk limits of a strategy (before start). Without a call: zero fees, no limits.
+    pub fn set_account(&mut self, owner: OwnerId, fees: FeeSchedule, limits: RiskLimits) {
+        assert!(!self.started, "accounts must be set before start");
+        *self.agents[owner as usize - 1].acct.borrow_mut() = Account::new(fees, limits);
+    }
+
+    /// A strategy's account (shared handle; the kernel updates it).
+    pub fn account(&self, owner: OwnerId) -> Rc<RefCell<Account>> {
+        self.agents[owner as usize - 1].acct.clone()
     }
 
     pub fn add_background(&mut self, comp: Box<dyn Background>) -> usize {
@@ -999,8 +1026,8 @@ impl Sim {
     /// Run one agent callback, then turn its commands into scheduled events.
     fn call<F: FnOnce(&mut dyn Agent, &mut Ctx)>(&mut self, i: usize, f: F) {
         {
-            let Slot { agent, owner, book, rng, next_cl, out, now, .. } = &mut self.agents[i];
-            let mut cx = Ctx { now: *now, owner: *owner, book, rng, next_cl, out };
+            let Slot { agent, owner, book, rng, next_cl, out, now, acct, .. } = &mut self.agents[i];
+            let mut cx = Ctx { now: *now, owner: *owner, book, rng, next_cl, out, acct };
             f(agent.as_mut(), &mut cx);
         }
         self.flush(i);
@@ -1015,6 +1042,7 @@ impl Sim {
         let key = self.key;
         let now = self.agents[i].now;
         let mut t_sent = None;
+        let mut blocked: Vec<ExecReport> = Vec::new();
         for c in &cmds {
             match c {
                 Cmd::Timer { at, tag } => {
@@ -1025,6 +1053,20 @@ impl Sim {
                     self.push(k, Ev::Timer { agent: i, tag });
                 }
                 Cmd::Act(a) => {
+                    {
+                        let sl = &self.agents[i];
+                        let mid = match (sl.book.best(Side::Buy), sl.book.best(Side::Sell)) {
+                            (Some((b, _)), Some((s, _))) => Some((b + s) as f64 / 2.0),
+                            _ => None,
+                        };
+                        let mut acct = sl.acct.borrow_mut();
+                        if let Some((cl, rule, detail)) = acct.check(now, a, mid) {
+                            acct.on_blocked(now, a, cl, rule, detail);
+                            blocked.push(ExecReport { engine_ts: now, seq: 0, r: Report::RiskReject { cl, rule } });
+                            continue;
+                        }
+                        acct.on_action(now, a);
+                    }
                     // one computation delay per callback: every action of the callback leaves at the same time
                     let sent = *t_sent.get_or_insert_with(|| now + self.agents[i].draw(&key, COMPUTE, rate));
                     let layer = if a.is_cancel_type() { CANCEL } else { ENTRY };
@@ -1053,6 +1095,11 @@ impl Sim {
         let mut cmds = cmds;
         cmds.clear();
         self.agents[i].out = cmds;
+        if !blocked.is_empty() {
+            self.n_delivery += 1;
+            let k = EvKey { t: now, tie: 0, src: DELIVERY_SRC, n: self.n_delivery };
+            self.push(k, Ev::Deliver { agent: i, d: Delivery::Reports { engine_ts: now, reps: blocked } });
+        }
     }
 
     fn alloc_id(&mut self) -> OrderId {
@@ -1119,6 +1166,7 @@ impl Sim {
                 }
                 self.agents[i].stats.reports += reps.len() as u64;
                 for rep in &reps {
+                    self.agents[i].acct.borrow_mut().on_report(self.now, rep);
                     self.call(i, |a, cx| a.on_report(cx, rep));
                 }
             }

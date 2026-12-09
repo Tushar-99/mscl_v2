@@ -3,7 +3,8 @@
 The compiled core (`mscl_v2._core`, Rust via PyO3) provides:
 * `Simulation`: engine, event kernel, market-data publisher, strategies, background and scripts;
 * `Context`, `BookView`: what a strategy holds (local time, its delivered view of the market, actions, RNG);
-* `MarketData`, `TradePrint`, `ExecReport`: delivered messages.
+* `MarketData`, `TradePrint`, `ExecReport`: delivered messages;
+* `Position`, `Order`: snapshots of a strategy's account (`ctx.position`, `ctx.orders`; Stage 8).
 
 Units: prices are integers in 1e-4 currency units (`PRICE_SCALE`); times are integer ns since midnight, exchange
 clock. A strategy is any object with some of the callbacks in `Strategy`; see `strategy_interface.md`.
@@ -22,6 +23,8 @@ try:
         Context,
         ExecReport,
         MarketData,
+        Order,
+        Position,
         Simulation,
         TradePrint,
         __version__,

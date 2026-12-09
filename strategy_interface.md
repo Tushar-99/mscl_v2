@@ -194,8 +194,8 @@ Report: `reports/stage6_increment3.md`.
 
 | Sketch | Implemented |
 |---|---|
-| `Context.orders`, `Context.position`, accounting (§6), risk checks (§7) | Stage 8. The bindings deliver the execution reports those layers will be built from |
-| `submit(..., tag=None)` | No per-order tag yet (Stage 8 run record). `ctx.log(**fields)` records strategy diagnostics. `submit` also takes `stp=True` (self-trade prevention against the strategy's own orders) |
+| `Context.orders`, `Context.position`, accounting (§6), risk checks (§7) | **Stage 8 increment 1** (`mscl_kernel::account`, `reports/stage8_increment1.md`): `ctx.position` (`Position`), `ctx.orders` (open `Order`s), `ctx.order(cl)`, `ctx.risk`; fees and limits are arguments of `add_strategy`. Blocked actions come back as `ExecReport(kind="risk_reject", reason=<rule>)`, locally and with no latency. The kill switch blocks new orders and replacements, never cancels |
+| `submit(..., tag=None)` | Implemented (Stage 8 increment 1); replacements inherit the tag. `ctx.log(**fields)` records strategy diagnostics. `submit` also takes `stp=True` (self-trade prevention against the strategy's own orders) |
 | `on_session(state: SessionState)` | `state` is a string: `"closed"`, `"continuous"` or `"halted"` |
 | `LocalBookView` | `BookView`: `best`, `levels`, `orders_at` (MBO), `mid`, `session`, `last_trade`, `feed_seq`, `subscription` |
 | Batched delivery option | `add_strategy(..., batch=True)`: each packet goes to `on_packet(msgs)` after the whole packet is applied to the view |

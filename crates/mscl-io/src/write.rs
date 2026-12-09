@@ -742,7 +742,8 @@ fn report_cl(r: &Report) -> u64 {
         | Report::CancelAck { cl, .. }
         | Report::CancelReject { cl, .. }
         | Report::ReplaceAck { cl, .. }
-        | Report::Expired { cl, .. } => *cl,
+        | Report::Expired { cl, .. }
+        | Report::RiskReject { cl, .. } => *cl,
     }
 }
 
@@ -784,6 +785,10 @@ impl ReportCols {
             Report::Expired { id: i, qty: q, reason: x, .. } => {
                 (id, qty, reason) = (Some(*i), Some(*q), Some(names::expire(*x)));
                 "Expired"
+            }
+            Report::RiskReject { rule, .. } => {
+                reason = Some(rule.name());
+                "RiskReject"
             }
         };
         self.kind.push(Some(kind));

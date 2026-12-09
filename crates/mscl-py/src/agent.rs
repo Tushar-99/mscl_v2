@@ -6,7 +6,9 @@
 //!   `LocalBook` code the kernel uses). It never touches the engine's book.
 //! * A Python exception stops the strategy and is raised from `Simulation.run_until`.
 
+use crate::account::{Order, Position};
 use crate::objects::{parse_side, session_str, ExecReport, MarketData, TradePrint};
+use mscl_kernel::account::Account;
 use mscl_core::*;
 use mscl_kernel::testkit::{digest_hash, digest_local};
 use mscl_kernel::{Agent, ClOrdId, Ctx, ExecReport as KReport, LocalBook, MdMsg, OrderSpec, Subscription};
@@ -101,6 +103,8 @@ pub struct Context {
     tags: Vec<String>,
     tag_ids: HashMap<String, u64>,
     pub(crate) logs: Py<PyList>,
+    acct: Option<Rc<RefCell<Account>>>,
+    order_tags: HashMap<u64, String>,
 }
 
 impl Context {
@@ -117,6 +121,15 @@ impl Context {
     }
     pub(crate) fn tag_name(&self, id: u64) -> &str {
         &self.tags[id as usize]
+    }
+    pub(crate) fn set_account(&mut self, a: Rc<RefCell<Account>>) {
+        self.acct = Some(a);
+    }
+    pub(crate) fn order_tags(&self) -> &HashMap<u64, String> {
+        &self.order_tags
+    }
+    fn acct(&self) -> PyResult<std::cell::Ref<'_, Account>> {
+        self.acct.as_ref().map(|a| a.borrow()).ok_or_else(|| PyRuntimeError::new_err("no account attached"))
     }
 }
 
@@ -141,8 +154,36 @@ impl Context {
         self.rng.clone_ref(py)
     }
 
-    /// Submit an order; returns its client order id. Prices are integers in 1e-4 currency units.
-    #[pyo3(signature = (side, qty, price=None, tif="DAY", r#type="LIMIT", post_only=false, display_qty=None, hidden=false, stp=false))]
+    /// Position, cash, fees and P&L from the fills delivered so far (a snapshot).
+    #[getter]
+    fn position(&self) -> PyResult<Position> {
+        let a = self.acct()?;
+        Ok(Position::from_account(&a))
+    }
+
+    /// Own open orders (pending or live) as known from own actions and delivered reports; may be stale.
+    #[getter]
+    fn orders(&self) -> PyResult<Vec<Order>> {
+        let a = self.acct()?;
+        Ok(a.open_orders().map(|o| Order::from_rec(o, &self.order_tags)).collect())
+    }
+
+    /// One own order by client id (any status), or None.
+    fn order(&self, cl_ord_id: u64) -> PyResult<Option<Order>> {
+        Ok(self.acct()?.order(cl_ord_id).map(|o| Order::from_rec(o, &self.order_tags)))
+    }
+
+    /// Risk limits in force, whether the kill switch is engaged, and the number of blocked actions.
+    #[getter]
+    fn risk(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let a = self.acct()?;
+        let v = serde_json::json!({"limits": a.limits, "killed": a.killed, "blocked": a.risk_events.len()});
+        Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
+    }
+
+    /// Submit an order; returns its client order id. Prices are integers in 1e-4 currency units. `tag`: a label kept
+    /// with the order (and its replacements) in `ctx.orders` and the run record.
+    #[pyo3(signature = (side, qty, price=None, tif="DAY", r#type="LIMIT", post_only=false, display_qty=None, hidden=false, stp=false, tag=None))]
     #[allow(clippy::too_many_arguments)]
     fn submit(
         &mut self,
@@ -155,6 +196,7 @@ impl Context {
         display_qty: Option<u64>,
         hidden: bool,
         stp: bool,
+        tag: Option<String>,
     ) -> PyResult<u64> {
         self.check()?;
         let side = parse_side(side)?;
@@ -185,6 +227,9 @@ impl Context {
         spec.stp = stp;
         let cl = self.cl();
         self.acts.push(PyAct::Submit(spec, cl));
+        if let Some(t) = tag {
+            self.order_tags.insert(cl, t);
+        }
         Ok(cl)
     }
 
@@ -315,6 +360,8 @@ impl PyAgent {
                 tags: Vec::new(),
                 tag_ids: HashMap::new(),
                 logs: PyList::empty(py).unbind(),
+                acct: None,
+                order_tags: HashMap::new(),
             },
         )?;
         let a = PyAgent { ctx: ctx.clone_ref(py), book, m, batch, err, dead: false };
