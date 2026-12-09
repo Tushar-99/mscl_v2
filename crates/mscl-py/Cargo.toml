@@ -18,6 +18,8 @@ mscl-profile.workspace = true
 mscl-kernel.workspace = true
 mscl-io.workspace = true
 mscl-data.workspace = true
+mscl-flow.workspace = true
+mscl-agents.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 pyo3 = { version = "0.30.1", features = ["extension-module"] }   # always an extension: never links libpython

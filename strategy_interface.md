@@ -224,6 +224,9 @@ Report: `reports/stage6_increment3.md`.
 | `on_session(state: SessionState)` | `state` is a string: `"closed"`, `"continuous"` or `"halted"` |
 | `LocalBookView` | `BookView`: `best`, `levels`, `orders_at` (MBO), `mid`, `session`, `last_trade`, `feed_seq`, `subscription` |
 | Batched delivery option | `add_strategy(..., batch=True)`: each packet goes to `on_packet(msgs)` after the whole packet is applied to the view |
+| Background from Python | **Stage 8 increment 3:** `Simulation.add_flow_background` (M0–M3), `add_background_agents` (L-B, L-C; before any strategy), `mscl_v2.scenario.closed_loop` (warm start from a real day, as `flow-sim`) and `scenario.replay` (M2) (`reports/stage8_increment3.md`) |
+| Reference strategies, metrics, run record (§11) | **Stage 8 increment 4:** `mscl_v2.strategies` (seven reference strategies), `mscl_v2.execution` (IS, slippage, spreads, markouts, fill probability, accounting series in Arrow), `mscl_v2.smoke`, `mscl_v2.reference`; `Simulation(record_bbo=True)` with `bbo_series()` / `trade_series()` for the evaluation mid (analysis only: no accessor of `Simulation` works from inside a callback, PF-6) (`reports/stage8_increment4.md`) |
+| Gymnasium adapter (§9) | **Stage 8 increment 5:** `mscl_v2.rl.MSCLEnv`: one run per episode on a fixed decision clock; `Splits(train, tune, test)` checked for C-01 at construction; phases `train` → `tune` → `test` move forward only (`env.begin`), test resets refused before `begin("test")`; the agent acts through a bridge strategy's `Context` (the firewall holds); factories for synthetic, M2 and M3 (+ agents) episodes; the episode is `env.episode` (`env.spec` is Gymnasium's) (`reports/stage8_increment5.md`) |
 | Latency profile and observation level as run parameters | Required arguments of `Simulation.add_strategy(strategy, latency, subscription)`, recorded by `Simulation.config()` |
 
 **Semantics that the sketch left open:**

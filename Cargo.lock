@@ -676,8 +676,10 @@ dependencies = [
 name = "mscl-py"
 version = "0.1.0"
 dependencies = [
+ "mscl-agents",
  "mscl-core",
  "mscl-data",
+ "mscl-flow",
  "mscl-io",
  "mscl-kernel",
  "mscl-profile",

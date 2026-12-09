@@ -4,9 +4,11 @@
 //! the real day (`flow-extract`).
 //!
 //! Usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params PARAMS.json --from T0 --to T1 --seed N [--run R]
-//!        [--agents AGENTS.json] --out STEM
+//!        [--agents AGENTS.json] [--hash] --out STEM
 //! `--agents`: the agent layers L-B (metaorder executors) and L-C (market makers) of `background_agents.md`, acting
 //! from T0 through the engine beside the background (`mscl_agents::AgentsConfig`); their statistics go to the summary.
+//! `--hash`: also keep the kernel's event-log hash (`log_sha256` in the summary), which a Python run built the same way
+//! (`mscl_v2.scenario.closed_loop`) must reproduce (Stage 8 increment 3, twin test).
 //! T0 / T1 in ns since midnight or as HH:MM. Writes STEM.{flow,orders,grid}.arrow and STEM.flow.json (exposure over
 //! T0…T1, model statistics, kernel and engine statistics, the parameter file's SHA-256).
 
@@ -17,7 +19,7 @@ use mscl_flow::m1::{M1Params, M1};
 use mscl_flow::observe::{FlowObserver, ObsConfig};
 use mscl_flow::tables::{write_summary, ArrowSink};
 use mscl_kernel::rng::{streams, Key};
-use mscl_kernel::{Sim, SimConfig};
+use mscl_kernel::{Fanout, HashRecorder, Recorder, Sim, SimConfig};
 use mscl_profile::Profile;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -44,7 +46,7 @@ fn main() {
     let need = |k: &str| opt(k).unwrap_or_else(|| panic!("missing {k}"));
     if a.len() < 2 {
         eprintln!(
-            "usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params P.json --from T0 --to T1 --seed N [--run R] [--agents A.json] --out STEM"
+            "usage: flow-sim DAY_DIR SYM --model m0|m1|m2|m3 --params P.json --from T0 --to T1 --seed N [--run R] [--agents A.json] [--hash] --out STEM"
         );
         std::process::exit(2);
     }
@@ -112,7 +114,14 @@ fn main() {
     });
     let cfg = ObsConfig { acc_from: t0, acc_to: t1, ..ObsConfig::default() };
     let obs = Rc::new(RefCell::new(FlowObserver::new(profile, cfg, ArrowSink::create(&stem).unwrap())));
-    sim.set_recorder(Box::new(obs.clone()));
+    let hash = a.iter().any(|x| x == "--hash").then(|| Rc::new(RefCell::new(HashRecorder::default())));
+    match &hash {
+        Some(h) => {
+            let recs: Vec<Box<dyn Recorder>> = vec![Box::new(obs.clone()), Box::new(h.clone())];
+            sim.set_recorder(Box::new(Fanout(recs)))
+        }
+        None => sim.set_recorder(Box::new(obs.clone())),
+    }
     sim.run_until(t1);
     sim.finish();
     sim.engine().check_invariants().unwrap();
@@ -134,6 +143,7 @@ fn main() {
         "agents": agents.as_ref().map(|a| a.summary()),
         "agents_config": agents_path.as_ref().map(|p| serde_json::json!({"path": p.display().to_string(), "sha256": sha(p)})),
         "seconds": t.elapsed().as_secs_f64(),
+        "log_sha256": hash.as_ref().map(|h| h.borrow().hex()),
     });
     summary.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     write_summary(&stem, &summary).unwrap();

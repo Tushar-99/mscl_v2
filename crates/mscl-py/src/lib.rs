@@ -42,6 +42,30 @@ fn json_arg(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<String> {
     py.import("json")?.getattr("dumps")?.call1((x,))?.extract()
 }
 
+/// A JSON argument given as a dict / list, its JSON text, or a path (str or `os.PathLike`) to a JSON file. Returns the
+/// text and the path when one was given.
+fn json_or_path(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<(String, Option<String>)> {
+    let path = if let Ok(s) = x.cast::<PyString>() {
+        let s = s.to_str()?;
+        (!s.trim_start().starts_with('{') && !s.trim_start().starts_with('[')).then(|| s.to_owned())
+    } else if x.hasattr("__fspath__")? {
+        Some(py.import("os")?.getattr("fspath")?.call1((x,))?.extract::<String>()?)
+    } else {
+        None
+    };
+    match path {
+        Some(p) => {
+            let text = std::fs::read_to_string(&p).map_err(|e| PyOSError::new_err(format!("{p}: {e}")))?;
+            Ok((text, Some(p)))
+        }
+        None => Ok((json_arg(py, x)?, None)),
+    }
+}
+
+fn to_py(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
+    Ok(py.import("json")?.getattr("loads")?.call1((v.to_string(),))?.unbind())
+}
+
 fn parse_subscription(s: &str) -> PyResult<Subscription> {
     let s = s.trim().to_ascii_lowercase();
     let parts: Vec<&str> = s.split(':').collect();
@@ -98,6 +122,50 @@ fn strategy_rng(py: Python<'_>, seed: u64, run: u64, owner: u32) -> PyResult<Py<
     Ok(npr.getattr("Generator")?.call1((bg,))?.unbind())
 }
 
+/// Best bid and best ask (price, displayed quantity), either side possibly empty.
+type Bbo = (Option<(Price, Qty)>, Option<(Price, Qty)>);
+
+/// The public BBO after every feed batch that changed it, and every trade print, at engine time (evaluation only:
+/// execution metrics need the true public mid at fill times and horizons; `Simulation(record_bbo=True)`).
+#[derive(Default)]
+struct BboRecorder {
+    ts: Vec<i64>,
+    bid: Vec<Option<i64>>,
+    ask: Vec<Option<i64>>,
+    bid_qty: Vec<u64>,
+    ask_qty: Vec<u64>,
+    tr_ts: Vec<i64>,
+    tr_px: Vec<i64>,
+    tr_qty: Vec<u64>,
+    tr_hidden: Vec<bool>,
+    last: Bbo,
+}
+
+impl Recorder for BboRecorder {
+    fn wants_md(&self) -> bool {
+        true
+    }
+    fn md_batch(&mut self, b: &mscl_kernel::Batch, book: &mscl_kernel::PublicBook) {
+        for m in b.trades.iter() {
+            if let mscl_kernel::MdMsg::Trade { price, qty, hidden, .. } = *m {
+                self.tr_ts.push(b.ts);
+                self.tr_px.push(price);
+                self.tr_qty.push(qty);
+                self.tr_hidden.push(hidden);
+            }
+        }
+        let now = (book.best(Side::Buy), book.best(Side::Sell));
+        if now != self.last || self.ts.is_empty() {
+            self.last = now;
+            self.ts.push(b.ts);
+            self.bid.push(now.0.map(|x| x.0));
+            self.ask.push(now.1.map(|x| x.0));
+            self.bid_qty.push(now.0.map_or(0, |x| x.1));
+            self.ask_qty.push(now.1.map_or(0, |x| x.1));
+        }
+    }
+}
+
 /// One simulation run. Prices are integers in 1e-4 currency units; times are ns since midnight (exchange clock).
 #[pyclass(unsendable, module = "mscl_v2._core", name = "Simulation")]
 pub struct Simulation {
@@ -119,6 +187,12 @@ pub struct Simulation {
     warm: bool,
     arrow: Option<Rc<RefCell<ArrowRecorder>>>,
     manifest: Option<serde_json::Value>,
+    /// (stream, sub-stream) pairs taken by backgrounds: two components must never share a random stream.
+    streams_used: Vec<(u64, u64)>,
+    /// Model statistics of each flow background, read on demand.
+    flow_stats: Vec<Box<dyn Fn() -> serde_json::Value>>,
+    agents: Option<mscl_agents::Installed>,
+    bbo: Option<Rc<RefCell<BboRecorder>>>,
 }
 
 impl Simulation {
@@ -166,6 +240,9 @@ impl Simulation {
             let a = Rc::new(RefCell::new(au));
             self.audit = Some(a.clone());
             recs.push(Box::new(a));
+        }
+        if let Some(b) = &self.bbo {
+            recs.push(Box::new(b.clone()));
         }
         if !recs.is_empty() {
             self.sim.set_recorder(Box::new(Fanout(recs)));
@@ -252,6 +329,17 @@ impl Simulation {
         Ok(())
     }
 
+    /// Fails if a (stream, sub-stream) pair is already taken. Pairs are taken by `streams_used.extend` once the
+    /// component is built, so a failed call takes nothing.
+    fn check_streams(&self, pairs: &[(u64, u64)]) -> PyResult<()> {
+        if let Some(p) = pairs.iter().find(|p| self.streams_used.contains(p)) {
+            return Err(value_err(format!(
+                "random stream {p:?} is already used by another background component; give a different `component`"
+            )));
+        }
+        Ok(())
+    }
+
     fn add_agent_box(&mut self, agent: Box<dyn mscl_kernel::Agent>, lat: LatencyProfile, sub: Subscription) -> OwnerId {
         let owner = self.sim.add_agent(agent, AgentCfg { latency: lat, sub });
         self.subs.push((owner, sub));
@@ -263,8 +351,10 @@ impl Simulation {
 impl Simulation {
     /// `profile`: None / "nasdaq_equity" or a JSON market profile. `hash=True` keeps a SHA-256 of the full event
     /// log (determinism checks). `audit=True` records the expected view of every subscriber (tests only).
+    /// `record_bbo=True` keeps the public BBO and trade prints for evaluation after the run (`bbo_series`,
+    /// `trade_series`); it does not change the run.
     #[new]
-    #[pyo3(signature = (profile=None, seed=0, run=0, start_ns=34_200_000_000_000, first_order_id=1, hash=false, audit=false, out_dir=None))]
+    #[pyo3(signature = (profile=None, seed=0, run=0, start_ns=34_200_000_000_000, first_order_id=1, hash=false, audit=false, out_dir=None, record_bbo=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         profile: Option<&str>,
@@ -275,6 +365,7 @@ impl Simulation {
         hash: bool,
         audit: bool,
         out_dir: Option<PathBuf>,
+        record_bbo: bool,
     ) -> PyResult<Self> {
         let profile = match profile.map(str::trim) {
             None | Some("nasdaq_equity") => Profile::nasdaq_equity(),
@@ -304,6 +395,10 @@ impl Simulation {
             warm: false,
             arrow: None,
             manifest: None,
+            streams_used: Vec::new(),
+            flow_stats: Vec::new(),
+            agents: None,
+            bbo: record_bbo.then(|| Rc::new(RefCell::new(BboRecorder::default()))),
         })
     }
 
@@ -359,6 +454,9 @@ impl Simulation {
         if rate_per_s <= 0.0 || center_price <= 0 {
             return Err(value_err("rate and center price must be positive"));
         }
+        let pairs = [(streams::LA_ARRIVALS, component), (streams::LA_MARKS, component)];
+        self.check_streams(&pairs)?;
+        self.streams_used.extend_from_slice(&pairs);
         let k = self.sim.key();
         let nz = PoissonNoise::new(
             k.stream(streams::LA_ARRIVALS, component),
@@ -372,6 +470,131 @@ impl Simulation {
             "component": component, "note": "test traffic, not calibrated",
         }));
         Ok(i)
+    }
+
+    /// Calibrated background order flow (`mscl-flow`, Stage 7). `model`: "m0", "m1", "m2" or "m3"; M2 and M3 are the
+    /// M1 generator with the at-best hazard and excitation blocks, and the name must match the blocks present (as in
+    /// `flow-sim`). `params`: the parameter object, its JSON text, or the path of the calibration's JSON file.
+    /// Random streams: arrivals `LA_ARRIVALS` sub-stream c, marks `LA_MARKS` 5c … 5c + 4 for `component` c, so that
+    /// component 0 reproduces `flow-sim`. Returns the background's index. With a warm start from a real day
+    /// (`add_itch_replay(path, warm_until_ns=t0, end_ns=t0 - 1)`) the background takes over the real book at t0.
+    #[pyo3(signature = (model, params, component=0))]
+    fn add_flow_background(
+        &mut self,
+        py: Python<'_>,
+        model: &str,
+        params: &Bound<'_, PyAny>,
+        component: u64,
+    ) -> PyResult<usize> {
+        use mscl_flow::m0::{M0Params, M0};
+        use mscl_flow::m1::{M1Params, M1};
+        self.before_start()?;
+        let (text, path) = json_or_path(py, params)?;
+        let c = component;
+        let marks: Vec<(u64, u64)> = (0..5).map(|j| (streams::LA_MARKS, 5 * c + j)).collect();
+        let mut pairs = vec![(streams::LA_ARRIVALS, c)];
+        pairs.extend(if model == "m0" { &marks[..1] } else { &marks[..] });
+        self.check_streams(&pairs)?;
+        let k = self.sim.key();
+        let (bg, stats): (Box<dyn mscl_kernel::Background>, Box<dyn Fn() -> serde_json::Value>) = match model {
+            "m0" => {
+                let p: M0Params = serde_json::from_str(&text).map_err(value_err)?;
+                let g = M0::new(p, k.stream(streams::LA_ARRIVALS, c), k.stream(streams::LA_MARKS, 5 * c))
+                    .map_err(value_err)?;
+                let s = g.stats.clone();
+                (Box::new(g), Box::new(move || serde_json::to_value(&*s.borrow()).unwrap()))
+            }
+            "m1" | "m2" | "m3" => {
+                let p: M1Params = serde_json::from_str(&text).map_err(value_err)?;
+                let blocks = (p.cancel.best.is_some(), p.hawkes.is_some());
+                let expect = match model {
+                    "m1" => (false, false),
+                    "m2" => (true, false),
+                    _ => (true, true),
+                };
+                if blocks != expect {
+                    return Err(value_err(format!(
+                        "model {model:?} but the parameters have (at-best hazard, excitation) = {blocks:?}"
+                    )));
+                }
+                let m = |j: u64| k.stream(streams::LA_MARKS, 5 * c + j);
+                let g =
+                    M1::new(p, self.profile.clone(), k.stream(streams::LA_ARRIVALS, c), m(0), m(1), m(2), [m(3), m(4)])
+                        .map_err(value_err)?;
+                let s = g.stats.clone();
+                (Box::new(g), Box::new(move || serde_json::to_value(&*s.borrow()).unwrap()))
+            }
+            m => return Err(value_err(format!("unknown background model {m:?} (m0, m1, m2, m3)"))),
+        };
+        let i = self.sim.add_background(bg);
+        self.streams_used.extend_from_slice(&pairs);
+        self.flow_stats.push(stats);
+        self.components.push(json!({
+            "kind": "flow_background", "model": model, "component": component,
+            "params_sha256": manifest::sha256_bytes(text.as_bytes()), "params_path": path,
+        }));
+        Ok(i)
+    }
+
+    /// Agent layers L-B (metaorder executors) and L-C (market makers) of `background_agents.md`, as
+    /// `flow-sim --agents`: the `AgentsConfig` object, its JSON text or a path. Must come before any strategy or test
+    /// agent: the agents then hold the first owner ids, and their random streams (which follow the owner id) are the
+    /// same whether or not strategies are attached, so paired runs with and without a strategy share the same
+    /// background. Returns the agents' owner ids.
+    fn add_background_agents(&mut self, py: Python<'_>, config: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
+        self.before_start()?;
+        if self.sim.n_agents() > 0 {
+            return Err(PyRuntimeError::new_err(
+                "add_background_agents must come before any strategy or test agent (owner ids and random streams)",
+            ));
+        }
+        let (text, path) = json_or_path(py, config)?;
+        let c: mscl_agents::AgentsConfig = serde_json::from_str(&text).map_err(value_err)?;
+        let inst = mscl_agents::install(&c, &mut self.sim).map_err(value_err)?;
+        let owners: Vec<u32> = (1..=self.sim.n_agents() as u32).collect();
+        self.agents = Some(inst);
+        self.components.push(json!({
+            "kind": "background_agents", "owners": owners, "sha256": manifest::sha256_bytes(text.as_bytes()),
+            "path": path,
+        }));
+        Ok(owners)
+    }
+
+    /// Public BBO after every change (engine time): dict of lists `ts`, `bid`, `ask` (None when the side is empty),
+    /// `bid_qty`, `ask_qty`. Requires `record_bbo=True`; evaluation only (not available to strategies during the run).
+    fn bbo_series(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let b = self.bbo.as_ref().ok_or_else(|| PyRuntimeError::new_err("created without record_bbo=True"))?;
+        let b = b.borrow();
+        let d = PyDict::new(py);
+        d.set_item("ts", &b.ts)?;
+        d.set_item("bid", &b.bid)?;
+        d.set_item("ask", &b.ask)?;
+        d.set_item("bid_qty", &b.bid_qty)?;
+        d.set_item("ask_qty", &b.ask_qty)?;
+        Ok(d.into_any().unbind())
+    }
+
+    /// Every trade print (engine time): dict of lists `ts`, `price`, `qty`, `hidden`. Requires `record_bbo=True`.
+    fn trade_series(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let b = self.bbo.as_ref().ok_or_else(|| PyRuntimeError::new_err("created without record_bbo=True"))?;
+        let b = b.borrow();
+        let d = PyDict::new(py);
+        d.set_item("ts", &b.tr_ts)?;
+        d.set_item("price", &b.tr_px)?;
+        d.set_item("qty", &b.tr_qty)?;
+        d.set_item("hidden", &b.tr_hidden)?;
+        Ok(d.into_any().unbind())
+    }
+
+    /// Model statistics of each flow background (`add_flow_background`), as JSON objects.
+    fn background_stats(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let v: Vec<serde_json::Value> = self.flow_stats.iter().map(|f| f()).collect();
+        to_py(py, &serde_json::Value::Array(v))
+    }
+
+    /// Statistics of the background agents (market makers, metaorders, probes); None without agents.
+    fn agents_summary(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        self.agents.as_ref().map(|a| to_py(py, &a.summary())).transpose()
     }
 
     /// Rust test agents: "chaos" (random actions, self-checking) or "twin_quoter" (the Rust twin of
@@ -562,11 +785,14 @@ impl Simulation {
             d.set_item("side", if f.side == Side::Buy { "B" } else { "S" })?;
             d.set_item("price", f.price)?;
             d.set_item("qty", f.qty)?;
-            d.set_item("liquidity", match f.liq {
-                Liquidity::Add => "add",
-                Liquidity::HiddenAdd => "hidden_add",
-                Liquidity::Remove => "remove",
-            })?;
+            d.set_item(
+                "liquidity",
+                match f.liq {
+                    Liquidity::Add => "add",
+                    Liquidity::HiddenAdd => "hidden_add",
+                    Liquidity::Remove => "remove",
+                },
+            )?;
             d.set_item("fee", f.fee_milli as f64 / 1000.0)?;
             out.append(d)?;
         }

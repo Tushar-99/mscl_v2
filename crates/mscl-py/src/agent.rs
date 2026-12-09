@@ -8,8 +8,8 @@
 
 use crate::account::{Order, Position};
 use crate::objects::{parse_side, session_str, ExecReport, MarketData, TradePrint};
-use mscl_kernel::account::Account;
 use mscl_core::*;
+use mscl_kernel::account::Account;
 use mscl_kernel::testkit::{digest_hash, digest_local};
 use mscl_kernel::{Agent, ClOrdId, Ctx, ExecReport as KReport, LocalBook, MdMsg, OrderSpec, Subscription};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};

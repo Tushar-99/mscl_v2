@@ -1,4 +1,4 @@
-"""Information firewall through the Python path (PF-1…PF-5, reports/stage8_increment2.md).
+"""Information firewall through the Python path (PF-1…PF-5, reports/stage8_increment2.md; PF-6, increment 4).
 
 Python probe strategies (MBO, MBP-5, L1) act on what they see and record every input: local time, feed sequence,
 message, and their book view at each decision. Each run is repeated with engine-only information perturbed (T-19).
@@ -288,3 +288,31 @@ def test_pf5_t16_python_strategy_order_equals_background_order(tmp_path):
     na, nb = normalised(ev_a, owner), normalised(ev_b, owner)
     assert len(na) == len(nb) > 10_000
     assert first_diff(na, nb) is None, first_diff(na, nb)
+
+
+def test_pf6_the_simulation_is_unreachable_from_inside_a_callback():
+    """A strategy holding a reference to its `Simulation` cannot read run state (true BBO, other accounts, stats)
+    while the run is in progress: every accessor raises while `run_until` holds the simulation."""
+    sim = m.Simulation(seed=2, record_bbo=True)
+    sim.add_noise_background(1000, CENTER)
+    seen = {}
+
+    class Peek:
+        def on_start(self, ctx):
+            ctx.set_timer(SEC, "peek")
+
+        def on_timer(self, t, tag):
+            for name, args in [("bbo_series", ()), ("trade_series", ()), ("stats", ()), ("log_hash", ()),
+                               ("background_stats", ()), ("fills", (1,)), ("account", (1,)), ("orders", (1,)),
+                               ("strategy_log", (1,))]:
+                try:
+                    getattr(sim, name)(*args)
+                    seen[name] = "allowed"
+                except RuntimeError as e:
+                    seen[name] = str(e)
+
+    sim.add_strategy(Peek(), "colo_typical", "l1")
+    sim.run_for(3 * SEC)
+    assert len(seen) == 9
+    assert all("borrowed" in v for v in seen.values()), seen
+    assert len(sim.bbo_series()["ts"]) > 0  # available again after the run returns
