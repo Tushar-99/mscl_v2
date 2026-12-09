@@ -224,7 +224,9 @@ fn publisher_matches_engine(sim: &Sim, orders: bool) {
         if orders {
             for (p, _, _) in &want {
                 for (id, q) in pb.orders_at(side, *p) {
-                    let n = eb.node(eb.get(id).expect("published order is resting"));
+                    // the feed carries public ids (a keyed permutation of the engine's)
+                    let eid = sim.publisher().public_ids().unmap(id);
+                    let n = eb.node(eb.get(eid).expect("published order is resting"));
                     assert_eq!((n.disp, n.price, n.side), (q, *p, side), "order {id}");
                 }
             }
@@ -554,16 +556,11 @@ fn k07_cancel_fill_race_exact_sequence() {
     sim.add_script(vec![buy(1, T0 + 35_000, 60), buy(2, T0 + 38_000, 40)]);
     sim.run_until(T0 + SEC);
     let l = log.borrow();
+    let id = sim.publisher().public_ids().map(1000); // reports carry the public id of engine id 1000
     let want = vec![
-        (T0 + 17_000, Report::Ack { cl: 1, id: 1000 }),
-        (
-            T0 + 42_000,
-            Report::Fill { cl: 1, id: 1000, trade: 1, price: CENTER, qty: 60, leaves: 40, liq: Liquidity::Add },
-        ),
-        (
-            T0 + 45_000,
-            Report::Fill { cl: 1, id: 1000, trade: 2, price: CENTER, qty: 40, leaves: 0, liq: Liquidity::Add },
-        ),
+        (T0 + 17_000, Report::Ack { cl: 1, id }),
+        (T0 + 42_000, Report::Fill { cl: 1, id, trade: 1, price: CENTER, qty: 60, leaves: 40, liq: Liquidity::Add }),
+        (T0 + 45_000, Report::Fill { cl: 1, id, trade: 2, price: CENTER, qty: 40, leaves: 0, liq: Liquidity::Add }),
         (T0 + 47_000, Report::CancelReject { cl: 1, reason: CancelRejectReason::TooLate, new_cl: None }),
         (T0 + 47_000, Report::CancelReject { cl: 424_242, reason: CancelRejectReason::Unknown, new_cl: None }),
     ];

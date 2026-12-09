@@ -5,6 +5,9 @@
 //!   outputs and their SHA-256;
 //! * `read`: decoders back to the kernel's types, and `verify_log`, which replays the logged arrivals through the
 //!   engine and compares the result with the logged events.
+//!
+//! Order ids: `arrivals` and `events` hold engine ids; `reports` holds what each strategy received, with public ids
+//! (`mscl_md::PublicIds`, a keyed permutation of engine ids; `Sim::publisher().public_ids()` converts).
 
 pub mod manifest;
 pub mod names;

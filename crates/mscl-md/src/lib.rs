@@ -11,6 +11,9 @@
 //!     `every_ns` (the kernel schedules the snapshots).
 //! * **Firewall by construction.** This crate depends on `mscl-core` only. Its `PublicBook` is rebuilt from public
 //!   events, so nothing here can expose hidden orders, owners or the engine's internal state.
+//! * **Public order ids.** The engine numbers orders with one counter shared by every participant, hidden orders
+//!   included; gaps between ids would tell a subscriber how many orders it did not see. Everything published carries
+//!   a keyed pseudo-random permutation of the engine id instead (`PublicIds`; Stage 8 increment 2).
 //! * **Subscriber side.** `LocalBook` is what a strategy sees: the same reconstruction, applied to the messages
 //!   delivered to it after its feed latency.
 
@@ -311,9 +314,108 @@ impl Batch {
     }
 }
 
+/// Order ids as subscribers see them: a keyed pseudo-random permutation of the engine's ids below `SEED_ID_BASE`
+/// (8-round Feistel network on 62 bits, cycle-walked so that 0 is never produced); seed ids and 0 are unchanged.
+///
+/// Why: the engine numbers every order from one counter (backgrounds and strategies, hidden orders included), so the
+/// difference between two published ids would count the orders a subscriber never saw, hidden ones among them (found
+/// by the T-19 audit). A real venue numbers orders across thousands of symbols, so one symbol's gaps carry next to
+/// no information; the permutation removes it entirely. Ids remain unique and stable for the life of an order;
+/// queue order is the feed arrival order, not the id. Without a key (`PublicIds::default()`) ids are unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PublicIds {
+    key: Option<[u64; 2]>,
+}
+
+const ID_BITS: u32 = 62;
+const HALF: u32 = ID_BITS / 2;
+const HALF_MASK: u64 = (1 << HALF) - 1;
+const ROUNDS: u64 = 8;
+
+fn mix64(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+impl PublicIds {
+    pub fn keyed(key: [u64; 2]) -> Self {
+        PublicIds { key: Some(key) }
+    }
+
+    pub fn is_keyed(&self) -> bool {
+        self.key.is_some()
+    }
+
+    fn round(k: [u64; 2], r: u64, x: u64) -> u64 {
+        mix64(x ^ k[(r & 1) as usize].rotate_left(8 * r as u32) ^ r.wrapping_mul(0x9e37_79b9_7f4a_7c15)) & HALF_MASK
+    }
+
+    fn forward(k: [u64; 2], x: u64) -> u64 {
+        let (mut l, mut r) = (x >> HALF, x & HALF_MASK);
+        for i in 0..ROUNDS {
+            (l, r) = (r, l ^ Self::round(k, i, r));
+        }
+        (l << HALF) | r
+    }
+
+    fn backward(k: [u64; 2], y: u64) -> u64 {
+        let (mut l, mut r) = (y >> HALF, y & HALF_MASK);
+        for i in (0..ROUNDS).rev() {
+            (l, r) = (r ^ Self::round(k, i, l), l);
+        }
+        (l << HALF) | r
+    }
+
+    /// Engine id → public id.
+    pub fn map(&self, id: OrderId) -> OrderId {
+        match self.key {
+            Some(k) if id != 0 && id < SEED_ID_BASE => {
+                let mut y = Self::forward(k, id);
+                while y == 0 {
+                    y = Self::forward(k, y);
+                }
+                y
+            }
+            _ => id,
+        }
+    }
+
+    /// Public id → engine id (analysis and tests; strategies have no key).
+    pub fn unmap(&self, id: OrderId) -> OrderId {
+        match self.key {
+            Some(k) if id != 0 && id < SEED_ID_BASE => {
+                let mut x = Self::backward(k, id);
+                while x == 0 {
+                    x = Self::backward(k, x);
+                }
+                x
+            }
+            _ => id,
+        }
+    }
+
+    /// The same message with public ids.
+    pub fn apply(&self, m: MdMsg) -> MdMsg {
+        if self.key.is_none() {
+            return m;
+        }
+        match m {
+            MdMsg::Add { id, side, price, qty } => MdMsg::Add { id: self.map(id), side, price, qty },
+            MdMsg::Execute { id, side, price, qty, trade } => {
+                MdMsg::Execute { id: self.map(id), side, price, qty, trade }
+            }
+            MdMsg::Reduce { id, side, price, qty } => MdMsg::Reduce { id: self.map(id), side, price, qty },
+            MdMsg::Delete { id, side, price } => MdMsg::Delete { id: self.map(id), side, price },
+            m => m,
+        }
+    }
+}
+
 /// Builds the feed from engine batches.
 #[derive(Default)]
 pub struct Publisher {
+    ids: PublicIds,
     book: PublicBook,
     /// Registered MBP depths with the last published window per side.
     mbp: Vec<(u16, [Vec<LevelQ>; 2])>,
@@ -325,6 +427,16 @@ pub struct Publisher {
 impl Publisher {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Publish public order ids (`PublicIds`) from now on; set before the first batch.
+    pub fn set_public_ids(&mut self, ids: PublicIds) {
+        assert_eq!(self.next_id, 0, "public ids must be set before the first batch");
+        self.ids = ids;
+    }
+
+    pub fn public_ids(&self) -> PublicIds {
+        self.ids
     }
 
     /// Make sure batches carry lists for this subscription.
@@ -357,7 +469,7 @@ impl Publisher {
             if let Event::MdExecute { side, price, qty, trade, .. } = e.ev {
                 trades.push(MdMsg::Trade { side, price, qty, trade, hidden: false });
             }
-            if let Some(m) = mbo_of(&e.ev) {
+            if let Some(m) = mbo_of(&e.ev).map(|m| self.ids.apply(m)) {
                 if matches!(m, MdMsg::Trade { .. } | MdMsg::Session { .. }) {
                     trades.push(m.clone());
                 }
@@ -652,5 +764,41 @@ mod tests {
         let mut p = Publisher::new();
         assert!(p.publish(1, &[env(Event::Ack { id: 1, owner: 1 })]).is_none());
         assert_eq!(p.batches(), 0);
+    }
+
+    /// Public ids: a bijection on [1, 2^62) with an exact inverse; 0 and seed ids unchanged; no key = identity;
+    /// consecutive engine ids give unrelated public ids (no order, no gaps to count).
+    #[test]
+    fn public_ids_are_a_keyed_permutation() {
+        let p = PublicIds::keyed([0x1234_5678_9abc_def0, 0x0fed_cba9_8765_4321]);
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut up = 0;
+        let mut prev = 0;
+        for id in 1..200_000u64 {
+            let y = p.map(id);
+            assert!(y != 0 && y < SEED_ID_BASE);
+            assert_eq!(p.unmap(y), id);
+            assert!(seen.insert(y), "collision at {id}");
+            up += (y > prev) as u32;
+            prev = y;
+        }
+        let frac = up as f64 / 199_999.0;
+        assert!((frac - 0.5).abs() < 0.01, "public ids are ordered: {frac}");
+        // nearby engine ids (an id shifted by a few hidden orders) give unrelated public ids: |difference| < 2^40
+        // has probability 2^-21 for unrelated values, so ~0.1 expected here
+        for k in [1, 37, 1_000] {
+            let close = (1..200_000u64).filter(|&n| p.map(n).abs_diff(p.map(n + k)) < 1 << 40).count();
+            assert!(close <= 3, "shift {k}: {close} close pairs");
+        }
+        for id in [SEED_ID_BASE - 1, 1 << 61, 7] {
+            assert_eq!(p.unmap(p.map(id)), id);
+        }
+        assert_eq!(p.map(0), 0);
+        assert_eq!(p.map(SEED_ID_BASE + 5), SEED_ID_BASE + 5);
+        assert_eq!(PublicIds::default().map(42), 42);
+        assert_ne!(PublicIds::keyed([1, 2]).map(42), PublicIds::keyed([1, 3]).map(42));
+        // messages: only the id changes
+        let m = MdMsg::Execute { id: 9, side: Side::Buy, price: 100, qty: 5, trade: 3 };
+        assert_eq!(p.apply(m), MdMsg::Execute { id: p.map(9), side: Side::Buy, price: 100, qty: 5, trade: 3 });
     }
 }

@@ -31,6 +31,8 @@ pub mod streams {
     pub const LAT_FEED: u64 = 9;
     /// Strategy computation delay; sub-stream = owner (addition to the registry, increment 2).
     pub const LAT_COMPUTE: u64 = 10;
+    /// Key of the public order-id permutation (`mscl_md::PublicIds`; one block, Stage 8 increment 2).
+    pub const ORDER_IDS: u64 = 11;
     /// Strategy k's own stream is `STRATEGY_BASE + k`.
     pub const STRATEGY_BASE: u64 = 100;
 }

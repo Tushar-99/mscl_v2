@@ -94,6 +94,20 @@ data subscriptions.
 * **Leak canaries.** Hidden orders with distinctive sizes are planted in test runs. Any appearance of those sizes in
   strategy logs fails the test.
 
+**Implemented (Stage 8 increment 2, 9 Dec 2026; `reports/stage8_increment2.md`).**
+* *Perturbation audit* (`crates/mscl-kernel/tests/firewall.rs`, `python/tests/test_firewall.py`): probed strategies
+  (Rust and Python; MBO, MBP-5 and L1; three latency profiles) record every input with its local time and feed
+  sequence. Each run is repeated with engine-only information perturbed, and the inputs and actions are compared:
+  * hidden canary orders and a participant that only listens: identical;
+  * another participant whose hidden orders take engine order ids: identical up to a renaming of order ids, and the
+    renaming does not encode the number of hidden orders.
+* *Canaries* sit beyond a price band behind a displayed order that can never trade (`firewall.rs`, `setting()`), so
+  by construction they never trade nor become the best price. Background models read the true book (AS-05); a
+  canary that became the best price would legitimately change the visible flow.
+* *Future information*: orders injected from t* on change nothing a strategy receives or does before t*.
+* Two leaks were found and fixed: the report sequence number was the engine's global event counter, and order ids came
+  from one counter shared by all participants, hidden orders included (§5, Identifiers).
+
 ## 5. Execution reports and races (X-03, X-05)
 
 | Report | Fields |
@@ -108,10 +122,21 @@ data subscriptions.
 
 **Identifiers (implemented, Stage 6 increment 2).**
 * A strategy names its orders with client order ids (`cl_ord_id`), allocated by `Context`.
-* The kernel assigns the exchange order id when the message reaches the engine, from one global counter shared by
-  all participants, as Nasdaq does with order reference numbers. The `Ack` reports it.
-* The exchange id is the id that appears on the MBO feed, so a strategy can find its own orders there, and the ids
-  of other orders reveal nothing about their owners.
+* The kernel assigns the engine order id when the message reaches the engine, from one counter shared by all
+  participants, hidden orders included.
+* **Public ids (Stage 8 increment 2).** Everything a strategy receives carries the *public* id: the MBO feed, Glimpse
+  snapshots and execution reports. The public id is a keyed pseudo-random permutation of the engine id
+  (`mscl_md::PublicIds`; key from RNG stream `ORDER_IDS`). It is unique and fixed for the life of an order. The
+  differences between engine ids would count the orders the strategy never saw; public ids carry no such count.
+  A real venue numbers orders across thousands of symbols, so the gaps in one symbol's ids carry little
+  information. Queue order is the feed arrival order, not the id.
+* The `Ack` reports the public id. It is the id that appears on the MBO feed, so a strategy can find its own orders
+  there, and the ids of other orders reveal nothing about their owners.
+* The run record's `events` table keeps engine ids; `reports` holds what the strategy received (public ids).
+  `Simulation.public_order_id` / `engine_order_id` convert (analysis only).
+* `ExecReport.seq` counts the reports of the strategy's own order-entry session (1, 2, …; 0 for local risk
+  rejects). Until increment 2 it was the engine's global event sequence, which counted hidden events between two
+  reports.
 * A replace creates a new exchange id (new priority).
 * `PENDING` as a cancel-reject reason is not used. Order entry is a FIFO session, so a cancel always reaches the
   engine after the order it cancels (`queue_dynamics_and_execution.md` §5.5).
@@ -205,7 +230,8 @@ Report: `reports/stage6_increment3.md`.
 * **One trade stream.** Every execution reaches `on_trade` exactly once, at every subscription level. On an MBO
   feed, a displayed execution also reaches `on_market_data` (`kind="execute"`) as a book change.
 * **Client ids.** `submit` and `replace` return client order ids immediately. Exchange ids arrive with the ack
-  (`ExecReport.order_id`, `new_order_id`).
+  (`ExecReport.order_id`, `new_order_id`). They are public ids (§5; Stage 8 increment 2):
+  `Simulation.public_order_id` / `engine_order_id` convert to and from the event log's engine ids, for analysis.
 * **Errors.** An exception in a callback stops the run; `Simulation.run_until` raises it.
 * **Determinism.** A Python strategy is reproducible when it draws randomness only from `ctx.rng` and reads time
   only from `ctx.now_ns`. It must also not depend on the iteration order of sets of strings, unless

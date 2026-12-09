@@ -37,7 +37,7 @@ use latency::{Latency, LatencyProfile, ACK, CANCEL, COMPUTE, ENTRY, FEED};
 use mscl_book::Book;
 use mscl_core::*;
 use mscl_engine::{Engine, ReplayMsg};
-pub use mscl_md::{Batch, LocalBook, MdMsg, PublicBook, Publisher, Subscription};
+pub use mscl_md::{Batch, LocalBook, MdMsg, PublicBook, PublicIds, Publisher, Subscription};
 use mscl_profile::Profile;
 use rng::{streams, Key, Stream};
 use rustc_hash::FxHashMap;
@@ -219,6 +219,9 @@ pub enum Report {
 pub struct ExecReport {
     /// Engine time of the event (the agent receives it later, after the ack latency).
     pub engine_ts: TsNs,
+    /// Sequence number on the strategy's own order-entry session (1, 2, … per strategy, like an OUCH session), not
+    /// the engine's global event sequence, which would reveal how many events, hidden ones included, happened
+    /// between two reports (found by the T-19 audit). 0 for local risk rejects.
     pub seq: Seq,
     pub r: Report,
 }
@@ -340,6 +343,7 @@ struct Slot {
     out: Vec<Cmd>,
     stats: AgentStats,
     acct: Rc<RefCell<Account>>,
+    rep_seq: Seq,
 }
 
 impl Slot {
@@ -697,11 +701,15 @@ pub struct Sim {
 impl Sim {
     pub fn new(profile: Profile, cfg: SimConfig) -> Self {
         assert!(cfg.first_order_id > 0 && cfg.first_order_id < SEED_ID_BASE);
+        let key = Key::new(cfg.seed, cfg.run);
+        let mut publisher = Publisher::new();
+        let b = key.block(rng::streams::ORDER_IDS, 0, 0);
+        publisher.set_public_ids(PublicIds::keyed([b[0], b[1]]));
         Sim {
             engine: Engine::new(profile),
-            publisher: Publisher::new(),
+            publisher,
             publish: false,
-            key: Key::new(cfg.seed, cfg.run),
+            key,
             q: BinaryHeap::new(),
             now: cfg.start_ns,
             started: false,
@@ -770,6 +778,7 @@ impl Sim {
             out: Vec::new(),
             stats: AgentStats::default(),
             acct: Rc::new(RefCell::new(Account::new(FeeSchedule::default(), RiskLimits::default()))),
+            rep_seq: 0,
         });
         owner
     }
@@ -1262,6 +1271,7 @@ impl Sim {
     }
 
     fn route_reports(&mut self, pending: Option<Pending>) {
+        let pid = self.publisher.public_ids();
         let mut per: Vec<(usize, Vec<ExecReport>)> = Vec::new();
         for e in &self.evbuf {
             let owner = match e.ev {
@@ -1278,27 +1288,32 @@ impl Sim {
                 continue;
             }
             let i = owner as usize - 1;
+            self.agents[i].rep_seq += 1;
             let sl = &self.agents[i];
             let req = pending.filter(|p| p.agent == i);
             let fb = req.map(|p| p.cl);
+            // reports carry the public id, as on the feed (`PublicIds`)
+            let p = |id| pid.map(id);
             let r = match e.ev {
-                Event::Ack { id, .. } => Report::Ack { cl: sl.cl_for(id, None), id },
+                Event::Ack { id, .. } => Report::Ack { cl: sl.cl_for(id, None), id: p(id) },
                 Event::Reject { id, reason, .. } => Report::Reject { cl: sl.cl_for(id, fb), reason },
                 Event::Fill { id, trade, price, qty, leaves, liq, .. } => {
-                    Report::Fill { cl: sl.cl_for(id, None), id, trade, price, qty, leaves, liq }
+                    Report::Fill { cl: sl.cl_for(id, None), id: p(id), trade, price, qty, leaves, liq }
                 }
-                Event::CancelAck { id, qty, .. } => Report::CancelAck { cl: sl.cl_for(id, None), id, qty },
+                Event::CancelAck { id, qty, .. } => Report::CancelAck { cl: sl.cl_for(id, None), id: p(id), qty },
                 Event::CancelReject { id, reason, .. } => {
                     let cl = if id == 0 { fb.unwrap_or(0) } else { sl.cl_for(id, fb) };
                     Report::CancelReject { cl, reason, new_cl: req.and_then(|p| p.replace_cl) }
                 }
                 Event::ReplaceAck { id, new_id, .. } => {
-                    Report::ReplaceAck { cl: sl.cl_for(id, None), new_cl: sl.cl_for(new_id, None), new_id }
+                    Report::ReplaceAck { cl: sl.cl_for(id, None), new_cl: sl.cl_for(new_id, None), new_id: p(new_id) }
                 }
-                Event::Expired { id, qty, reason, .. } => Report::Expired { cl: sl.cl_for(id, None), id, qty, reason },
+                Event::Expired { id, qty, reason, .. } => {
+                    Report::Expired { cl: sl.cl_for(id, None), id: p(id), qty, reason }
+                }
                 _ => unreachable!(),
             };
-            let rep = ExecReport { engine_ts: e.ts, seq: e.seq, r };
+            let rep = ExecReport { engine_ts: e.ts, seq: sl.rep_seq, r };
             match per.iter_mut().find(|(a, _)| *a == i) {
                 Some((_, v)) => v.push(rep),
                 None => per.push((i, vec![rep])),

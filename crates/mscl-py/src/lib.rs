@@ -522,6 +522,17 @@ impl Simulation {
         self.hash.as_ref().map(|h| h.borrow().hex())
     }
 
+    /// The public id (as on the feed and in execution reports) of an engine order id: a keyed permutation, so that
+    /// ids do not count the orders a strategy never saw (`mscl_md::PublicIds`). Analysis only; strategies get no key.
+    fn public_order_id(&self, engine_id: u64) -> u64 {
+        self.sim.publisher().public_ids().map(engine_id)
+    }
+
+    /// Inverse of `public_order_id`: the engine id (as in the run record's events table) of a public id.
+    fn engine_order_id(&self, public_id: u64) -> u64 {
+        self.sim.publisher().public_ids().unmap(public_id)
+    }
+
     /// Account summary of a strategy (any agent owner): position, cash, fees, realised P&L, fills, blocked actions.
     fn account(&self, py: Python<'_>, owner: u32) -> PyResult<Py<PyAny>> {
         self.check_owner(owner)?;

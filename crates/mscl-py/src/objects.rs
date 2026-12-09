@@ -228,12 +228,13 @@ pub struct ExecReport {
     kind: &'static str,
     #[pyo3(get)]
     cl_ord_id: u64,
-    /// Exchange order id (as on the MBO feed); None for rejects.
+    /// Public exchange order id (as on the MBO feed: a keyed permutation of the engine id); None for rejects.
     #[pyo3(get)]
     order_id: Option<u64>,
     /// Engine time of the event; the strategy receives it later (ack latency).
     #[pyo3(get)]
     engine_ts: i64,
+    /// Sequence number on the strategy's own order-entry session (1, 2, …); 0 for local risk rejects.
     #[pyo3(get)]
     seq: u64,
     #[pyo3(get)]

@@ -244,13 +244,15 @@ def test_p07_cancel_fill_race_exact_sequence():
     sim.add_strategy(p, lat, "l1")
     sim.add_script([buy(1, T0 + 35_000, 60), buy(2, T0 + 38_000, 40)])
     sim.run_until(T0 + SEC)
+    oid = sim.public_order_id(1000)  # reports carry the public id of engine id 1000
+    assert oid != 1000 and sim.engine_order_id(oid) == 1000
     assert p.log == [
         (T0 + 14_000, "bbo", None, (CENTER, 100)),
-        (T0 + 17_000, "ack", 1, 1000, None, None, None, None),
+        (T0 + 17_000, "ack", 1, oid, None, None, None, None),
         (T0 + 39_000, "bbo", None, (CENTER, 40)),
-        (T0 + 42_000, "fill", 1, 1000, 60, 40, None, "add"),
+        (T0 + 42_000, "fill", 1, oid, 60, 40, None, "add"),
         (T0 + 42_000, "bbo", None, None),
-        (T0 + 45_000, "fill", 1, 1000, 40, 0, None, "add"),
+        (T0 + 45_000, "fill", 1, oid, 40, 0, None, "add"),
         (T0 + 47_000, "cancel_reject", 1, None, None, None, "TooLate", None),
         (T0 + 47_000, "cancel_reject", 424_242, None, None, None, "Unknown", None),
     ]
@@ -323,9 +325,9 @@ def test_p10_api_surface_exposes_no_engine_state():
 
     assert public(m.Simulation) == {
         "account", "add_itch_replay", "add_noise_background", "add_script", "add_strategy", "add_test_agent",
-        "audit_account", "audit_expected", "config", "fills",
-        "finish", "log_hash", "manifest", "now_ns", "orders", "out_dir", "run", "run_for", "run_until", "seed",
-        "stats", "strategy_log"}
+        "audit_account", "audit_expected", "config", "engine_order_id", "fills",
+        "finish", "log_hash", "manifest", "now_ns", "orders", "out_dir", "public_order_id", "run", "run_for", "run_until",
+        "seed", "stats", "strategy_log"}
     assert public(m.Context) == {"book", "cancel", "log", "mass_cancel", "modify_qty_down", "now_ns", "order",
                                  "orders", "owner", "position", "replace", "risk", "rng", "set_timer", "submit"}
     assert public(m.BookView) == {"best", "digest", "feed_seq", "last_trade", "levels", "mid", "orders_at",
