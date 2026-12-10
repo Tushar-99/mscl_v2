@@ -3,7 +3,7 @@
 //!
 //! Usage: exp5 DAY_DIR SYM --model m1|m2|m3 --params P.json [--agents A.json] --out STEM
 //!        [--entries 3000] [--sub 300] [--seeds 8] [--seeds-sub 256] [--procs N] [--from 09:45] [--to 15:38]
-//!        [--max-entries K] [--ref-only] [--shard I/N]
+//!        [--max-entries K] [--ref-only] [--no-order] [--h 60] [--h-deep 300] [--shard I/N]
 //!
 //! **Entries.** `--entries` decision times, uniform within 13 equal time-of-day strata of [from, to), each with one
 //! hypothetical non-cancelling limit order: side (buy / sell), size Q (1 lot, the day's median ADD size, 5 × it),
@@ -30,6 +30,10 @@
 //!
 //! Writes STEM.entries.npy (one row per entry: design and reference), STEM.sim.npy (one row per run),
 //! STEM.json (column names, E-4 tables, summary). Times in the tables are seconds after t_a unless noted.
+//!
+//! `--no-order` (Stage 8 increment 7, a control): every simulated copy runs exactly as above but the hypothetical
+//! order is never placed, so the mids show how the simulated price moves at the same entries without it. Fill,
+//! queue-ahead and attribution columns are then empty by construction; the reference is unchanged.
 
 use mscl_core::*;
 use mscl_data::source::ItchSource;
@@ -566,6 +570,183 @@ fn scan(d: &Day, e: &Entry) -> RefOut {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Attribution (Stage 8 increment 7): how the queue ahead of the order is removed, in the replay and in the simulation
+
+/// Checkpoints of the attribution columns (the first `NA` of `HS`).
+const NA: usize = 4;
+
+/// Cumulative at each checkpoint: queue ahead removed by executions (`xa`) and by cancels / reduces (`ca`), all
+/// visible executions at the order's price and side (`xl`), distinct execution timestamps there (`nb`). Then the
+/// time the queue ahead is first used up (`t_dep`, s after t_a; ∞ if not within the scan), its cause (1 execution,
+/// 2 cancel, 3 nothing ahead at arrival, 0 not used up), the executed quantity at the price in the batch that used it
+/// up (`dep_batch`), and the first add on the order's side at a better price (`t_impr`).
+#[derive(Clone)]
+struct Attr {
+    xa: [f64; NA],
+    ca: [f64; NA],
+    xl: [f64; NA],
+    nb: [f64; NA],
+    t_dep: f64,
+    dep_cause: f64,
+    dep_batch: f64,
+    t_impr: f64,
+}
+
+const ATTR_W: usize = 4 * NA + 4;
+
+fn attr_cols() -> Vec<String> {
+    let mut v = vec![];
+    for h in &HS[..NA] {
+        v.extend(["xa", "ca", "xl", "nb"].iter().map(|k| format!("{k}_{h}")));
+    }
+    v.extend(["t_dep", "dep_cause", "dep_batch", "t_impr"].iter().map(|s| s.to_string()));
+    v
+}
+
+impl Attr {
+    fn new() -> Self {
+        Attr {
+            xa: [f64::NAN; NA],
+            ca: [f64::NAN; NA],
+            xl: [f64::NAN; NA],
+            nb: [f64::NAN; NA],
+            t_dep: f64::INFINITY,
+            dep_cause: 0.0,
+            dep_batch: 0.0,
+            t_impr: f64::INFINITY,
+        }
+    }
+    fn row(&self) -> Vec<f64> {
+        let mut v = Vec::with_capacity(ATTR_W);
+        for c in 0..NA {
+            v.extend([self.xa[c], self.ca[c], self.xl[c], self.nb[c]]);
+        }
+        v.extend([self.t_dep, self.dep_cause, self.dep_batch, self.t_impr]);
+        v
+    }
+}
+
+/// Running sums shared by the replay scan and the simulation tracker.
+#[derive(Default, Clone)]
+struct AttrSums {
+    ahead: f64,
+    xa: f64,
+    ca: f64,
+    xl: f64,
+    nb: f64,
+    last_bt: Option<i64>,
+    dep_t: Option<i64>,
+    dep_cause: f64,
+    impr_t: Option<i64>,
+    /// executions at the price: (ts, qty)
+    execs: Vec<(i64, f64)>,
+}
+
+impl AttrSums {
+    fn start(ahead: f64, t_a: i64) -> Self {
+        let mut a = AttrSums { ahead, ..Default::default() };
+        if ahead <= 0.0 {
+            a.dep_t = Some(t_a);
+            a.dep_cause = 3.0;
+        }
+        a
+    }
+    /// An execution at the order's price and side; `ahead_part` of it removed queue ahead.
+    fn exec(&mut self, t: i64, qty: f64, ahead_part: f64) {
+        self.xl += qty;
+        if self.last_bt != Some(t) {
+            self.nb += 1.0;
+            self.last_bt = Some(t);
+        }
+        self.execs.push((t, qty));
+        self.remove(t, ahead_part, 1.0);
+    }
+    fn cancel(&mut self, t: i64, qty: f64) {
+        self.remove(t, qty, 2.0);
+    }
+    fn remove(&mut self, t: i64, qty: f64, cause: f64) {
+        let x = qty.min(self.ahead.max(0.0));
+        if x <= 0.0 {
+            return;
+        }
+        if cause == 1.0 {
+            self.xa += x;
+        } else {
+            self.ca += x;
+        }
+        self.ahead -= x;
+        if self.ahead <= 0.0 && self.dep_t.is_none() {
+            self.dep_t = Some(t);
+            self.dep_cause = cause;
+        }
+    }
+    fn improve(&mut self, t: i64) {
+        self.impr_t.get_or_insert(t);
+    }
+    fn snap(&self, a: &mut Attr, c: usize) {
+        a.xa[c] = self.xa;
+        a.ca[c] = self.ca;
+        a.xl[c] = self.xl;
+        a.nb[c] = self.nb;
+    }
+    /// Scalars, with times in s after t_a; events after `t_end` do not count.
+    fn finish(&self, a: &mut Attr, t_a: i64, t_end: i64) {
+        let s = |t: i64| (t - t_a) as f64 * 1e-9;
+        if let Some(t) = self.dep_t.filter(|&t| t <= t_end) {
+            a.t_dep = s(t);
+            a.dep_cause = self.dep_cause;
+            if self.dep_cause == 1.0 {
+                a.dep_batch = self.execs.iter().filter(|x| x.0 == t).map(|x| x.1).sum();
+            }
+        }
+        if let Some(t) = self.impr_t.filter(|&t| t <= t_end) {
+            a.t_impr = s(t);
+        }
+    }
+}
+
+/// The replay counterpart of the simulation tracker: the real stream after event i0, up to min(H, 60 s).
+fn attr_real(d: &Day, e: &Entry) -> Attr {
+    let (side, p) = (e.side, e.price);
+    let h = e.h_s.min(HS[NA - 1]);
+    let t_end = e.t_a + (h * 1e9) as i64;
+    let mut a = Attr::new();
+    let mut s = AttrSums::start(e.ahead0 as f64, e.t_a);
+    let mut ci = 0;
+    let mut j = e.i0 + 1;
+    while j < d.t.len() && d.t[j] <= t_end {
+        let dt = (d.t[j] - e.t_a) as f64 * 1e-9;
+        while ci < NA && HS[ci] < dt {
+            s.snap(&mut a, ci);
+            ci += 1;
+        }
+        let (ty, dr, px, sz) = (d.typ[j], d.side[j], d.price[j], d.qty[j] as f64);
+        // as in `scan`: a cancel is ahead when its add is known and earlier; an execution unless its add is later
+        let known_earlier = d.sub[j] != u32::MAX && (d.sub[j] as usize) <= e.i0;
+        let later = d.sub[j] != u32::MAX && (d.sub[j] as usize) > e.i0;
+        if dr == side && px == p {
+            match ty {
+                2 | 3 if known_earlier => s.cancel(d.t[j], sz),
+                4 => s.exec(d.t[j], sz, if later { 0.0 } else { sz }),
+                _ => {}
+            }
+        }
+        if ty == 1 && dr == side && (if side == 1 { px > p } else { px < p }) {
+            s.improve(d.t[j]);
+        }
+        j += 1;
+    }
+    while ci < NA {
+        if HS[ci] <= e.h_s {
+            s.snap(&mut a, ci);
+        }
+        ci += 1;
+    }
+    s.finish(&mut a, e.t_a, t_end);
+    a
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // E-4
 
 fn e4_bucket(r: f64) -> usize {
@@ -684,6 +865,8 @@ struct Tracker {
     aggressive: f64,
     e4: bool,
     bursts: Vec<Burst>,
+    /// attribution (from t_a): the order's side and price, the orders ahead (id → displayed qty), the sums
+    attr: Option<(Side, Price, FxHashMap<OrderId, f64>, AttrSums)>,
 }
 
 impl Tracker {
@@ -709,6 +892,39 @@ impl Recorder for Tracker {
         self.ask.push(now.1.map_or(-1, |x| x.0));
     }
     fn engine(&mut self, evs: &[Envelope]) {
+        if let Some((side, p, ids, a)) = self.attr.as_mut() {
+            for e in evs {
+                match e.ev {
+                    Event::MdExecute { id, side: sd, price, qty, .. } if sd == *side && price == *p => {
+                        let part = ids.get_mut(&id).map_or(0.0, |r| {
+                            let x = (qty as f64).min(*r);
+                            *r -= x;
+                            x
+                        });
+                        a.exec(e.ts, qty as f64, part);
+                    }
+                    Event::MdReduce { id, qty, .. } => {
+                        if let Some(r) = ids.get_mut(&id) {
+                            let x = (qty as f64).min(*r);
+                            *r -= x;
+                            a.cancel(e.ts, x);
+                        }
+                    }
+                    Event::MdDelete { id, .. } => {
+                        if let Some(r) = ids.remove(&id) {
+                            a.cancel(e.ts, r);
+                        }
+                    }
+                    Event::MdAdd { side: sd, price, .. } if sd == *side => {
+                        let better = if *side == Side::Buy { price > *p } else { price < *p };
+                        if better {
+                            a.improve(e.ts);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         for e in evs {
             match e.ev {
                 Event::Fill { id, qty, liq, .. } if id == HYPO_ID => {
@@ -792,6 +1008,30 @@ fn queue_ahead(sim: &Sim) -> Option<f64> {
     Some(a)
 }
 
+/// The displayed orders ahead of the hypothetical order (id, displayed qty), as counted by `queue_ahead`.
+/// (side, price, orders ahead)
+type Ahead = (Side, Price, Vec<(OrderId, f64)>);
+
+fn ahead_orders(sim: &Sim) -> Option<Ahead> {
+    let b = sim.engine().book();
+    let n = b.node(b.get(HYPO_ID)?);
+    let mut v = vec![];
+    for cls in PriorityClass::ALL {
+        if cls.idx() > n.class.idx() {
+            break;
+        }
+        for m in b.queue_nodes(n.side, n.price, cls) {
+            if m.id == HYPO_ID {
+                return Some((n.side, n.price, v));
+            }
+            if m.class.displayed() && m.disp > 0 {
+                v.push((m.id, m.disp as f64));
+            }
+        }
+    }
+    Some((n.side, n.price, v))
+}
+
 const SIM_COLS: &[&str] = &[
     "entry",
     "seed",
@@ -824,7 +1064,11 @@ const SIM_COLS: &[&str] = &[
     "events",
     "wall_ms",
 ];
-const SIM_W: usize = 30 + E4_NB * E4_NS;
+/// Row layout of a run: SIM_COLS, then the attribution columns, then the E-4 accumulators (not written).
+const N_SIM: usize = 30;
+const _: () = assert!(N_SIM == SIM_COLS.len());
+const E4_0: usize = N_SIM + ATTR_W;
+const SIM_W: usize = E4_0 + E4_NB * E4_NS;
 
 fn streams_for(k: &Key) -> [mscl_kernel::rng::Stream; 6] {
     [
@@ -838,15 +1082,23 @@ fn streams_for(k: &Key) -> [mscl_kernel::rng::Stream; 6] {
 }
 
 /// One forked run: the copy of the warm simulation at t_e becomes a closed-loop run with seed (seed, entry).
+/// Per-run switches: collect the E-4 aggressor batches; place the hypothetical order (false for `--no-order`).
+#[derive(Clone, Copy)]
+struct RunOpts {
+    e4: bool,
+    place: bool,
+}
+
 fn run_child(
     sim: &mut Sim,
     bg: &Rc<RefCell<M1>>,
     agents: Option<&mscl_agents::AgentsConfig>,
     e: &Entry,
     seed: u64,
-    e4: bool,
+    opts: RunOpts,
     out: &mut [f64],
 ) {
+    let RunOpts { e4, place } = opts;
     let wall = Instant::now();
     sim.end_replays();
     sim.set_warm_start(e.t_e);
@@ -858,23 +1110,25 @@ fn run_child(
         mscl_agents::install(c, sim).unwrap();
     }
     let side = if e.side == 1 { Side::Buy } else { Side::Sell };
-    sim.add_script(vec![TimedInbound {
-        ts: e.t_a,
-        msg: Inbound::New(NewOrder {
-            id: HYPO_ID,
-            owner: HYPO_OWNER,
-            side,
-            ord_type: OrdType::Limit,
-            price: Some(e.price),
-            qty: e.q as Qty,
-            display: None,
-            tif: Tif::Day,
-            post_only: false,
-            non_displayed: false,
-            elo: false,
-            stp: None,
-        }),
-    }]);
+    if place {
+        sim.add_script(vec![TimedInbound {
+            ts: e.t_a,
+            msg: Inbound::New(NewOrder {
+                id: HYPO_ID,
+                owner: HYPO_OWNER,
+                side,
+                ord_type: OrdType::Limit,
+                price: Some(e.price),
+                qty: e.q as Qty,
+                display: None,
+                tif: Tif::Day,
+                post_only: false,
+                non_displayed: false,
+                elo: false,
+                stp: None,
+            }),
+        }]);
+    }
     let tr = Rc::new(RefCell::new(Tracker { e4, ..Tracker::default() }));
     sim.set_recorder(Box::new(tr.clone()));
     sim.start();
@@ -882,6 +1136,11 @@ fn run_child(
     let filled_by = |tr: &Tracker, t: i64| tr.fills.iter().filter(|f| f.0 <= t).map(|f| f.1).sum::<f64>();
     sim.run_until(e.t_a);
     out[10] = queue_ahead(sim).unwrap_or(0.0);
+    let mut attr = Attr::new();
+    if let Some((sd, p, v)) = ahead_orders(sim) {
+        let total = v.iter().map(|x| x.1).sum();
+        tr.borrow_mut().attr = Some((sd, p, v.into_iter().collect(), AttrSums::start(total, e.t_a)));
+    }
     for (c, &h) in HS.iter().enumerate() {
         if h > e.h_s {
             out[5 + c] = f64::NAN;
@@ -892,7 +1151,16 @@ fn run_child(
         sim.run_until(t);
         out[5 + c] = filled_by(&tr.borrow(), t);
         out[11 + c] = queue_ahead(sim).unwrap_or(0.0);
+        if c < NA {
+            if let Some((.., a)) = tr.borrow().attr.as_ref() {
+                a.snap(&mut attr, c);
+            }
+        }
     }
+    if let Some((.., a)) = tr.borrow().attr.as_ref() {
+        a.finish(&mut attr, e.t_a, e.t_a + (e.h_s.min(HS[NA - 1]) * 1e9) as i64);
+    }
+    out[N_SIM..E4_0].copy_from_slice(&attr.row());
     let t_end = e.t_a + ((e.h_s + TAIL_S) * 1e9) as i64;
     sim.run_until(t_end);
     let tr = tr.borrow();
@@ -928,7 +1196,7 @@ fn run_child(
     }
     out[28] = sim.stats.events as f64;
     if e4 {
-        let acc = &mut out[30..30 + E4_NB * E4_NS];
+        let acc = &mut out[E4_0..E4_0 + E4_NB * E4_NS];
         for b in &tr.bursts {
             if b.t >= e.t_e && b.t + 10 * NS <= t_end {
                 e4_add(acc, b, tr.mid(b.t + NS), tr.mid(b.t + 10 * NS));
@@ -1012,6 +1280,7 @@ fn main() {
     let h = opt("--h").map_or(60.0, |x| x.parse().unwrap());
     let h_deep = opt("--h-deep").map_or(300.0, |x| x.parse().unwrap());
     let ref_only = a.iter().any(|x| x == "--ref-only");
+    let no_order = a.iter().any(|x| x == "--no-order");
     // --shard I/N: simulate only the entries with id % N == I (the reference table is complete in every shard)
     let (shard, n_shard) = opt("--shard").map_or((0, 1), |x| {
         let (i, n) = x.split_once('/').expect("--shard I/N");
@@ -1038,6 +1307,7 @@ fn main() {
     cols.push("mid_dec".into());
     cols.extend(HS.iter().map(|h| format!("mid_{h}")));
     cols.extend(MK.iter().map(|h| format!("mk_{h}")));
+    cols.extend(attr_cols());
     let mut rows = vec![];
     for e in &es {
         let r = scan(&d, e);
@@ -1081,6 +1351,7 @@ fn main() {
                 f64::NAN
             }
         }));
+        rows.extend(attr_real(&d, e).row());
     }
     write_npy(&stem.with_extension("entries.npy"), es.len(), cols.len(), &rows);
     let e4r = e4_real(&d, from, to + (h_deep as i64 + 10) * NS);
@@ -1093,7 +1364,7 @@ fn main() {
     // ---- simulation
     let mut summary = serde_json::json!({
         "symbol": sym, "date": date, "model": model, "params": params_path.display().to_string(),
-        "entry_cols": cols, "sim_cols": SIM_COLS, "horizons": HS, "markouts": MK, "latencies_ns": LAT,
+        "entry_cols": cols, "sim_cols": SIM_COLS.iter().map(|s| s.to_string()).chain(attr_cols()).collect::<Vec<_>>(), "horizons": HS, "markouts": MK, "latencies_ns": LAT,
         "q": [100, med_add, 5 * med_add], "median_add": med_add, "n_events": n_events, "n_entries": es.len(),
         "e4_edges": E4_EDGES, "e4_stats": ["n", "cost", "cost2", "levels", "qty", "hidden", "post1", "n_post1",
         "post10", "n_post10"], "e4_real": e4r, "reference_s": t_ref, "from": from, "to": to,
@@ -1174,8 +1445,9 @@ fn main() {
                     out[1] = s as f64;
                     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         let mut tmp = [f64::NAN; SIM_W];
-                        tmp[30..].fill(0.0);
-                        run_child(&mut sim, &bg, agents.as_ref(), e, s, (s as usize) < seeds, &mut tmp);
+                        tmp[E4_0..].fill(0.0);
+                        let opts = RunOpts { e4: (s as usize) < seeds, place: !no_order };
+                        run_child(&mut sim, &bg, agents.as_ref(), e, s, opts, &mut tmp);
                         tmp
                     }));
                     match ok {
@@ -1207,7 +1479,7 @@ fn main() {
             reap(true, &mut running, &mut crashed);
         }
         let mut e4s = vec![0.0; E4_NB * E4_NS];
-        let mut tab = Vec::with_capacity(n_runs * SIM_COLS.len());
+        let mut tab = Vec::with_capacity(n_runs * E4_0);
         let mut bad = 0;
         for r in 0..n_runs {
             let row = &res[r * SIM_W..(r + 1) * SIM_W];
@@ -1215,13 +1487,13 @@ fn main() {
                 bad += 1;
             }
             if row[2] == 1.0 && (row[1] as usize) < seeds {
-                for (k, x) in row[30..].iter().enumerate() {
+                for (k, x) in row[E4_0..].iter().enumerate() {
                     e4s[k] += x;
                 }
             }
-            tab.extend_from_slice(&row[..SIM_COLS.len()]);
+            tab.extend_from_slice(&row[..E4_0]);
         }
-        write_npy(&stem.with_extension("sim.npy"), n_runs, SIM_COLS.len(), &tab);
+        write_npy(&stem.with_extension("sim.npy"), n_runs, E4_0, &tab);
         let o = summary.as_object_mut().unwrap();
         o.insert("n_runs".into(), n_runs.into());
         o.insert("failed_runs".into(), bad.into());
@@ -1233,6 +1505,7 @@ fn main() {
         o.insert("seeds".into(), seeds.into());
         o.insert("seeds_sub".into(), seeds_sub.into());
         o.insert("agents".into(), opt("--agents").into());
+        o.insert("no_order".into(), no_order.into());
         o.insert("warm_model_stats".into(), serde_json::to_value(&*stats.borrow()).unwrap());
         assert!(running == 0 && runs.len() == n_runs);
     }

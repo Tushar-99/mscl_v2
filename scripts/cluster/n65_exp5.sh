@@ -7,6 +7,10 @@
 #   sbatch -c 8 --array=0-N%100 --export=ALL,TASKS=runs/stage8_inc6/tasks.txt scripts/cluster/n65_exp5.sh
 # Pilot: --export=ALL,TASKS=...,MAXE=30,RAW=runs/stage8_inc6/pilot
 # n176 excluded after array 180999: every task on it was killed (signal 9) together about once an hour.
+# Stage 8 increment 7 (attribution columns): BIN=bin/exp5_attr SEEDS_SUB=8 RAW=runs/stage8_inc7/raw, TASKS from
+# `runs/stage8_inc7/tasks.txt` (both arms, 8 seeds for every entry).
+# Increment 7 no-order control: BIN=bin/exp5_noorder RAW=runs/stage8_inc7/noorder EXTRA="--no-order --h 10 --h-deep 10",
+# TASKS = the bg lines of `runs/stage8_inc7/tasks.txt` (`runs/stage8_inc7/tasks_noorder.txt`).
 #SBATCH --job-name=mscl2-exp5
 #SBATCH --time=23:59:00
 #SBATCH --partition=day,lowpr
@@ -30,7 +34,7 @@ if [ -f $STEM.json ]; then echo "already done"; exit 0; fi
 .venv/bin/python -m mscl_v2.exp.exp5 prep $SYM $D $ARM $CFG
 AG=""
 if [ -f $CFG/agents.json ]; then AG="--agents $CFG/agents.json"; fi
-if [ $ARM = main ]; then SEEDS="--seeds 8 --seeds-sub 256"; else SEEDS="--seeds 8 --seeds-sub 8"; fi
-bin/exp5 data/nasdaq/itch/$D $SYM --model m3 --params $CFG/params.json $AG --out $STEM --procs $J \
-  --shard $I/$N $SEEDS ${MAXE:+--max-entries $MAXE}
+if [ $ARM = main ]; then SEEDS="--seeds 8 --seeds-sub ${SEEDS_SUB:-256}"; else SEEDS="--seeds 8 --seeds-sub 8"; fi
+${BIN:-bin/exp5} data/nasdaq/itch/$D $SYM --model m3 --params $CFG/params.json $AG --out $STEM --procs $J \
+  --shard $I/$N $SEEDS ${MAXE:+--max-entries $MAXE} ${EXTRA:-}
 echo "task done $(date)"
