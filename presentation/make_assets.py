@@ -19,32 +19,16 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-import matplotlib
+import numpy as np
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib import font_manager as fm  # noqa: E402
+import figstyle as fs  # shared look of every plot: fonts, panel, colours (figstyle.py)
+from figstyle import INK, INK2, MM, REAL as REPLAY, SIM, TOUCH, plt
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 FIG, ASSETS = HERE / "figures", HERE / "assets"
 FIG.mkdir(exist_ok=True)
 ASSETS.mkdir(exist_ok=True)
-
-FONTS = Path("/home/s24124/fin_cer/final_presentation/fonts")
-for f in ("FiraSans-Regular.otf", "FiraSans-Medium.otf", "FiraSans-SemiBold.otf", "FiraSans-Book.otf"):
-    if (FONTS / f).exists():
-        fm.fontManager.addfont(str(FONTS / f))
-INK, INK2, GRID, AXIS = "#1E2329", "#5E6875", "#E3E7EC", "#B8C0C9"
-# categorical slots 1-3 of the reference palette, validated (all pairs, light): replay, simulation, touch rule
-REPLAY, SIM, TOUCH = "#257DE0", "#F47230", "#00B894"
-plt.rcParams.update({"font.family": "Fira Sans", "font.size": 8.5, "pdf.fonttype": 42, "axes.unicode_minus": True,
-                     "axes.edgecolor": AXIS, "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
-                     "axes.linewidth": 0.7, "xtick.major.width": 0.7, "ytick.major.width": 0.7,
-                     "xtick.major.size": 3, "ytick.major.size": 0, "axes.labelsize": 8.5, "xtick.labelsize": 8,
-                     "ytick.labelsize": 8})
-MM = 1 / 25.4
 METRICS = ("M-EX-01 any", "M-EX-01 full", "M-EX-02", "M-EX-03", "M-EX-04", "M-EX-05")
 MLABEL = {"M-EX-01 any": "Fill probability, any fill", "M-EX-01 full": "Fill probability, full fill",
           "M-EX-02": "Time-to-fill survival", "M-EX-03": "Fill-ratio distribution", "M-EX-04": "Queue advance",
@@ -149,57 +133,69 @@ def main():
     N["exSource"] = str(src.relative_to(ROOT)) if src.is_relative_to(ROOT) else str(src)
 
     # ---------------------------------------------------------------- figure 1: fill curves
-    fig, axs = plt.subplots(1, 2, figsize=(124 * MM, 56 * MM), sharey=True)
-    for ax, e, title in ((axs[0], "A", "Era A (2019–2021)"), (axs[1], "C", "Era C (2025–2026)")):
+    fig, axs = plt.subplots(1, 2, figsize=(118 * MM, 54 * MM), sharey=True)
+    for ax, e, title in ((axs[0], "A", "Era A · 2019–21"), (axs[1], "C", "Era C · 2025–26")):
         c = C[e]
-        ax.fill_between(H, c["strict"], c["upper"], color=REPLAY, alpha=0.18, lw=0)
-        ax.plot(H, c["exact"], color=REPLAY, lw=2, marker="o", ms=4.5, mec="white", mew=1.2, zorder=3)
-        ax.plot(H, c["sim"], color=SIM, lw=2, marker="o", ms=4.5, mec="white", mew=1.2, zorder=4)
-        ax.plot(H, c["touch"], color=TOUCH, lw=1.6, ls=(0, (3, 2)), marker="o", ms=4, mec="white", mew=1.0, zorder=2)
+        ax.fill_between(H, c["sim"], c["exact"], where=c["exact"] >= c["sim"], color=SIM, alpha=0.13, lw=0,
+                        interpolate=True, zorder=1)
+        ax.fill_between(H, c["strict"], c["upper"], color=REPLAY, alpha=0.18, lw=0, zorder=2)
+        ax.plot(H, c["touch"], color=TOUCH, lw=1.3, ls=(0, (2.2, 1.8)), zorder=2)
+        ax.plot(H, c["exact"], color=REPLAY, lw=1.8, marker="o", ms=4.6, mec="white", mew=1.0, zorder=4)
+        ax.plot(H, c["sim"], color=SIM, lw=1.8, marker="o", ms=4.6, mec="white", mew=1.0, zorder=5)
         ax.set_xscale("log")
+        ax.set_xlim(H[0] * 0.75, H[-1] * 1.35)
+        ax.set_ylim(0, 1)
         ax.set_xticks(H)
         ax.set_xticklabels([f"{h:g}" for h in H])
-        ax.set_xlim(H[0] * 0.7, H[-1] * 1.4)
-        ax.set_ylim(0, 1)
         ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
-        ax.grid(axis="y", color=GRID, lw=0.6)
-        ax.set_axisbelow(True)
-        for s in ("top", "right", "left"):
-            ax.spines[s].set_visible(False)
-        ax.set_title(title, loc="left", fontsize=8.5, color=INK, fontweight="medium", pad=4)
-        ax.set_xlabel("horizon h after the order arrives (s)")
-    axs[0].set_ylabel("P(any fill within h)")
-    from matplotlib.lines import Line2D
-    handles = [Line2D([], [], color=REPLAY, lw=2, marker="o", ms=4.5, mec="white", mew=1.2),
-               Line2D([], [], color=SIM, lw=2, marker="o", ms=4.5, mec="white", mew=1.2),
-               Line2D([], [], color=TOUCH, lw=1.6, ls=(0, (3, 2)), marker="o", ms=4, mec="white", mew=1.0)]
-    fig.legend(handles, ["real replay (exact rule)", "simulation", "touch rule on the real replay"],
-               loc="upper center", ncol=3, frameon=False, fontsize=7.5, handlelength=2.0, columnspacing=1.6,
-               bbox_to_anchor=(0.54, 1.0))
-    fig.subplots_adjust(left=0.1, right=0.98, bottom=0.2, top=0.8, wspace=0.18)
+        ax.set_yticklabels(["0", ".25", ".50", ".75", "1"])
+        fs.style(ax)
+        fs.tag(ax, title)
+        # the one number the slide is about: the 1-second gap
+        i1 = list(H).index(1.0)
+        ex, si = c["exact"][i1], c["sim"][i1]
+        ax.axvline(1.0, color=fs.INK3, lw=0.7, ls=(0, (1, 1.6)), zorder=3)
+        ax.text(0.105, 0.665, "within 1 s", fontsize=6, fontfamily=fs.MONO, color=INK2, va="center")
+        for yy, col, v, lab in ((0.585, REPLAY, ex, "real"), (0.505, SIM, si, "sim")):
+            ax.plot(0.118, yy, "o", ms=4.6, color=col, mec="white", mew=1.0, zorder=6)
+            ax.text(0.15, yy, f"{v:.2f} {lab}", fontsize=6.8, fontfamily=fs.MONO, color=INK, va="center")
+        ax.set_xlabel("seconds after the order arrives")
+    axs[0].set_ylabel("share filled within h")
+    from matplotlib.patches import Patch
+    fs.legend_row(fig, [fs.line_key(REPLAY), fs.line_key(SIM), fs.line_key(TOUCH, ls=(0, (2.2, 1.8)), marker="", lw=1.3),
+                        Patch(fc=SIM, alpha=0.13, lw=0)],
+                  ["real queue (replay)", "simulation", "touch rule (replay)", "missing fills"], y=1.0)
+    fig.subplots_adjust(left=0.085, right=0.985, bottom=0.19, top=0.80, wspace=0.08)
     fig.savefig(FIG / "fig_fill.pdf")
     plt.close(fig)
 
     # ---------------------------------------------------------------- figure 2: share passing by metric
-    fig, ax = plt.subplots(figsize=(84 * MM, 50 * MM))
-    shares = [100 * N[f"exPass{k}"] / N[f"exCells{k}"] for k in "abcdef"]
-    labels = [MLABEL[m] for m in METRICS]
-    y = np.arange(len(METRICS))[::-1]
-    ax.barh(y, shares, height=0.56, color=REPLAY, zorder=2)
-    for yi, s, k in zip(y, shares, "abcdef"):
-        ax.text(s + 1.5, yi, f"{s:.0f} %  ({N[f'exPass{k}']}/{N[f'exCells{k}']})", va="center", fontsize=7, color=INK)
-    ax.set_yticks(y)
-    ax.set_yticklabels(labels, color=INK)
+    fig, ax = plt.subplots(figsize=(84 * MM, 56 * MM))
+    overall = 100 * N["exPass"] / N["exCells"]
+    rows_ = [("All execution tests", overall, N["exPass"], N["exCells"], True)]
+    rows_ += [(MLABEL[m], 100 * N[f"exPass{k}"] / N[f"exCells{k}"], N[f"exPass{k}"], N[f"exCells{k}"], False)
+              for m, k in zip(METRICS, "abcdef")]
+    y = [len(METRICS) + 0.35] + list(np.arange(len(METRICS))[::-1].astype(float))
     ax.set_xlim(0, 100)
+    ax.set_ylim(-0.6, len(METRICS) + 0.85)
+    fig.subplots_adjust(left=0.38, right=0.93, bottom=0.16, top=0.98)
+    ax.set_facecolor("white")
+    def grp(n):
+        return f"{int(n):,}".replace(",", " ")
+    for yi, (lab, sh, k_pass, k_all, top) in zip(y, rows_):
+        fs.hbar(ax, yi, 100, 0.44, fs.PANEL, frac=1.0, zorder=1)                   # track: all tests of the row
+        fs.hbar(ax, yi, sh, 0.44, fs.NAVY if top else "#5B7396", frac=1.0, zorder=2)  # tests passing
+        ax.text(sh + 2, yi, f"{sh:.0f} %", va="center", ha="left", fontsize=7, color=INK, fontfamily=fs.MONO,
+                fontweight="medium", zorder=3)
+        ax.text(-3, yi + 0.12, lab, ha="right", va="center", fontsize=7.2, color=INK,
+                fontweight="semibold" if top else "normal")
+        ax.text(-3, yi - 0.25, f"{grp(k_pass)} of {grp(k_all)}", ha="right", va="center", fontsize=6, color=INK2,
+                fontfamily=fs.MONO)
+    ax.plot([-60, 100], [len(METRICS) - 0.38] * 2, color=fs.PANEL, lw=0.9, clip_on=False)
+    ax.set_yticks([])
     ax.set_xticks([0, 25, 50, 75, 100])
-    ax.set_xticklabels(["0", "25", "50", "75", "100 %"])
-    ax.axvline(100, color=INK2, lw=0.8, ls=(0, (2, 2)))
-    ax.grid(axis="x", color=GRID, lw=0.6)
-    ax.set_axisbelow(True)
-    for s in ("top", "right", "left"):
-        ax.spines[s].set_visible(False)
-    ax.set_xlabel("share of cell × horizon tests passing")
-    fig.subplots_adjust(left=0.37, right=0.9, bottom=0.21, top=0.97)
+    fs.style(ax, grid=None)
+    ax.set_xlabel("% of tests passing (cell × horizon)")
     fig.savefig(FIG / "fig_pass.pdf")
     plt.close(fig)
 

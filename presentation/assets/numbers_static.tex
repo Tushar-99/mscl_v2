@@ -24,9 +24,16 @@
 \newcommand{\sxJIntcBefore}{20.9}         % INTC A held-out J, background (S7 inc. 4)
 \newcommand{\sxJIntcAfter}{3.35}          % INTC A held-out J, with labc agents (S7 inc. 4)
 \newcommand{\sxVolOk}{6}                  % of 8 stock-eras with 1-min volatility at the real level (S7 inc. 4)
-\newcommand{\sxImpDelta}{0.78}            % square-root exponent of labc (target 0.4-0.6) (S7 inc. 5)
-\newcommand{\sxImpY}{15}                  % amplitude Y of labc (target 0.5-1) (S7 inc. 5)
-\newcommand{\sxImpLeft}{81}               % % of peak impact left after 60 min (S7 inc. 5)
+% impact: Experiment 14, paired live / dry probes on held-out days; literature delta 0.4-0.7, Y of order 1,
+% decay to 1/2-2/3 of the peak (external diagnostics, not acceptance criteria)
+\newcommand{\sxImpDelta}{0.78}            % square-root exponent of labc (S7 inc. 5)
+\newcommand{\sxImpY}{15}                  % amplitude Y of labc (S7 inc. 5)
+\newcommand{\sxImpLeft}{81}               % % of the end impact left 60 min later, labc, phi = 1 % (S7 inc. 5)
+\newcommand{\sxImpDeltaBg}{0.92}          % exponent, background alone (S7 inc. 5)
+\newcommand{\sxImpYBg}{13}                % amplitude Y, background alone (S7 inc. 5)
+\newcommand{\sxImpLeftBg}{99}             % % left 60 min later, background alone, phi = 1 % (S7 inc. 5)
+\newcommand{\sxImpPairs}{1\,216}          % live / dry pairs per participation level (S7 inc. 5)
+\newcommand{\sxImpTimes}{4}               % labc impact at phi = 1 % over the square-root curve at Y = 1 (S7 inc. 5)
 % ---- gate G7 (reports/stage7_increment10.md)
 \newcommand{\sxJSel}{2.84}                % mean held-out J, selected configuration
 \newcommand{\sxJBg}{4.43}                 % mean held-out J, background alone
