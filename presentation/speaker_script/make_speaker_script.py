@@ -1,8 +1,8 @@
 """Speaker script of the MSCL v2 status talk (../main.tex): writes speaker_script.tex.
 
-The narration uses the same number macros as the slides (../assets/numbers_static.tex and numbers_exp5.tex), so the
-script and the slides cannot disagree. Durations come from the spoken word count at 140 words per minute (a number
-macro counts as one word). Re-run after `make_assets.py` and compile with pdfLaTeX (twice).
+The narration uses the same number macros as the slides (../assets/numbers_static.tex, numbers_exp5.tex and
+numbers_inc7.tex), so the script and the slides cannot disagree. Durations come from the spoken word count at 140 words per minute (a number
+macro counts as one word). Re-run after `make_assets.py` / `make_assets_inc7.py` and compile with pdfLaTeX (twice).
 """
 
 from __future__ import annotations
@@ -22,8 +22,9 @@ the simulator's fills, order by order, against the \stress{real queue} of the Na
 answer is that the exchange is exact, the crowd is close, and execution is \stress{not yet credible}. I will show you
 exactly where it fails.""",
          trans=r"""Let me start with why there is a second version at all.""",
-         notes=r"""MSCL v2 lives in the repository mscl\_v2 (Rust workspace + Python package). Status as of 9 Dec 2026:
-Stages 1--7 done, Stage 8 increments 1--6 done; G8 decision pending."""),
+         notes=r"""MSCL v2 lives in the repository mscl\_v2 (Rust workspace + Python package). Status as of 10 Dec 2026:
+Stages 1--7 done, Stage 8 increments 1--6 done, increment 7 (under-fill diagnosis) run; G8 kept open (user decision,
+9 Dec)."""),
     dict(n=2, title="The first simulator taught us where realism breaks", part="Motivation",
          link=r"""Why build a second simulator at all?""",
          text=r"""Our first simulator, MSCL-LOB, gave a market that reacted, but its impact was \stress{not realistic}
@@ -158,41 +159,66 @@ $\geq 3$ days with $\geq 5$ entries. Markouts pass \exMka{} at 0.1 s and \exMkd{
          text=r"""We put the naive rules through the same test, on the \stress{real} order flow. A simple
 queue-position model passes \exNvMbpA{} percent of days, against \exNvSim{} percent for the simulation. So the matching
 logic is not the problem. \pausecue{} And the simulated queue ahead of our order shrinks at about the real rate: after
-ten seconds, \exAdvASim{} of it is left against \exAdvAReal{} in era A. The missing fills come later: trades that reach
-the order, or the price moving away from it. That is the next diagnosis. The error sits in the simulated order flow,
-and there are no fill parameters to tune.""",
-         trans=r"""Let me put all of this together.""",
+ten seconds, \exAdvASim{} of it is left against \exAdvAReal{} in era A. So the missing fills come at the very end of the
+queue. The error sits in the simulated order flow, and there are no fill parameters to tune.""",
+         trans=r"""So what happens at the end of the queue?""",
          notes=r"""Mean absolute error against exact replay: simulation \exErrSim, touch \exErrTouch, trade-through
 \exErrThrough, queue model n = 1 \exErrMbpA. Entry latency barely matters: P(fill $\leq$ 1 s) \exLatCZero{} at 0 and
 \exLatCMs{} at 1 ms (era C, replay). Era C queue advance: \exAdvCSim{} sim vs \exAdvCReal{} real."""),
-    dict(n=14, title="Where MSCL v2 stands", part="Status",
+    dict(n=14, title="The simulated price does not trade through a resting order", part="Diagnosis",
+         link=r"""Where do the missing fills go?""",
+         text=r"""We followed every order through two steps: the queue ahead of it is used up, and then the order
+trades. In era A, within one second, \ufAOneFReal{} of real-queue orders fill and \ufAOneFSim{} of simulated ones.
+A real queue ends in a trade twice as often, and its last trades are small; a simulated queue is swept at once, or
+left. \pausecue{} The clearest signal is the price. In the
+real data, the price moves toward a resting order as often as away from it. In the simulation it rarely moves toward
+it, and the missing fills are exactly those: \ufAOneTowFReal{} against \ufAOneTowFSim. \pausecue{} The figure shows
+why. We ran the same simulations again without placing the order. Then the simulated price is symmetric, though it
+moves less than the real one. With the order, moves toward it halve. The last order at a price \stress{waits}: in real markets thin levels end in a trade; in
+our simulation they do not. And the candidate fix from Stage 7 does not close the gap.""",
+         trans=r"""Let me put all of this together.""",
+         notes=r"""Decomposition (selected configuration; join orders, 1 lot and median ADD; 76 stock-days), era A 1 s:
+queue used up \ufAOneDReal{} real vs \ufAOneDSim{} sim; fill once used up \ufAOneFDReal{} vs \ufAOneFDSim; gap
+\ufAOneGap{} = \ufAOneGapD{} (queue) + \ufAOneGapFD{} (fill after). Attribution (rerun, 76 stock-days), era A 1 s,
+real / selected / background alone: queue ahead ended by a trade \atAOneDepXReal{} / \atAOneDepXSim{} /
+\atAOneDepXBg; by a cancel \atAOneDepCReal{} / \atAOneDepCSim{} / \atAOneDepCBg; ending trade $\geq$ 1.5 $\times$ the
+queue \atAOneSweepReal{} / \atAOneSweepSim{} / \atAOneSweepBg; fill within 1 s after a cancel ended the queue
+\atAOneFaCReal{} / \atAOneFaCSim{} / \atAOneFaCBg. Era C 1 s: \ufCOneFReal{} vs \ufCOneFSim. The
+figure and the no-order control use the background alone (paired runs): toward \ufAOneTowWithout{} without the order,
+\ufAOneTowWith{} with it; away \ufAOneAwayWithout{} and \ufAOneAwayWith. Replay fills within 1 s, era A: trade at the
+price \ufAOneInPlace, at a worse price \ufAOneThrough, opposite order crossing into the emptied price
+\ufAOneCross{} (upper bound of the invisible-order artifact). M6 check (INTC 30 Dec 2019, in sample, background
+alone): P(fill within 1 s) \msixINTCOneFPlain{} plain, \msixINTCOneFSix{} M6, \msixINTCOneFRep{} real. EV-25: real
+market orders hit queues under 100 shares about 3 times a second; the simulated rate is flat at 0.3--0.5. Report:
+reports/stage8\_increment7.md."""),
+    dict(n=15, title="Where MSCL v2 stands", part="Status",
          link=r"""Which gates are passed, and which wait for a decision?""",
          text=r"""Design, data plan and metrics are done. The engine is done for Nasdaq. The crowd's gate is closed with
 documented failures. For the strategy gate, the API, the firewall, the accounts, the strategies and the RL environment
-pass; the execution validation does not, and that decision is pending. \pausecue{} Two gates wait for independent data:
+pass; the execution validation does not pass as written. We kept that gate open and looked for the cause first. \pausecue{} Two gates wait for independent data:
 confirmation and stress testing. Everything so far is \stress{development-grade}.""",
          trans=r"""Which brings me to the limitations.""",
          notes=r"""G6 leftovers: IEX / CHI-X converters, conformance vector files. G4 = data acquisition decision
 (Databento / LOBSTER / CME). G9 = pre-registered confirmation; G10 = stress scenarios and E-7 shadow comparison."""),
-    dict(n=15, title="Limitations and next steps", part="Limitations",
+    dict(n=16, title="Limitations and next steps", part="Limitations",
          link=r"""What does this not show yet?""",
-         text=r"""Passive orders fill too slowly, and markouts after fills are off. Impact is too large and too
+         text=r"""Passive orders fill too slowly, because thin levels are not traded away, and markouts after fills are off. Impact is too large and too
 permanent. The agents' parameters are not identified, and EXP-5 carries seeds but no parameter uncertainty. We have
-four stocks on one exchange. \pausecue{} Next, we diagnose the under-fill through queue advance and the cancel position
-profile; decide on a latent-liquidity layer for impact, tested on held-out data; acquire independent data and run a
+four stocks on one exchange. \pausecue{} Next, we model the trades that end thin levels and rerun EXP-5, screened on
+held-out days like every model; decide on a latent-liquidity layer for impact, tested on held-out data; acquire independent data and run a
 pre-registered confirmation; and compare with a real strategy's fills before any deployment claim.""",
          trans=r"""Three things to remember.""",
          notes=r"""No fill-specific parameters exist to tune (calibration\_methodology.md \S7); failing cells narrow the
 validated envelope."""),
-    dict(n=16, title="Three takeaways", part="Conclusion",
+    dict(n=17, title="Three takeaways", part="Conclusion",
          link=None,
          text=r"""First: the exchange is exact and the firewall holds. Second: the crowd is close in state, not yet in
 execution; only \exShare{} percent of execution tests pass. Third: validate fills against the \stress{real queue}, not
-against rules of thumb. Our failure points at the order flow, and the fix has to come from the flow, tested on held-out
-data. \pausecue{} A simulator earns trust test by test, and MSCL v2 states exactly which tests it passes.""",
+against rules of thumb. Our failure points at one piece of the order flow, the trades that end thin queues, and the fix
+has to come from the flow, tested on held-out data. \pausecue{} A simulator earns trust test by test, and MSCL v2 states exactly which tests it passes.""",
          trans=None, notes=None),
-    dict(n=17, title="References", part="References (not spoken)", link=None, text="", trans=None, notes=None),
-    dict(n=18, title="Thank you", part="Closing and Q\\&A", link=None,
+    dict(n=18, title="References", part="References (not spoken)", link=None, text="", trans=None, notes=None),
+    dict(n=19, title="Thank you", part="Closing and Q\\&A", link=None,
          text=r"""Thank you. I am happy to take questions.""", trans=None, notes=None),
 ]
 
@@ -206,6 +232,15 @@ QA = [
     (r"""Why does the background alone pass more tests than with agents?""",
      r"""The agents fix volatility and state moments, but they also change sweeps, cancel positions and book shape. Stage 7
      recorded that trade-off; EXP-5 shows it again in fills."""),
+    (r"""Is the missing toward move just because your order is invisible in the replay?""",
+     r"""Partly it could be, so we bounded it. The only fill the invisible order can create is an opposite order
+     posted into the emptied price; without those the replay still fills \ufAOneNoCross{} within a second in era A,
+     against \ufAOneFSim{} simulated. And we ran the simulation without the order: its price is then symmetric, so the
+     asymmetry comes from the simulated flow meeting the order, not from the reference."""),
+    (r"""Why not adopt M6, the thin-queue market-order model?""",
+     r"""We checked it as a mechanism on two days. It moves market orders from thick queues to thin ones, so fewer trades
+     reach the order's own level, and the fill probability does not rise. It also made the closed-loop moments worse
+     in Stage 7. What is missing is the trade that ends a thin level at the order's price."""),
     (r"""How long does EXP-5 take?""",
      r"""About \exCpuH{} CPU-hours for \exRunsM{} M plus \exRunsBgM{} M runs; a few hours on the cluster, because one warm
      pass per day is forked at every entry."""),
@@ -257,6 +292,7 @@ def main():
 \newenvironment{concept}{\par\begin{minipage}{\linewidth}\small\color{ink2}\textbf{Presenter note (not spoken).}\ }{\end{minipage}\par}
 \input{../assets/numbers_static.tex}
 \input{../assets/numbers_exp5.tex}
+\input{../assets/numbers_inc7.tex}
 \begin{document}
 {\LARGE\bfseries\color{navy}Speaker script\par}
 \vspace{0.4em}
@@ -274,14 +310,14 @@ talk. Every number is the same macro as on the slides.""",
 pace. The script has {total} spoken words, about {mmss(cum)}; at 150 words per minute it takes about
 {mmss(total / 150 * 60)}.
 """,
-         r"""\begin{center}\small\renewcommand{\arraystretch}{1.12}\begin{tabular}{@{}r>{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{3.2cm}rrr@{}}\toprule Slide & Title & Part & Words & Time & Cumulative\\\midrule""",
+         r"""\begin{center}\small\renewcommand{\arraystretch}{1.08}\begin{tabular}{@{}r>{\raggedright\arraybackslash}p{7.1cm}>{\raggedright\arraybackslash}p{3.0cm}rrr@{}}\toprule Slide & Title & Part & Words & Time & Cumulative\\\midrule""",
          *rows,
          f"\\midrule & \\textbf{{Total}} & & \\textbf{{{total}}} & & \\textbf{{{mmss(cum)}}}\\\\\\bottomrule\\end{{tabular}}\\end{{center}}",
          r"""\textbf{Adapting the length.}\begin{itemize}[leftmargin=1.2em,itemsep=0.2em]
 \item \textbf{10 minutes:} say only the first sentence of slides 4 and 5; merge slide 9 into one sentence on slide 8;
-on slide 14 say only the last sentence.
+on slide 15 say only the last sentence.
 \item \textbf{20 minutes:} on slide 12, walk through the bars one by one; on slide 13, add the latency and queue-advance
-notes.
+notes; on slide 14, add the era C numbers and the M6 check.
 \end{itemize}
 \newpage"""]
     for s in S:
