@@ -37,30 +37,30 @@ and ends with a transition. Presenter notes give exact numbers and definitions f
 talk. Every number is the same macro as on the slides.
 
 \textbf{Timing.} Durations come from the word count of the narration at 140 words per minute, a calm conference
-pace. The script has 1898 spoken words, about 13:33; at 150 words per minute it takes about
-12:39.
+pace. The script has 1915 spoken words, about 13:41; at 150 words per minute it takes about
+12:46.
 
 \begin{center}\small\renewcommand{\arraystretch}{1.08}\begin{tabular}{@{}r>{\raggedright\arraybackslash}p{7.1cm}>{\raggedright\arraybackslash}p{3.0cm}rrr@{}}\toprule Slide & Title & Part & Words & Time & Cumulative\\\midrule
-1 & MSCL v2: an order-level market simulator, tested against the real queue & Opening & 94 & 0:40 & 0:40\\
-2 & The first simulator taught us where realism breaks & Motivation & 120 & 0:51 & 1:32\\
-3 & An exact exchange, a calibrated crowd, and a firewall & Design & 105 & 0:45 & 2:17\\
-4 & The exchange reproduces every real message & Engine and data & 120 & 0:51 & 3:08\\
-5 & Each step of the background model earns its place on held-out days & Background flow & 126 & 0:54 & 4:02\\
-6 & Agents bring back volatility; impact stays too large & Agents and impact & 132 & 0:57 & 4:59\\
-7 & Stage 7 closed with its failures written down & Gate G7 & 98 & 0:42 & 5:41\\
-8 & Strategies see only what a real trader would see & Firewall and accounts & 101 & 0:43 & 6:24\\
-9 & Strategies, scenarios and RL run from Python & Python and RL & 89 & 0:38 & 7:02\\
-10 & EXP-5: every simulated fill checked against the real queue & Execution validation design & 128 & 0:55 & 7:57\\
-11 & Simulated passive orders fill too slowly & Result 1 & 94 & 0:40 & 8:37\\
-12 & Most cells fail the rule; markouts fail most & Result 2 & 113 & 0:48 & 9:26\\
-13 & On the real data, simple queue rules get fills right & Result 3 & 109 & 0:47 & 10:12\\
-14 & The simulated price does not trade through a resting order & Diagnosis & 184 & 1:19 & 11:31\\
-15 & Where MSCL v2 stands & Status & 88 & 0:38 & 12:09\\
-16 & Limitations and next steps & Limitations & 105 & 0:45 & 12:54\\
-17 & Three takeaways & Conclusion & 84 & 0:36 & 13:30\\
-18 & References & References (not spoken) & 0 & 0:00 & 13:30\\
-19 & Thank you & Closing and Q\&A & 8 & 0:03 & 13:33\\
-\midrule & \textbf{Total} & & \textbf{1898} & & \textbf{13:33}\\\bottomrule\end{tabular}\end{center}
+1 & MSCL v2: an order-level market simulator, tested against the real queue & Opening & 111 & 0:48 & 0:48\\
+2 & The first simulator taught us where realism breaks & Motivation & 120 & 0:51 & 1:39\\
+3 & An exact exchange, a calibrated crowd, and a firewall & Design & 105 & 0:45 & 2:24\\
+4 & The exchange reproduces every real message & Engine and data & 120 & 0:51 & 3:15\\
+5 & Each step of the background model earns its place on held-out days & Background flow & 126 & 0:54 & 4:09\\
+6 & Agents bring back volatility; impact stays too large & Agents and impact & 132 & 0:57 & 5:06\\
+7 & Stage 7 closed with its failures written down & Gate G7 & 98 & 0:42 & 5:48\\
+8 & Strategies see only what a real trader would see & Firewall and accounts & 101 & 0:43 & 6:31\\
+9 & Strategies, scenarios and RL run from Python & Python and RL & 89 & 0:38 & 7:09\\
+10 & EXP-5: every simulated fill checked against the real queue & Execution validation design & 128 & 0:55 & 8:04\\
+11 & Simulated passive orders fill too slowly & Result 1 & 94 & 0:40 & 8:45\\
+12 & Most cells fail the rule; markouts fail most & Result 2 & 113 & 0:48 & 9:33\\
+13 & On the real data, simple queue rules get fills right & Result 3 & 109 & 0:47 & 10:20\\
+14 & The simulated price does not trade through a resting order & Diagnosis & 184 & 1:19 & 11:39\\
+15 & Where MSCL v2 stands & Status & 88 & 0:38 & 12:16\\
+16 & Limitations and next steps & Limitations & 105 & 0:45 & 13:01\\
+17 & Three takeaways & Conclusion & 84 & 0:36 & 13:37\\
+18 & References & References (not spoken) & 0 & 0:00 & 13:37\\
+19 & Thank you & Closing and Q\&A & 8 & 0:03 & 13:41\\
+\midrule & \textbf{Total} & & \textbf{1915} & & \textbf{13:41}\\\bottomrule\end{tabular}\end{center}
 \textbf{Adapting the length.}\begin{itemize}[leftmargin=1.2em,itemsep=0.2em]
 \item \textbf{10 minutes:} say only the first sentence of slides 4 and 5; merge slide 9 into one sentence on slide 8;
 on slide 15 say only the last sentence.
@@ -68,12 +68,12 @@ on slide 15 say only the last sentence.
 notes; on slide 14, add the era C numbers and the M6 check.
 \end{itemize}
 \newpage
-\slidehead{1}{MSCL v2: an order-level market simulator, tested against the real queue}{Opening}{0:40}
-Good morning. This talk is a status report on MSCL v2, the second version of our limit order book simulator. I will tell you three things: what we have built, what we have calibrated, and what happened when we checked the simulator's fills, order by order, against the \stress{real queue} of the Nasdaq order book. \pausecue{} The short answer is that the exchange is exact, the crowd is close, and execution is \stress{not yet credible}. I will show you exactly where it fails.
+\slidehead{1}{MSCL v2: an order-level market simulator, tested against the real queue}{Opening}{0:48}
+Good morning. This talk is a status report on MSCL v2, the second version of our limit order book simulator. The four boxes at the bottom of this slide are the whole story. We \stress{built} an exact exchange; we \stress{calibrated} a crowd of other traders; we \stress{tested} the simulator's fills, order by order, against the real queue of the Nasdaq order book; and we \stress{found} that simulated passive orders fill too slowly. \pausecue{} The short answer is that the exchange is exact, the crowd is close, and execution is \stress{not yet credible}. I will show you exactly where it fails.
 
 \transline{Let me start with why there is a second version at all.}
 
-\begin{concept}MSCL v2 lives in the repository mscl\_v2 (Rust workspace + Python package). Status as of 10 Dec 2026: Stages 1--7 done, Stage 8 increments 1--6 done, increment 7 (under-fill diagnosis) run; G8 kept open (user decision, 9 Dec).\end{concept}
+\begin{concept}MSCL v2 lives in the repository mscl\_v2 (Rust workspace + Python package). Status as of 10 Dec 2026: Stages 1--7 done, Stage 8 increments 1--7 done (increment 7: under-fill diagnosis); G8 kept open (user decision, 9 Dec). Title figure: the chart is AMD on 30 Dec 2019, real 10-minute candles of the mid price (decoration only). Box 1 shows the real AMD book at 11:00 that day; box 2 is a schematic of self-exciting order flow (not data); box 4 shows the EXP-5 era A shares filled within 1\,s (\exFillAOneExact{} real, \exFillAOneSim{} simulated).\end{concept}
 
 \slidehead{2}{The first simulator taught us where realism breaks}{Motivation}{0:51}
 \linkline{Why build a second simulator at all?}

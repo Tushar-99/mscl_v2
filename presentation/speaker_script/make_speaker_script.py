@@ -17,14 +17,17 @@ S = [
     dict(n=1, title="MSCL v2: an order-level market simulator, tested against the real queue", part="Opening",
          link=None,
          text=r"""Good morning. This talk is a status report on MSCL v2, the second version of our limit order book
-simulator. I will tell you three things: what we have built, what we have calibrated, and what happened when we checked
-the simulator's fills, order by order, against the \stress{real queue} of the Nasdaq order book. \pausecue{} The short
-answer is that the exchange is exact, the crowd is close, and execution is \stress{not yet credible}. I will show you
-exactly where it fails.""",
+simulator. The four boxes at the bottom of this slide are the whole story. We \stress{built} an exact exchange; we
+\stress{calibrated} a crowd of other traders; we \stress{tested} the simulator's fills, order by order, against the
+real queue of the Nasdaq order book; and we \stress{found} that simulated passive orders fill too slowly.
+\pausecue{} The short answer is that the exchange is exact, the crowd is close, and execution is \stress{not yet
+credible}. I will show you exactly where it fails.""",
          trans=r"""Let me start with why there is a second version at all.""",
          notes=r"""MSCL v2 lives in the repository mscl\_v2 (Rust workspace + Python package). Status as of 10 Dec 2026:
-Stages 1--7 done, Stage 8 increments 1--6 done, increment 7 (under-fill diagnosis) run; G8 kept open (user decision,
-9 Dec)."""),
+Stages 1--7 done, Stage 8 increments 1--7 done (increment 7: under-fill diagnosis); G8 kept open (user decision,
+9 Dec). Title figure: the chart is AMD on 30 Dec 2019, real 10-minute candles of the mid price (decoration only). Box 1
+shows the real AMD book at 11:00 that day; box 2 is a schematic of self-exciting order flow (not data); box 4 shows the
+EXP-5 era A shares filled within 1\,s (\exFillAOneExact{} real, \exFillAOneSim{} simulated)."""),
     dict(n=2, title="The first simulator taught us where realism breaks", part="Motivation",
          link=r"""Why build a second simulator at all?""",
          text=r"""Our first simulator, MSCL-LOB, gave a market that reacted, but its impact was \stress{not realistic}
