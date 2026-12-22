@@ -1,0 +1,60 @@
+\section{The simulator}\label{sec:model}
+\begin{figure}[t]\centering\resizebox{\linewidth}{!}{\input{figures/overview}}
+\caption{The simulator. Five components generate orders from the state of an order-level exchange; a strategy's orders enter the same queues. Everything is estimated on training days and tested on days the simulator never saw.}\label{fig:overview}\end{figure}
+Figure~\ref{fig:overview} shows the parts of the simulator.
+\subsection{Exchange}
+The engine keeps every order, with price--time priority, partial and full cancellation, replacement with loss of priority, hidden orders and
+immediate-or-cancel orders. It processes 3--4 million messages per second on one core. A strategy submits orders through the same interface as the
+simulated flow and its orders rest in the same queues. Nothing in the order flow can tell whose order it reacts to.
+
+\subsection{Order flow}
+\paragraph{Arrivals.} Limit orders, market orders and hidden orders on each side arrive with intensity
+\begin{equation}
+\lambda_e(t)=s_e(t)\,\mu_e(x_t)+\sum_{e'}\sum_{t_j<t,\,e_j=e'}\sum_{k=1}^{6}\alpha_{ee'k}\,\omega_k e^{-\omega_k (t-t_j)} .\label{eq:lambda}
+\end{equation}
+The state $x_t$ has 175 cells: six classes of spread by five quantile classes of each best queue, and one-sided books. $\mu_e$ is the
+queue-reactive baseline, $s_e$ the seasonality in five-minute bins, and $\omega_k\in\{1,10,\dots,10^5\}\,\mathrm{s}^{-1}$ covers delays from ten
+microseconds to one second. Baseline and excitation are estimated jointly by expectation--maximisation
+\citep{veen2008estimation,varadhan2008simple}.
+
+\paragraph{Cancellations.} Each order carries its own hazard. Away from the best price it depends on the order's age, its class at birth and its
+distance from the best; at the best, on age, position in the queue, queue size and imbalance:
+\begin{equation}
+h_i(t)=\begin{cases}h_P(a_i\mid c_i)\,g(d_i)+h_R(\Delta_i)&\text{behind the best,}\\
+h_B(a_i\mid c_i)\,r_p(q_i,\mathrm{imb})\,r_s(Q)+h_R(\Delta_i)&\text{at the best.}\end{cases}
+\end{equation}
+$a_i$ is the age, $c_i$ the birth class, $d_i$ the distance in ticks and $\Delta_i$ the move of the best price since birth. The separate hazard at the
+best matters: an order one minute old is cancelled at $0.05$--$0.14$ per second there, and at $0.0003$--$0.003$ elsewhere. Hazards are shrunk to class-pooled values by a Gamma prior of capped weight.
+
+\paragraph{Market-order sizes.} Real traders look at the queue before they trade. The share of market orders that clear the best level falls steeply with
+its size, in every stock-era. We draw each size from the training days' distribution of the \emph{fraction of the queue taken}, by queue class.
+
+\paragraph{Refill.} On one-tick books, a gap opened by a trade or a cancellation is usually closed within milliseconds by a new order on one of the two sides.
+Stocks whose training mean spread is below 1.5 ticks use the measured probability, side and delay of this refill.
+
+\subsection{Wide spreads}\label{sec:wide}
+The first version failed on wide-spread books: in 4 of 40 stock-eras the simulated spread grew without limit. Two causes were found.
+\begin{enumerate}
+\item \emph{A fixed window.} New orders excited further orders only when they were within 200 ticks of the opposite best price. Once the spread
+passed 200 ticks no order excited anything, activity collapsed and the book stayed empty.
+\item \emph{No restoring force.} Order placement did not depend on the spread above 50 ticks. A wide spread then diffuses.
+\end{enumerate}
+Real orders behave differently (Figure~\ref{fig:place}). The wider the spread, the more orders are placed inside it, and the distance by which they improve the price grows with the
+spread, although less than proportionally; many still improve it by a single tick. We therefore let the window move with the spread. Above $s_0=50$ ticks, the odds that an order is placed inside the
+spread are multiplied by $(s/s_0)^{\beta}$, and with probability $w$ its distance inside is scaled by $s/s_0$:
+\begin{equation}
+p(\delta\mid s)\propto\begin{cases}(s/s_0)^{\beta}\,[(1-w)\,p_0(\delta)+w\,p_0^{(s/s_0)}(\delta)]&\delta<0\ \text{(inside)},\\ p_0(\delta)&\delta\ge 0,\end{cases}
+\end{equation}
+where $p_0$ is the law at 50 ticks and $p_0^{(c)}$ the law stretched by $c$. $w$ and $\beta$ are maximum-likelihood estimates per side on the training
+days. The choice between a fixed, a stretched and a mixed law was made on the held-out likelihood of real orders, not on simulations.
+Below 50 ticks nothing changes.
+
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{figures/place}
+\caption{Where real limit orders are placed when the spread is wide. (a)~Median improvement of the best price, as a fraction of the spread; an improvement of a fixed number of ticks would fall by a factor of 27 across the axis. (b)~Share of limit orders placed inside the spread. Grey: each of seven wide-spread stock-eras; blue: their median.}\label{fig:place}\end{figure}
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{figures/spread}
+\caption{Simulated spreads before and after the repair, for a held-out day of three stocks whose simulated spread ran away. Black: the real day; grey: the recipe before the repair; blue: the final model, which stays near the real spread but fluctuates more.}\label{fig:spread}\end{figure}
+
+\subsection{What we tested and did not adopt}
+\emph{Memory of past prices.} Models of latent liquidity explain the square-root law by slow traders who wait at past prices
+\citep{toth2011anomalous,donier2015fully}. We looked for their trace in public order flow (Section~\ref{sec:impact}). \emph{Agents.} A layer of
+metaorder executors and inventory-averse market makers \citep{gueant2013dealing} can be switched on; Section~\ref{sec:results} reports what it adds.

@@ -1,0 +1,35 @@
+% Schematic of the simulator and of the evaluation (TikZ, typeset with the paper)
+\begin{tikzpicture}[font=\footnotesize, >={Stealth[length=4pt,width=3.4pt]}, node distance=1.6mm,
+  comp/.style={draw=oursB!45, fill=white, rounded corners=1.5pt, line width=.45pt, inner xsep=4pt, inner ysep=2.4pt, text width=3.9cm, align=left},
+  big/.style={rounded corners=3pt, line width=.6pt},
+  side/.style={draw=inkC!80, fill=inkA, rounded corners=3pt, line width=.5pt, inner xsep=5pt, inner ysep=4pt, align=left},
+  sub/.style={font=\scriptsize, text=inkB},
+  lab/.style={font=\scriptsize\itshape, text=inkB},
+  flow/.style={->, line width=.7pt, draw=inkB}]
+\newcommand{\comp}[2]{\textbf{#1}\\[-.5pt]{\scriptsize\color{inkB}#2}}
+\node[comp] (arr) {\comp{Arrivals}{queue-reactive rate $\times$ season $+$ excitation (10\,\textmu s--1\,s)}};
+\node[comp, below=of arr] (can) {\comp{Cancellations}{per order: age, queue position, distance, price moves}};
+\node[comp, below=of can] (mkt) {\comp{Market-order sizes}{a share of the queue at the best price}};
+\node[comp, below=of mkt] (ref) {\comp{Refill}{gaps on one-tick books}};
+\node[comp, below=of ref] (wid) {\comp{Wide spreads}{placement law, window moves with the spread}};
+\node[font=\small\bfseries, text=oursB, anchor=south west, inner sep=0pt] (ft) at ([yshift=3.2mm]arr.north west) {Order flow};
+\begin{scope}[on background layer]
+\node[big, draw=oursB, fill=oursA, fit=(ft)(arr)(wid), inner xsep=4pt, inner ysep=4pt] (flow) {};
+\end{scope}
+
+\node[big, draw=inkB, fill=white, right=17mm of flow.east, anchor=west, text width=3.0cm, align=center, inner sep=6pt] (ex)
+  {\textbf{Exchange}\\[1pt]{\scriptsize\color{inkB} every order in its queue, price--time priority, hidden and IOC orders; 3--4 million messages/s}};
+\node[side, above=7mm of ex, text width=3.0cm, align=center] (st) {\textbf{Strategy}\\[-.5pt]{\scriptsize\color{inkB} same interface, same queues}};
+
+\draw[flow] ([yshift=4mm]flow.east) -- node[above, lab] {orders} ([yshift=4mm]flow.east -| ex.west);
+\draw[flow] ([yshift=-4mm]flow.east -| ex.west) -- node[below, lab] {book, queues} ([yshift=-4mm]flow.east);
+\draw[flow] (st) -- node[right, lab] {orders} (ex);
+
+\node[side, left=10mm of flow.west, anchor=east, text width=2.45cm] (data) {\textbf{Nasdaq data}\\[-.5pt]{\scriptsize\color{inkB} every message; 48 stocks; 2019--21 and 2025--26}};
+\draw[flow] (data) -- node[above, lab] {fit} (data -| flow.west);
+
+\node[side, right=10mm of ex.east, anchor=west, text width=2.45cm] (ev) {\textbf{Test}\\[-.5pt]{\scriptsize\color{inkB} 13 statistics, distributions, fills, impact}};
+\draw[flow] (ex) -- node[above, lab] {runs} (ev);
+\draw[flow, draw=inkC, dashed, line width=.5pt] (data.south) |- ([yshift=-5mm]flow.south) -| (ev.south);
+\node[lab, below] at ([yshift=-5mm]$(flow.south)!.5!(flow.south -| ev.south)$) {held-out days, never used for fitting};
+\end{tikzpicture}

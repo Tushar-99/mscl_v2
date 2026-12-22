@@ -1,0 +1,30 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage{lmodern,microtype}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,caption,subcaption,enumitem}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+\captionsetup{font=small,labelfont=bf}\setlist{nosep}
+\usepackage{tikz}\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\definecolor{oursA}{HTML}{EEF5FD}\definecolor{oursB}{HTML}{257DE0}\definecolor{inkA}{HTML}{F5F6F8}\definecolor{inkB}{HTML}{4F5964}\definecolor{inkC}{HTML}{8A939D}
+\newcommand{\TBD}[1]{\textcolor{red}{[#1]}}
+\newcommand{\J}{J}
+\input{numbers}
+\title{Shock the Market, Not the Statistics:\\ An Order-Level Simulator of Nasdaq Limit Order Books,\\ Confirmed on Sealed Stocks}
+\author{Tushar\\ \small Indian Institute of Technology Kharagpur}
+\date{\small December 2026}
+\begin{document}\maketitle
+\input{abstract}
+\input{sections/intro}
+\input{sections/related}
+\input{sections/data}
+\input{sections/model}
+\input{sections/evaluation}
+\input{sections/results}
+\input{sections/impact}
+\input{sections/limits}
+\bibliographystyle{plainnat}
+{\small\bibliography{refs}}
+\appendix
+\input{sections/appendix}
+\end{document}

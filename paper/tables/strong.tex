@@ -1,0 +1,10 @@
+\begin{tabular}{@{}lcccccc@{}}\toprule & median $J$ & worst $J$ & $J>100$ & error ratio [95\%] & ours better & $p$ \\\midrule \multicolumn{7}{@{}l}{\emph{Sealed stocks (24), leave-one-day-out fits}}\\
+\textbf{Ours} & 2.49 & $3\times10^{8}$ & 1/48 & & & \\
+Hawkes queue-reactive & 6.58 & $2\times10^{8}$ & 9/48 & 2.3 [1.9, 3.1] & 23/24 & $<0.001$ \\
+\addlinespace \multicolumn{7}{@{}l}{\emph{Sealed stocks (8), half fits}}\\
+\textbf{Ours} & 2.48 & 7.28 & 0/16 & & & \\
+Pretrained transformer & 6.24 & 18.3 & 0/15 & 2.4 [1.7, 3.4] & 8/8 & 0.008 \\
+Agent-based, evolution strategy & 29.7 & 86.7 & 0/16 & 12.6 [4.0, 20.1] & 8/8 & 0.008 \\
+\addlinespace \multicolumn{7}{@{}l}{\emph{Development stocks (24), leave-one-day-out fits}}\\
+\textbf{Ours} & 2.33 & 11.7 & 0/48 & & & \\
+Hawkes queue-reactive & 4.05 & $2\times10^{4}$ & 2/48 & 1.8 [1.4, 2.1] & 24/24 & $<0.001$ \\\bottomrule\end{tabular}

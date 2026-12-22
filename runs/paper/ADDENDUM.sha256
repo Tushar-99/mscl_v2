@@ -1,0 +1,19 @@
+5b1ecfbb478155244d6dc67f26b71b00da6dd9ed647aec519f8767c7884a8c7c  runs/paper/ADDENDUM_BASELINES.md
+Mon Dec 21 06:48:05 AM IST 2026
+932d7fb14fad8d55f0f6d88f5bc634eadf4775490e368eca5cabe6ae30bd3322  runs/paper/ADDENDUM_BASELINES.md
+788edb80156cf31c83f11e84327c001fbc61c3738ed9967cee0b3e36df61e258  python/mscl_v2/baselines/abides_v3.py
+ab56e5ad5caf573e55769ede43d014d31ad2fb7e5046782ef12bd3254e2a868f  python/mscl_v2/baselines/abides_v2.py
+d2c2acbdf9ffac5b222f64919b0e95ab490a189b140ff6c77617fe1aa83b2eef  scripts/paper/abides_cma.py
+80974b97520cb66cf451ebbb353565dcecebeb1d6dd056e679aebf6d1e6d93fb  scripts/paper/ab3.sh
+f734b37410228ae78b1b18a5460f2cc6888e83dff7b96dac72ef775b5da82fd6  scripts/paper/addendum.py
+Mon Dec 21 07:50:32 AM IST 2026
+# Part 2a text corrected (count of pilot runs) before any sealed run:
+417460541779feff9dce9ba8edfbcad37d00f9af0de143e7acb8eccc5fe76351  runs/paper/ADDENDUM_BASELINES.md
+Mon Dec 21 07:50:40 AM IST 2026
+Mon Dec 21 09:20:32 AM IST 2026
+# Part 2b (transformer) frozen before any sealed transformer run:
+7a27dedee9b0ac235c02acb851bbb0b4d28c2c155f91e4bc67bcc16f70649f06  runs/paper/ADDENDUM_BASELINES.md
+08a9af2528bcb2d9bf47c34f50ec755e24809ce0b31f91a253d53fd18ec43a4d  python/mscl_v2/baselines/neural_tf.py
+7c2ee1d10deb03ed14160ce0d14f7964cd00b3dae20e3b8909430bc8e2dfc526  python/mscl_v2/baselines/nn_pre.py
+43058fc0a058e078cae5adf27d3dba2059ee268fd8cb1bcb19dabab9dfdd48cb  python/mscl_v2/baselines/neural.py
+ec61a5f5efab901461ad2763ec3f981931f701ec64daa69dd8d50ee5e023966d  data/neural/tf_worker.sh

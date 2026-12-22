@@ -1,0 +1,372 @@
+{
+ "m3qdrktv<m1": {
+  "all": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.18311273471509007,
+   "p": 5.960464477539063e-08
+  },
+  "median of the statistics": {
+   "n": 24,
+   "wins": 23,
+   "ratio": 0.6729845705910366,
+   "p": 1.1920928955078125e-07
+  },
+  "without sign memory": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.3669716545659129,
+   "p": 5.960464477539063e-08
+  },
+  "only queues, spread, price changes, volatility": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.24613025763523805,
+   "p": 5.960464477539063e-08
+  },
+  "only rates": {
+   "n": 24,
+   "wins": 21,
+   "ratio": 0.767652076900734,
+   "p": 6.556510925292969e-06
+  },
+  "without addB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.1754806827852008,
+   "p": 5.960464477539063e-08
+  },
+  "without addA": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17603089036183997,
+   "p": 5.960464477539063e-08
+  },
+  "without canB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17501818020024557,
+   "p": 5.960464477539063e-08
+  },
+  "without canA": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17569686002728874,
+   "p": 5.960464477539063e-08
+  },
+  "without mktB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17397861173841248,
+   "p": 5.960464477539063e-08
+  },
+  "without mktS": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17299670207587434,
+   "p": 5.960464477539063e-08
+  },
+  "without L1b": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17565182606246627,
+   "p": 5.960464477539063e-08
+  },
+  "without L1a": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.18053741355628536,
+   "p": 5.960464477539063e-08
+  },
+  "without spread": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17669230931686236,
+   "p": 5.960464477539063e-08
+  },
+  "without C1": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.3662131442671846,
+   "p": 5.960464477539063e-08
+  },
+  "without C10": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17498852354082897,
+   "p": 5.960464477539063e-08
+  },
+  "without midchg": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17256056009147702,
+   "p": 5.960464477539063e-08
+  },
+  "without rv": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.2147812134395435,
+   "p": 5.960464477539063e-08
+  }
+ },
+ "m3qdrktv<m0": {
+  "all": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.18319268665062918,
+   "p": 5.960464477539063e-08
+  },
+  "median of the statistics": {
+   "n": 24,
+   "wins": 14,
+   "ratio": 0.9387247740958075,
+   "p": 0.09375065565109253
+  },
+  "without sign memory": {
+   "n": 24,
+   "wins": 18,
+   "ratio": 0.8043347113699586,
+   "p": 0.004357397556304932
+  },
+  "only queues, spread, price changes, volatility": {
+   "n": 24,
+   "wins": 20,
+   "ratio": 0.6363189302313528,
+   "p": 0.0002472400665283203
+  },
+  "only rates": {
+   "n": 24,
+   "wins": 5,
+   "ratio": 1.1033717752698584,
+   "p": 0.9988771080970764
+  },
+  "without addB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17326084973901387,
+   "p": 5.960464477539063e-08
+  },
+  "without addA": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17183151885259873,
+   "p": 5.960464477539063e-08
+  },
+  "without canB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17261823482977093,
+   "p": 5.960464477539063e-08
+  },
+  "without canA": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17113204904393695,
+   "p": 5.960464477539063e-08
+  },
+  "without mktB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17562905720598307,
+   "p": 5.960464477539063e-08
+  },
+  "without mktS": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.1745998788853093,
+   "p": 5.960464477539063e-08
+  },
+  "without L1b": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17569106789463748,
+   "p": 5.960464477539063e-08
+  },
+  "without L1a": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17647851380535673,
+   "p": 5.960464477539063e-08
+  },
+  "without spread": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17467600593025318,
+   "p": 5.960464477539063e-08
+  },
+  "without C1": {
+   "n": 24,
+   "wins": 18,
+   "ratio": 0.7990829357763333,
+   "p": 0.0003711581230163574
+  },
+  "without C10": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.17555351940736583,
+   "p": 5.960464477539063e-08
+  },
+  "without midchg": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.1861354616118502,
+   "p": 5.960464477539063e-08
+  },
+  "without rv": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.1667709875150026,
+   "p": 5.960464477539063e-08
+  }
+ },
+ "m3qdrktv<m3abmkt": {
+  "all": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.632494478634829,
+   "p": 5.960464477539063e-08
+  },
+  "median of the statistics": {
+   "n": 24,
+   "wins": 16,
+   "ratio": 0.9307756159211785,
+   "p": 0.007522463798522949
+  },
+  "without sign memory": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.5938516250464805,
+   "p": 5.960464477539063e-08
+  },
+  "only queues, spread, price changes, volatility": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.4322385908378194,
+   "p": 5.960464477539063e-08
+  },
+  "only rates": {
+   "n": 24,
+   "wins": 13,
+   "ratio": 0.9921310656098886,
+   "p": 0.27283477783203125
+  },
+  "without addB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6245383677921458,
+   "p": 5.960464477539063e-08
+  },
+  "without addA": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6234256948295643,
+   "p": 5.960464477539063e-08
+  },
+  "without canB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6202132631371684,
+   "p": 5.960464477539063e-08
+  },
+  "without canA": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6201853153191282,
+   "p": 5.960464477539063e-08
+  },
+  "without mktB": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6205025691849585,
+   "p": 5.960464477539063e-08
+  },
+  "without mktS": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6211283965278624,
+   "p": 5.960464477539063e-08
+  },
+  "without L1b": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6522271290589596,
+   "p": 5.960464477539063e-08
+  },
+  "without L1a": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6491373356368849,
+   "p": 5.960464477539063e-08
+  },
+  "without spread": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6065653303412172,
+   "p": 5.960464477539063e-08
+  },
+  "without C1": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6117034295804971,
+   "p": 5.960464477539063e-08
+  },
+  "without C10": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6162343215208097,
+   "p": 5.960464477539063e-08
+  },
+  "without midchg": {
+   "n": 24,
+   "wins": 24,
+   "ratio": 0.6449788810095682,
+   "p": 5.960464477539063e-08
+  },
+  "without rv": {
+   "n": 24,
+   "wins": 16,
+   "ratio": 0.9085091051464288,
+   "p": 0.0019503235816955566
+  }
+ },
+ "m3qdrktv_hf<neural": {
+  "all": null,
+  "median of the statistics": null,
+  "without sign memory": null,
+  "only queues, spread, price changes, volatility": null,
+  "only rates": null,
+  "without addB": null,
+  "without addA": null,
+  "without canB": null,
+  "without canA": null,
+  "without mktB": null,
+  "without mktS": null,
+  "without L1b": null,
+  "without L1a": null,
+  "without spread": null,
+  "without C1": null,
+  "without C10": null,
+  "without midchg": null,
+  "without rv": null
+ },
+ "m3qdrktv_hf<abides": {
+  "all": null,
+  "median of the statistics": null,
+  "without sign memory": null,
+  "only queues, spread, price changes, volatility": null,
+  "only rates": null,
+  "without addB": null,
+  "without addA": null,
+  "without canB": null,
+  "without canA": null,
+  "without mktB": null,
+  "without mktS": null,
+  "without L1b": null,
+  "without L1a": null,
+  "without spread": null,
+  "without C1": null,
+  "without C10": null,
+  "without midchg": null,
+  "without rv": null
+ }
+}

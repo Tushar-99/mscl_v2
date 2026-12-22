@@ -1,0 +1,10 @@
+\paragraph{Response to ordinary flow.} The probe is an artificial order. The same defect can be measured without one, on the flow that the market itself produces. We cut each day into windows of 1, 5 and 30 minutes and regress the change of the mid price
+(in units of the real day's volatility) on the signed volume of market orders in the same window (as a fraction of the real day's volume), pooling the days of a stock-era. The same regression is run on real and on simulated days (Figure~\ref{fig:flowresp}).
+
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{figures/flowresp}
+\caption{Price change per unit of signed market-order flow, by window length. Lines: median over stock-eras; bands: quartiles.}\label{fig:flowresp}\end{figure}
+
+On real days the slope falls with the window: on the sealed stocks from 12.8 at one minute to 8.5 at five and 3.2 at thirty minutes. This is what impact that partly decays would produce: within a long window, the price move caused by early flow has had time to fade. In our simulator the slope
+stays where it starts (12.3, 12.8 and 14.0). At one minute it is right, and closer to the real slope than queue-reactive's in 40 of 48 stock-eras. At thirty minutes it is four times too large. Queue-reactive is too weak at one and five minutes (5.1 and 4.8) and, because its slope also stays flat, matches the real one only at thirty minutes (3.1). Flow also
+explains far more of the simulated price than of the real one ($R^2$ of 0.34--0.42 against 0.04--0.22), because the simulated market has no news.
+The development stocks give the same picture. The defect of the probe experiment therefore appears in ordinary trading as well: what flow does to the simulated price stays.

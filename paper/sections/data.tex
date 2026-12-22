@@ -1,0 +1,20 @@
+\section{Data}\label{sec:data}
+We use the public sample days of Nasdaq TotalView-ITCH 5.0: every displayed order, cancellation, replacement and execution, with
+nanosecond time stamps. Each day is replayed from the first message through our matching engine. Replay is an exact test of the engine: on 491
+symbol-days, the rebuilt book after each of 751.8 million messages equals that of an independent implementation.
+
+\begin{table}[t]\centering\small
+\caption{Data. A \emph{stock-era} is one stock in one period. Parameters are never pooled across periods.}\label{tab:data}
+\begin{tabular}{@{}p{.17\linewidth}p{.25\linewidth}p{.25\linewidth}p{.23\linewidth}@{}}\toprule
+Set & Stocks & Days & Role\\\midrule
+Development & 4 (AMD, MSFT, INTC, NVDA) & 11 in 2019--21, 8 in 2025--26 & model building\\
+First confirmation & 20 & the same 19, and 16--18 Dec 2025 & found the spread failure; then development\\
+Sealed confirmation & 24, extracted only after the freeze & the same 19, and 16--18 Dec 2025 & final tests, run once\\
+\bottomrule\end{tabular}\end{table}
+
+All statistics use 09:45--15:45. The periods differ strongly: in 2025--26 a large-tick stock such as NVDA carries an order of magnitude more
+messages than in 2019--21. Stocks range from one-tick books (INTC) to books with a mean spread above 60 ticks (AMZN and GOOG before their
+share splits).
+
+\textbf{What is unseen.} The sealed stocks played no part in any choice. The calendar days did, through other stocks. No further
+full Nasdaq day is public, so a test on days that are new \emph{and} full-depth is impossible with open data. Section~\ref{sec:limits} returns to this.

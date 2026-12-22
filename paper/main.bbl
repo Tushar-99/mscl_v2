@@ -1,0 +1,201 @@
+\begin{thebibliography}{38}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Almgren et~al.(2005)Almgren, Thum, Hauptmann, and Li]{almgren2005direct}
+Robert Almgren, Chee Thum, Emmanuel Hauptmann, and Hong Li.
+\newblock Direct estimation of equity market impact.
+\newblock \emph{Risk}, 18\penalty0 (7):\penalty0 58--62, 2005.
+
+\bibitem[Amrouni et~al.(2021)Amrouni, Moulin, Vann, Vyetrenko, Balch, and Veloso]{amrouni2021abides}
+Selim Amrouni, Aymeric Moulin, Jared Vann, Svitlana Vyetrenko, Tucker Balch, and Manuela Veloso.
+\newblock {ABIDES-Gym}: Gym environments for multi-agent discrete event simulation and application to financial markets.
+\newblock In \emph{Proceedings of the ACM International Conference on AI in Finance (ICAIF)}, 2021.
+
+\bibitem[Bacry et~al.(2015{\natexlab{a}})Bacry, Iuga, Lasnier, and Lehalle]{bacry2015market}
+Emmanuel Bacry, Adrian Iuga, Matthieu Lasnier, and Charles-Albert Lehalle.
+\newblock Market impacts and the life cycle of investors orders.
+\newblock \emph{Market Microstructure and Liquidity}, 1\penalty0 (2):\penalty0 1550009, 2015{\natexlab{a}}.
+
+\bibitem[Bacry et~al.(2015{\natexlab{b}})Bacry, Mastromatteo, and Muzy]{bacry2015hawkes}
+Emmanuel Bacry, Iacopo Mastromatteo, and Jean-Fran{\c{c}}ois Muzy.
+\newblock Hawkes processes in finance.
+\newblock \emph{Market Microstructure and Liquidity}, 1\penalty0 (1):\penalty0 1550005, 2015{\natexlab{b}}.
+
+\bibitem[Berti et~al.(2025)Berti, Prenkaj, and Velardi]{berti2025trades}
+Leonardo Berti, Bardh Prenkaj, and Paola Velardi.
+\newblock {TRADES}: Generating realistic market simulations with diffusion models, 2025.
+\newblock ECAI 2025; arXiv:2502.07071.
+
+\bibitem[Bodor and Carlier(2024)]{bodor2024novel}
+Hamza Bodor and Laurent Carlier.
+\newblock A novel approach to queue-reactive models: The importance of order sizes, 2024.
+\newblock arXiv:2405.18594.
+
+\bibitem[Bodor and Carlier(2025)]{bodor2025deep}
+Hamza Bodor and Laurent Carlier.
+\newblock Deep learning meets queue-reactive: A framework for realistic limit order book simulation, 2025.
+\newblock arXiv:2501.08822.
+
+\bibitem[Byrd et~al.(2020)Byrd, Hybinette, and Balch]{byrd2020abides}
+David Byrd, Maria Hybinette, and Tucker~Hybinette Balch.
+\newblock {ABIDES}: Towards high-fidelity multi-agent market simulation.
+\newblock In \emph{Proceedings of the 2020 ACM SIGSIM Conference on Principles of Advanced Discrete Simulation}, pages 11--22, 2020.
+
+\bibitem[Coletta et~al.(2022)Coletta, Moulin, Vyetrenko, and Balch]{coletta2022learning}
+Andrea Coletta, Aymeric Moulin, Svitlana Vyetrenko, and Tucker Balch.
+\newblock Learning to simulate realistic limit order book markets from data as a {W}orld {A}gent.
+\newblock In \emph{Proceedings of the ACM International Conference on AI in Finance (ICAIF)}, 2022.
+
+\bibitem[Coletta et~al.(2023)Coletta, Jerome, Savani, and Vyetrenko]{coletta2023conditional}
+Andrea Coletta, Joseph Jerome, Rahul Savani, and Svitlana Vyetrenko.
+\newblock Conditional generators for limit order book environments: Explainability, challenges, and robustness.
+\newblock In \emph{Proceedings of the ACM International Conference on AI in Finance (ICAIF)}, 2023.
+
+\bibitem[Cont et~al.(2010)Cont, Stoikov, and Talreja]{cont2010stochastic}
+Rama Cont, Sasha Stoikov, and Rishi Talreja.
+\newblock A stochastic model for order book dynamics.
+\newblock \emph{Operations Research}, 58\penalty0 (3):\penalty0 549--563, 2010.
+
+\bibitem[Donier et~al.(2015)Donier, Bonart, Mastromatteo, and Bouchaud]{donier2015fully}
+Jonathan Donier, Julius Bonart, Iacopo Mastromatteo, and Jean-Philippe Bouchaud.
+\newblock A fully consistent, minimal model for non-linear market impact.
+\newblock \emph{Quantitative Finance}, 15\penalty0 (7):\penalty0 1109--1121, 2015.
+
+\bibitem[Gu{\'e}ant et~al.(2013)Gu{\'e}ant, Lehalle, and Fernandez-Tapia]{gueant2013dealing}
+Olivier Gu{\'e}ant, Charles-Albert Lehalle, and Joaquin Fernandez-Tapia.
+\newblock Dealing with the inventory risk: a solution to the market making problem.
+\newblock \emph{Mathematics and Financial Economics}, 7\penalty0 (4):\penalty0 477--507, 2013.
+
+\bibitem[Hansen(2016)]{hansen2016cma}
+Nikolaus Hansen.
+\newblock The {CMA} evolution strategy: A tutorial, 2016.
+\newblock arXiv:1604.00772.
+
+\bibitem[Hawkes and Oakes(1974)]{hawkes1974cluster}
+Alan~G. Hawkes and David Oakes.
+\newblock A cluster process representation of a self-exciting process.
+\newblock \emph{Journal of Applied Probability}, 11\penalty0 (3):\penalty0 493--503, 1974.
+
+\bibitem[Huang et~al.(2015)Huang, Lehalle, and Rosenbaum]{huang2015simulating}
+Weibing Huang, Charles-Albert Lehalle, and Mathieu Rosenbaum.
+\newblock Simulating and analyzing order book data: The queue-reactive model.
+\newblock \emph{Journal of the American Statistical Association}, 110\penalty0 (509):\penalty0 107--122, 2015.
+
+\bibitem[Hultin et~al.(2023)Hultin, Hult, Proutiere, Samama, and Tarighati]{hultin2023generative}
+Hanna Hultin, Henrik Hult, Alexandre Proutiere, Samuel Samama, and Ala Tarighati.
+\newblock A generative model of a limit order book using recurrent neural networks.
+\newblock \emph{Quantitative Finance}, 23\penalty0 (6):\penalty0 931--958, 2023.
+
+\bibitem[Jain et~al.(2024)Jain, Firoozye, Kochems, and Treleaven]{jain2024review}
+Konark Jain, Nick Firoozye, Jonathan Kochems, and Philip Treleaven.
+\newblock Limit order book simulations: A review, 2024.
+\newblock arXiv:2402.17359.
+
+\bibitem[Large(2007)]{large2007measuring}
+Jeremy Large.
+\newblock Measuring the resiliency of an electronic limit order book.
+\newblock \emph{Journal of Financial Markets}, 10\penalty0 (1):\penalty0 1--25, 2007.
+
+\bibitem[Li et~al.(2025)Li, Liu, Liu, Fang, Wang, Xu, and Bian]{li2025mars}
+Junjie Li, Yang Liu, Weiqing Liu, Shikai Fang, Lewen Wang, Chang Xu, and Jiang Bian.
+\newblock {MarS}: a financial market simulation engine powered by generative foundation model.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2025.
+\newblock arXiv:2409.07486.
+
+\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019decoupled}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In \emph{International Conference on Learning Representations}, 2019.
+
+\bibitem[Morariu-Patrichi and Pakkanen(2022)]{morariupatrichi2022state}
+Maxime Morariu-Patrichi and Mikko~S. Pakkanen.
+\newblock State-dependent {H}awkes processes and their application to limit order book modelling.
+\newblock \emph{Quantitative Finance}, 22\penalty0 (3):\penalty0 563--583, 2022.
+
+\bibitem[Nagy et~al.(2023)Nagy, Frey, Sapora, Li, Calinescu, Zohren, and Foerster]{nagy2023generative}
+Peer Nagy, Sascha Frey, Silvia Sapora, Kang Li, Anisoara Calinescu, Stefan Zohren, and Jakob Foerster.
+\newblock Generative {AI} for end-to-end limit order book modelling: A token-level autoregressive generative model of message flow using a deep state space network.
+\newblock In \emph{Proceedings of the ACM International Conference on AI in Finance (ICAIF)}, 2023.
+
+\bibitem[Nagy et~al.(2025)Nagy, Frey, Li, Sarkar, Vyetrenko, Zohren, Calinescu, and Foerster]{nagy2025lobbench}
+Peer Nagy, Sascha Frey, Kang Li, Bidipta Sarkar, Svitlana Vyetrenko, Stefan Zohren, Anisoara Calinescu, and Jakob Foerster.
+\newblock {LOB-Bench}: Benchmarking generative {AI} for finance -- an application to limit order book data.
+\newblock In \emph{Proceedings of the 42nd International Conference on Machine Learning}, volume 267 of \emph{PMLR}, pages 45437--45460, 2025.
+\newblock arXiv:2502.09172.
+
+\bibitem[Nigmatulin et~al.(2026)Nigmatulin, Mohl, Frey, Li, Marti-Shahandeh, Cucuringu, Calinescu, Foerster, and Zohren]{nigmatulin2026impact}
+George Nigmatulin, Valentin Mohl, Sascha Frey, Kang Li, Aramis Marti-Shahandeh, Mihai Cucuringu, Anisoara Calinescu, Jakob Foerster, and Stefan Zohren.
+\newblock {LOB-Impact} benchmark: Emergent market impact in generative limit order book models.
+\newblock In \emph{arXiv preprint arXiv:2610.27100}, 2026.
+\newblock \doi{10.1145/3858063.3858909}.
+
+\bibitem[Noble et~al.(2026)Noble, Rosenbaum, and Souilmi]{noble2026bridging}
+Patrick Noble, Mathieu Rosenbaum, and Saad Souilmi.
+\newblock Bridging the reality gap in limit order book simulation, 2026.
+\newblock arXiv:2603.24137.
+
+\bibitem[Platt(2020)]{platt2020comparison}
+Donovan Platt.
+\newblock A comparison of economic agent-based model calibration methods.
+\newblock \emph{Journal of Economic Dynamics and Control}, 113:\penalty0 103859, 2020.
+
+\bibitem[Press et~al.(2022)Press, Smith, and Lewis]{press2022train}
+Ofir Press, Noah~A. Smith, and Mike Lewis.
+\newblock Train short, test long: Attention with linear biases enables input length extrapolation.
+\newblock In \emph{International Conference on Learning Representations}, 2022.
+
+\bibitem[Shazeer(2020)]{shazeer2020glu}
+Noam Shazeer.
+\newblock {GLU} variants improve transformer, 2020.
+\newblock arXiv:2002.05202.
+
+\bibitem[Smith et~al.(2003)Smith, Farmer, Gillemot, and Krishnamurthy]{smith2003statistical}
+Eric Smith, J.~Doyne Farmer, L{\'a}szl{\'o} Gillemot, and Supriya Krishnamurthy.
+\newblock Statistical theory of the continuous double auction.
+\newblock \emph{Quantitative Finance}, 3\penalty0 (6):\penalty0 481--514, 2003.
+
+\bibitem[T{\'o}th et~al.(2011)T{\'o}th, Lemp{\'e}ri{\`e}re, Deremble, de~Lataillade, Kockelkoren, and Bouchaud]{toth2011anomalous}
+Bence T{\'o}th, Yves Lemp{\'e}ri{\`e}re, Cyril Deremble, Joachim de~Lataillade, Julien Kockelkoren, and Jean-Philippe Bouchaud.
+\newblock Anomalous price impact and the critical nature of liquidity in financial markets.
+\newblock \emph{Physical Review X}, 1:\penalty0 021006, 2011.
+
+\bibitem[Varadhan and Roland(2008)]{varadhan2008simple}
+Ravi Varadhan and Christophe Roland.
+\newblock Simple and globally convergent methods for accelerating the convergence of any {EM} algorithm.
+\newblock \emph{Scandinavian Journal of Statistics}, 35\penalty0 (2):\penalty0 335--353, 2008.
+
+\bibitem[Vaswani et~al.(2017)Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez, Kaiser, and Polosukhin]{vaswani2017attention}
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan~N. Gomez, {\L}ukasz Kaiser, and Illia Polosukhin.
+\newblock Attention is all you need.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume~30, 2017.
+
+\bibitem[Veen and Schoenberg(2008)]{veen2008estimation}
+Alejandro Veen and Frederic~P. Schoenberg.
+\newblock Estimation of space--time branching process models in seismology using an {EM}-type algorithm.
+\newblock \emph{Journal of the American Statistical Association}, 103\penalty0 (482):\penalty0 614--624, 2008.
+
+\bibitem[Vyetrenko et~al.(2020)Vyetrenko, Byrd, Petosa, Mahfouz, Dervovic, Veloso, and Balch]{vyetrenko2020get}
+Svitlana Vyetrenko, David Byrd, Nick Petosa, Mahmoud Mahfouz, Danial Dervovic, Manuela Veloso, and Tucker Balch.
+\newblock Get real: Realism metrics for robust limit order book market simulations.
+\newblock In \emph{Proceedings of the ACM International Conference on AI in Finance (ICAIF)}, 2020.
+
+\bibitem[Wu et~al.(2019)Wu, Rambaldi, Muzy, and Bacry]{wu2019queue}
+Peng Wu, Marcello Rambaldi, Jean-Fran{\c{c}}ois Muzy, and Emmanuel Bacry.
+\newblock Queue-reactive {H}awkes models for the order flow, 2019.
+\newblock arXiv:1901.08938.
+
+\bibitem[Zarinelli et~al.(2015)Zarinelli, Treccani, Farmer, and Lillo]{zarinelli2015beyond}
+Elia Zarinelli, Michele Treccani, J.~Doyne Farmer, and Fabrizio Lillo.
+\newblock Beyond the square root: Evidence for logarithmic dependence of market impact on size and participation rate.
+\newblock \emph{Market Microstructure and Liquidity}, 1\penalty0 (2):\penalty0 1550004, 2015.
+
+\bibitem[Zhang and Sennrich(2019)]{zhang2019root}
+Biao Zhang and Rico Sennrich.
+\newblock Root mean square layer normalization.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume~32, 2019.
+
+\end{thebibliography}

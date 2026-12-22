@@ -1,0 +1,22 @@
+\section{Reaction to a large order}\label{sec:impact}
+\paragraph{Design.} A probe buys or sells $\varphi V$ shares over 30 minutes from 10:30, in small orders at regular times, where $V$ is the day's volume. Each run is paired with a run on the
+same random numbers in which the probe does nothing; the difference of the two mid prices is the impact. Twelve stock-eras, all test days, eight seeds and both directions give 1\,872 pairs per size.
+
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{figures/impact}
+\caption{Impact in simulation (development stocks). (a)~Price move at the end of the execution, with 95\% intervals; dashed: the square-root scale of empirical studies. (b)~Average path for an order of 1\% of the daily volume. Grey: the variant with memory of past prices, which was not adopted.}\label{fig:impact}\end{figure}
+
+\paragraph{Result.} Small orders, up to 0.03\% of the daily volume, move the price by about the amount the empirical square-root law suggests, $\sqrt\varphi$ in units of daily volatility \citep{toth2011anomalous}. Beyond that the simulator is
+wrong in three ways (Figure~\ref{fig:impact}). The exponent is 0.85 instead of about 0.5. An order of 1\% of the volume moves the price by 0.61 daily standard deviations, six times too much. And after the order ends the price does not come back: 60
+minutes later the whole move is still there, while empirical studies find that a third to a half disappears \citep{zarinelli2015beyond,bacry2015market}. The same three signs appear in five neural generators measured by \citet{nigmatulin2026impact}.
+
+\paragraph{Can latent liquidity be learned from the book?} The usual explanation of concave and decaying impact is latent liquidity: slow traders who wait at past prices and trade against the move \citep{toth2011anomalous,donier2015fully}.
+If they were visible in public data, trades \emph{against} a price displacement would become more frequent than trades \emph{with} it, and would stay so. We estimated how arrival rates depend on the distance of the price from its own
+average over the last 30 seconds and 10 minutes, beyond what book state and excitation explain, and scored the estimate on days left out.
+\begin{itemize}
+\item The dependence is real: it improves the held-out likelihood of market orders in 47 of 48 stock-eras.
+\item But both sides speed up together. Trades against a 30-second move exceed trades with it by 13\% in the median stock-era (from $-5\%$ to $+34\%$). For a 10-minute move there is no pull back: the median is $-2\%$ (from $-18\%$ to $+15\%$).
+\item Put into the simulator, this memory leaves impact unchanged (Figure~\ref{fig:impact}) and raises $J$ on all 24 development stocks (Table~\ref{tab:abl}). It was not adopted.
+\end{itemize}
+Public order flow thus shows no long-lived restoring force. Latent orders are, by definition, not in the book. A simulator that adds them must take their size from impact data, and can then no longer be tested on impact.
+
+\input{sections/flowresponse}

@@ -1,0 +1,25 @@
+abides         n  16 median J     38.59  max       84.9  J>100 0
+abides_pub     n  16 median J     39.51  max       62.8  J>100 0
+m0             n  50 median J      9.80  max      119.9  J>100 3
+m1             n  50 median J     13.55  max 11974187.8  J>100 5
+m1_hf          n  16 median J     14.58  max       53.8  J>100 0
+m3qdrkt        n  50 median J      3.84  max 2832243296.9  J>100 14
+m3qdrktv       n  50 median J      2.66  max 294870432.2  J>100 3
+m3qdrktv_hf    n  16 median J      2.48  max        7.3  J>100 0
+neural         n  16 median J     37.74  max    11966.5  J>100 4
+real_day       n  50 median J      2.00  max        2.0  J>100 0
+m3qdrktv<m1 {'n': 24, 'wins': 23, 'ties': 0, 'ratio': 0.1917, 'ci': [0.15624603077851187, 0.2406361151637197], 'p': 0.0}
+m3qdrktv<m0 {'n': 24, 'wins': 23, 'ties': 0, 'ratio': 0.2473, 'ci': [0.16857054748004577, 0.30127269102095455], 'p': 0.0}
+m3qdrktv<m3qdrkt {'n': 24, 'wins': 17, 'ties': 0, 'ratio': 0.9425, 'ci': [0.049729418777421305, 0.9880342720818907], 'p': 0.0003}
+m3qdrktv_hf<neural {'n': 8, 'wins': 8, 'ties': 0, 'ratio': 0.094, 'ci': [0.03919136712417696, 0.10749585351302633], 'p': 0.0039}
+m3qdrktv_hf<abides {'n': 8, 'wins': 8, 'ties': 0, 'ratio': 0.0622, 'ci': [0.04557703334090149, 0.08625190717881209], 'p': 0.0039}
+m3qdrktv_hf<abides_pub {'n': 8, 'wins': 8, 'ties': 0, 'ratio': 0.0659, 'ci': [0.04799383971958628, 0.08292438034749106], 'p': 0.0039}
+m3qdrktv_hf<m1_hf {'n': 8, 'wins': 8, 'ties': 0, 'ratio': 0.1615, 'ci': [0.12073348522977889, 0.255205620582941], 'p': 0.0039}
+agents<agents_ref {'n': 0}
+m3qdrktv<m3abmkt {'n': 0}
+m3qdrktv<m3abrefill {'n': 0}
+m3qdrktv<m3abprior {'n': 0}
+m3qdrktv<m3abqueue {'n': 0}
+m3qdrktv<m3abexc {'n': 0}
+m3qdrktv<m3qdrktm {'n': 0}
+later m3qdrktv_ot<m1_ot {'n': 24, 'wins': 22, 'ties': 0, 'ratio': 0.1491, 'ci': [0.09128329855242379, 0.23896925151158727], 'p': 0.0001}

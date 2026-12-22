@@ -1,0 +1,12 @@
+\begin{tabular}{@{}lcccccc@{}}\toprule & median $J$ & worst $J$ & $J>100$ & error ratio [95\%] & ours better & $p$ \\\midrule \multicolumn{7}{@{}l}{\emph{Sealed stocks (8)}}\\
+\textbf{Ours} & 2.48 & 7.28 & 0/16 & & & \\
+Queue-reactive & 14.6 & 53.8 & 0/16 & 6.2 [3.9, 8.3] & 8/8 & 0.004$^\dagger$ \\
+Neural generator & 37.7 & $1\times10^{4}$ & 4/16 & 10.6 [9.3, 25.5] & 8/8 & 0.008 \\
+Agent-based, best of 128 & 38.6 & 84.9 & 0/16 & 16.1 [11.6, 21.9] & 8/8 & 0.008 \\
+Agent-based, as published & 39.5 & 62.8 & 0/16 & 15.2 [12.1, 20.8] & 8/8 & 0.004$^\dagger$ \\
+\addlinespace \multicolumn{7}{@{}l}{\emph{Development stocks (4 for the neural generator, 8 otherwise)}}\\
+\textbf{Ours} & 2.07 & 9.82 & 0/16 & & & \\
+Queue-reactive & 11.5 & 30.2 & 0/16 & 4.5 [3.7, 6.9] & 8/8 & 0.004 \\
+Neural generator & 12.0 & 18.2 & 0/8 & 3.9 [2.4, 4.6] & 4/4 & 0.062 \\
+Agent-based, best of 128 & 15.9 & 28.5 & 0/6 & 5.5 [2.1, 6.9] & 4/4 & 0.062 \\
+Agent-based, as published & 37.9 & 79.0 & 0/5 & 13.2 [5.8, 34.9] & 4/4 & 0.062 \\\bottomrule\end{tabular}

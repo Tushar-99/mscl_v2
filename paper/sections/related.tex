@@ -1,0 +1,23 @@
+\section{Related work}\label{sec:related}
+\textbf{Statistical order flow.} Zero-intelligence and Poisson models give tractable books \citep{smith2003statistical,cont2010stochastic}. The
+queue-reactive model makes intensities depend on queue sizes \citep{huang2015simulating}; later work adds order sizes and event types
+\citep{bodor2024novel} and neural intensities \citep{bodor2025deep}. Hawkes processes describe clustering
+\citep{large2007measuring,bacry2015hawkes}, and state-dependent Hawkes processes join the two
+\citep{morariupatrichi2022state,wu2019queue}. \citet{jain2024review} review simulation models of the book.
+Our order flow belongs to this family. It differs in three respects: it is simulated order by order, through an exchange-grade matching engine, so
+that queue position is real; cancellation is a hazard of individual orders; and the model is judged only in closed loop, on days it has not seen.
+We also compare it with a state-dependent Hawkes model of our own build that shares its excitation and its order-level cancellation by age (Section~\ref{sec:strong}).
+
+\textbf{Agent-based markets.} ABIDES \citep{byrd2020abides,amrouni2021abides} simulates heterogeneous traders around an exogenous
+fundamental value. \citet{vyetrenko2020get} list realism metrics. Calibration remains hard \citep{platt2020comparison}. We give the
+published reference configuration, a random search and a CMA-ES search \citep{hansen2016cma} over twelve parameters the same tests as our model.
+
+\textbf{Neural generators.} Recurrent, adversarial, state-space and diffusion models generate order flow
+\citep{hultin2023generative,coletta2022learning,coletta2023conditional,nagy2023generative,berti2025trades,li2025mars}.
+LOB-Bench \citep{nagy2025lobbench} scores them on distributional distances. We test a recurrent generator and a transformer \citep{vaswani2017attention} pretrained on 120 million events of other stocks,
+the closest we can build to these models at the order level of our book.
+
+\textbf{Market impact.} Impact of a metaorder grows roughly as the square root of its size \citep{almgren2005direct,toth2011anomalous} and partly
+decays \citep{zarinelli2015beyond,bacry2015market}. \citet{noble2026bridging} add a memory of signed flow to a queue-reactive model to
+obtain concave impact. \citet{nigmatulin2026impact} measure impact in five neural generators and find it too
+large and without relaxation. We measure the same quantity with paired runs and reach a similar negative result for our model (Section~\ref{sec:impact}).

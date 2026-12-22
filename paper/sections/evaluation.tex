@@ -1,0 +1,39 @@
+\section{Evaluation}\label{sec:eval}
+\paragraph{Closed loop on unseen days.} The simulator starts from the real book at 09:45 and then runs alone until 15:45. Unless stated
+otherwise, the parameters for a day are estimated on the other days of the same stock and period.
+
+\paragraph{Error.} For test day $d$ and statistic $m$ let $z_{dm}=(\bar y^{\,\mathrm{sim}}_{dm}-y^{\mathrm{real}}_{dm})/\sigma_m$, with the mean over two seeds
+and $\sigma_m$ the standard deviation of the statistic across real days. The error is $\J=\operatorname{mean}_{d,m} z_{dm}^2$ over thirteen
+statistics: rates of limit orders, cancellations and market orders on each side, median size of each best queue, mean spread, autocorrelation of trade signs at lags 1 and 10,
+number of mid-price changes, and one-minute realised variance. \emph{Scale.} A randomly drawn real day of the same stock would score $2$ in expectation; this is our reference. It is not the best possible score: the mean of
+two independent days, which is what a perfect simulator with two seeds would deliver, scores $1.5$, and the unattainable forecast that knows the true mean of every statistic scores $1$. No model is fitted to $\J$, except the agent-based baseline and the agent layer, whose
+parameters have no likelihood.
+
+\paragraph{Baselines.}
+\begin{itemize}
+\item \emph{Poisson} \citep{cont2010stochastic} and \emph{queue-reactive} \citep{huang2015simulating}, in our engine, with the same warm start. The queue-reactive
+version has order-level cancellation by age, which makes it stronger than the published one.
+\item \emph{Neural.} A recurrent event generator in the line of \citet{hultin2023generative}: each event is a waiting time, type, distance and size, sampled in
+turn from a two-layer gated recurrent network (4.2 million parameters) that sees past events and the book. It drives an order-level book. One network is trained per stock-era and fold by maximum likelihood.
+\item \emph{Agent-based.} The reference configuration of ABIDES \citep{amrouni2021abides}, scaled to the stock's price, as published and after a
+search over 128 configurations of nine agent parameters per stock-era, choosing the lowest $\J$ on the training days.
+\end{itemize}
+The last two are costly, so they are compared on eight stocks, with every model, ours included, estimated on one half of the days and tested on the other.
+
+\paragraph{Stronger baselines, added after the sealed run.} The baselines above leave our model a wide margin, so after the sealed analysis we added three stronger ones under a second protocol,
+frozen part by part before each baseline's sealed runs (Appendix~\ref{app:strong}). Our model was not changed, and a stronger baseline can only shrink its margin.
+\begin{itemize}
+\item \emph{Hawkes queue-reactive.} Queue-reactive rates with the same six-scale excitation as ours, estimated jointly by the same EM, and order-level cancellation by age with a separate hazard at the best price: the
+state-dependent Hawkes family \citep{wu2019queue,morariupatrichi2022state} with a stronger cancellation model than the published ones. It lacks our further cancellation covariates, queue-sized market orders, refill and the wide-spread law. All 24 stocks.
+\item \emph{Pretrained transformer.} A decoder-only transformer \citep{vaswani2017attention} with the event heads of the recurrent generator, pretrained on 120 million events of all development stocks and fine-tuned per stock-era and half. Eight stocks.
+\item \emph{Agent-based, tuned by an evolution strategy.} ABIDES with up to 100\,000 noise agents and 2\,000 value agents, twelve free parameters, and CMA-ES \citep{hansen2016cma} instead of random search, run separately on the training half of each fold with
+twice the budget of the random search. Eight stocks.
+\end{itemize}
+
+\paragraph{Statistics.} The unit is the stock: $\log\J$ is averaged over its two periods. Tests are one-sided Wilcoxon signed-rank tests with Holm's correction;
+intervals are bootstrap intervals of the median ratio of $\J$.
+
+\paragraph{Protocol.} Model, baselines, stocks, tests and analysis code were frozen in writing, with hashes, before any event of the sealed stocks was read (Appendix~\ref{app:prereg}).
+The five primary tests are: our model has lower $\J$ than (1) queue-reactive and (2) Poisson on the 24 sealed stocks, (3) the neural generator and (4) the searched agent-based market on eight of them, and (5) queue-reactive on 16--18 December 2025.
+A sixth criterion has no test: no sealed stock-era may have $\J>100$. A stock-era in which a model lacks a test run is dropped from that comparison. The analysis ran once, after every simulation had finished.
+One defect was found after the freeze and repaired before the analysis: a crash in the agent-based simulator when two runs ended in the same second. The lost runs were repeated with identical settings (Appendix~\ref{app:prereg}).

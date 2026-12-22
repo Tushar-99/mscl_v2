@@ -1,0 +1,34 @@
+\section{Introduction}\label{sec:intro}
+A trading strategy changes the market it trades in. A replay of historical data cannot show this: the recorded book does not react, and the strategy's own
+orders have no place in the recorded queues. A simulator must therefore generate the market, and it must do so one order at a time, because the profit of a passive strategy
+depends on its position in a queue.
+
+Simulators of this kind are usually judged on the similarity of their output to data in a few aggregate statistics, often on the data that were used to build them, and often without saying how
+much two real days of the same stock differ from each other. The question matters in practice. A simulator that is wrong in a way its user does not know is worse than none.
+
+We ask three questions.
+\begin{description}[leftmargin=1.2em]
+\item[Q1. Realism.] Can one order-flow recipe, with no choice made per stock, run alone for a trading day and stay as close to a real day as real days are to each other?
+\item[Q2. Comparison.] Is it closer than the models in use: Poisson, queue-reactive, agent-based and neural?
+\item[Q3. Reaction.] Does it react to a large order as a market does?
+\end{description}
+
+\textbf{Approach.} We build an order-level simulator of Nasdaq books from public full-depth data. Its order flow combines queue-dependent rates, a cancellation hazard for every single
+order, excitation from ten microseconds to one second, and market orders sized by the queue they meet. Nothing is fitted to the test statistics. We first confirmed the model on 20
+new stocks, and the confirmation exposed a failure: on some books with wide spreads, the simulated spread grew without limit. We found two causes, repaired them by
+likelihood on real orders, and confirmed the repaired model again on 24 further stocks whose data were not read until the tests were frozen.
+
+\textbf{Answers.} \emph{Q1:} mostly. On the sealed stocks the median simulated day is about as far from the real day as another real day ($J=2.49$ against 2), and in 17 of 48 stock-eras it is at least as close. Errors are larger in 2025--26, where the
+model produces too few orders, and on books whose spread exceeds 200 ticks the simulated spread still runs away; this happened on one sealed stock and broke the pre-registered stability criterion.
+\emph{Q2:} yes. The error of queue-reactive and Poisson models is 4 to 5 times ours, and that of the neural and the agent-based market 11 to 16 times, on 23 or all of the stocks tested. Three stronger baselines added after the sealed run (a Hawkes queue-reactive model, a pretrained transformer, and ABIDES tuned by an evolution strategy) lower the factor to 2.3, 2.4 and 12.6, and are still beaten on 23 or all of the stocks.
+\emph{Q3:} only for small orders. The first minute of the price response to ordinary flow is right; after that the simulated response does not decay, and large orders move the price too much and for good.
+
+\textbf{Contributions.}
+\begin{enumerate}
+\item \emph{An order-flow model that stays realistic when it runs alone} (Section~\ref{sec:model}), and its diagnosis on wide-spread books: the placement of orders inside the spread must scale with the spread.
+\item \emph{A comparison on equal terms} (Section~\ref{sec:results}) with Poisson, queue-reactive, agent-based (searched over 128 configurations per stock and period) and neural
+baselines: same data, same days, same statistics, and a scale set by the variation between real days. After the sealed run we added three stronger baselines, each frozen before its own runs (Section~\ref{sec:strong}).
+\item \emph{A pre-registered confirmation} on stocks that no one had looked at, run once, including what did not work.
+\item \emph{A measured limit} (Section~\ref{sec:impact}): impact is too linear and too permanent. We show that public order flow contains no long-lived pull back
+to past prices, so the usual explanation, latent liquidity, cannot be learned from these data.
+\end{enumerate}

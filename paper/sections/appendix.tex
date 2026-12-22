@@ -1,0 +1,53 @@
+\section{Estimation details}\label{app:est}
+\textbf{State.} Spread classes: 1, 2, 3, 4--5, 6--9, $\ge 10$ ticks, or a side empty. Queue classes: time-weighted quintiles of the stock-era. Cells with less than 60\,s or 50 events are merged with neighbours.
+\textbf{Excitation.} Children: limit orders and market orders of each side. Parents: limit orders, cancellations (including the first leg of a replacement) and market orders of each side.
+Expectation--maximisation is accelerated by squared extrapolation; 800 steps on all days of the stock-era, then 200 steps per held-out day from that start. The start has seen the held-out
+day; the models fitted from scratch on one half of the days (Table~\ref{tab:base}) have not, and reach the same error (median 2.48 against 2.50 on the eight sealed stocks).
+\textbf{Cancellation.} Ages on 44 logarithmic classes from 1\,\textmu s to $10^{4.5}$\,s; birth class = distance at birth (six classes) $\times$ born from a replacement.
+Planned and reactive hazards are separated by expectation--maximisation on exact exposures.
+\textbf{Simulation.} Exact, with no time step. Excitation is simulated by its branching representation \citep{hawkes1974cluster}.
+
+\section{Baselines}\label{app:base}
+\textbf{Neural generator.} Inputs: the previous event (waiting time, type, distance, size; 48-dimensional embeddings) and ten book features. Two gated recurrent layers of 512 units. Four heads
+in sequence: 72 classes of waiting time, 6 types, distance, size, each conditioned on the earlier choices. Trained with AdamW, one-cycle learning rate up to $2\times10^{-3}$, batches of 192 sequences of 512 events, 14 epochs,
+with the last 8\% of every training day for validation. The validation loss was still falling slowly at the last epoch. In closed loop, events act on an order-level book that opens with the real resting orders. Feeding the real
+events of a test day to this book reproduces all thirteen statistics, so differences come from the network, not from the book.
+
+\textbf{Agent-based market.} ABIDES reference configuration RMSC04 with fundamental value and shocks scaled to the stock's price. The search draws nine parameters log-uniformly: numbers of noise, value and momentum
+agents, the value agents' arrival rate, fundamental volatility, and the market maker's participation, number of ticks, wake-up time and backstop size. Configuration 0 is the published one. A run may use 9\,GB of memory and 60 minutes.
+
+\section{Stronger baselines, added after the sealed run}\label{app:strong}
+The protocol is \texttt{runs/paper/ADDENDUM\_BASELINES.md}. It was frozen in parts, each with the hashes of its code, before that baseline's first sealed run: the Hawkes model at 06:48, the agent-based market at 07:50 and the transformer at 09:20 on 21 December 2026, the last two after a development pilot.
+Two pilot units of the transformer were stopped to free the GPU for the sealed runs and rerun afterwards; this and every other change of schedule is in \texttt{runs/paper/NOTES\_AFTER\_FREEZE.md}. The comparisons are one-sided Wilcoxon tests over stocks as in the sealed protocol, with Holm's correction over the three; all are post hoc with respect to the sealed protocol.
+
+\textbf{Hawkes queue-reactive.} The intensities of Eq.~\eqref{eq:lambda} with the same 175 book states, seasonality and six excitation scales, and the order-level age hazards with a separate curve at the best price; without the further cancellation covariates of our model, queue-sized market orders, refill and the wide-spread law.
+Leave-one-day-out fits and seeds as for our model.
+
+\textbf{Agent-based market tuned by CMA-ES.} ABIDES RMSC04 as above, with two changes. The pairwise latency matrix of RMSC04 grows with the square of the number of agents and put large markets out of memory; it is replaced by the same model with one position per agent on the Seattle--New York line,
+which gives the same latency to every message to or from the exchange. The search space has twelve parameters on a log scale: noise agents 500--100\,000, value agents 10--2\,000, value-agent arrivals 0.05--50 per second in all, fundamental volatility $\times$0.1--50, the value agents' mean-reversion appraisal $\times$0.01--100, and the market makers'
+participation 0.002--0.5, ticks 2--40, wake-up interval 1--120\,s, level spacing 0.5--10, spread parameter 0.05--0.95 and backstop 1--50\,000, and momentum agents 1--200. CMA-ES \citep{hansen2016cma} with 12 candidates per generation and 10 generations runs on the training half of each fold, starting from the random search's choice for that fold:
+121 simulations per fold and 242 per stock-era, against 128 per stock-era for the random search. The objective is the random search's selection rule. A run may use 12\,GB and 40 minutes; one that fails ranks last.
+In the development pilot (one fold each of AMD 2019--21 and NVDA 2025--26) the search lowered the training error below that of the random search's choice on AMD (2.9 against 3.4) but not on NVDA (12.6 against 12.6); on the test half it was worse on AMD (11.2 against 4.5) and better on NVDA (12.0 against 18.2).
+
+\textbf{Pretrained transformer.} A decoder-only transformer \citep{vaswani2017attention} with pre-norm RMSNorm \citep{zhang2019root}, SwiGLU feed-forward layers \citep{shazeer2020glu} and ALiBi position biases \citep{press2022train} over the last 512 events. ALiBi needs no absolute positions, so the closed loop keeps a fixed ring buffer of the last 512 events.
+Inputs and the four factorised output heads (waiting time, type, distance, size, each conditioned on the earlier choices) are those of the recurrent generator. The corpus is every day of the 24 development stocks (FB and META as one company): 64 evenly spaced blocks of 4\,096 events per day, 119.5 million events, of which 2 blocks in 64 are held out. No sealed stock is read.
+Two sizes were pretrained: 26.0 million parameters (width 512, 8 layers) and 87.2 million (width 768, 12 layers, 12 heads), with AdamW \citep{loshchilov2019decoupled} (0.9, 0.95; weight decay 0.05), 12\,000 steps of 96 windows, peak learning rate $6\times10^{-4}$ and $4\times10^{-4}$, cosine decay, bfloat16, and early stopping on the held-out blocks. The larger model reached the lower held-out loss (5.08 against 5.20 nats per event) and is the baseline.
+For each sealed stock-era and fold it is fine-tuned on the fold's training days, the same halves as the recurrent generator and our half fits, with the last 8\% of each day for validation. The pretrained weights are scored first and kept unless a fine-tuned checkpoint beats them. Fine-tuning uses learning rate $5\times10^{-5}$, batches of 64, up to 4\,000 steps, and stops after 6 checks without improvement.
+A first development pilot with learning rate $2\times10^{-4}$ overfitted from the first check on; the setting above was chosen on development data before any sealed run. The closed loop, opening book, seeds and the rule for incomplete runs are those of the recurrent generator.
+In the development pilot, which is optimistic because the corpus contains its days, the transformer's error was 1.46 on INTC 2019--21 and 3.80 on MSFT 2019--21 (ours 1.03 and 1.17; recurrent generator 10.2 and 4.3), with every run complete.
+
+\section{Distribution checks}\label{app:dist}
+Fourteen distributions are compared per day: spread by time of day, size of the best queues, book shape up to 20 ticks, imbalance, share of time with an empty side, placement of limit orders by spread, queue position of cancellations, levels
+consumed by market orders, event rates in five-minute bins, their intraday shape, waiting times, order sizes, survival of orders until cancellation, and autocorrelation of trade signs up to lag 1000. The band of each check is the 90\% quantile of the distances between all pairs of real days of the stock-era.
+
+\section{Protocol of the final confirmation}\label{app:prereg}
+The frozen text is in the repository (\texttt{runs/paper/PREREGISTRATION.md}) with the hashes of the text, the code and the simulator binary, recorded on 19 December 2026 at 16:49 IST, before the first file of the sealed stocks was written.
+\textbf{Sealed stocks.} CSX, EBAY, EXC, MDLZ, GILD, MNST, FAST, XEL, AMAT, ADI, TXN, AMGN, PAYX, ROST, MAR, MCHP, IDXX, ISRG, REGN, VRTX, INTU, LRCX, KLAC, ORLY; stress stock BKNG. The eight stocks of the costly comparisons: CSX, EBAY, MDLZ, GILD, AMAT, TXN, REGN, INTU.
+\textbf{Changes after the freeze} (\texttt{runs/paper/NOTES\_AFTER\_FREEZE.md}). (i) The fits were allowed to start before the extraction of 16--18 December had finished; the 19 study days were complete. (ii) ABIDES names its log directory after the current second; runs that
+ended in the same second crashed, losing 42 of 608 agent-based test runs. Every run now has its own directory, and only the lost runs were repeated, with the same settings and seeds. (iii) Two of these repeats were placed on nodes with little free memory and spent hours retrying configurations
+that exceed 9\,GB; they were stopped and only their test step was run. Their unusable configurations are the same 33 as in every other stock-era. All three were decided before the sealed analysis ran. Our model was not changed.
+\textbf{Not pre-registered.} The sensitivity to the choice of statistics, the response to ordinary flow by horizon, and the ablations on development stocks are exploratory.
+
+\section{Development results}\label{app:dev}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{figures/jstock_dev}\caption{Error of every development stock-era, as Figure~\ref{fig:jstock}.}\label{fig:jstockdev}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=.72\linewidth]{figures/bystat_dev}\caption{Distance from the real day by statistic on the development stocks, as Figure~\ref{fig:bystat}.}\label{fig:bystatdev}\end{figure}

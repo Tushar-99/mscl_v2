@@ -1,0 +1,5 @@
+m3qdrktv 152 stock-days; incomplete []
+m1 152 stock-days; incomplete []
+within 1 s: mean fill 0.027 {'m3qdrktv': (0.022, 0.006), 'm1': (0.034, 0.01), 'touch': (0.009, 0.006), 'through': (0.016, -0.016), 'other_day': (0.019, nan)}
+within 10 s: mean fill 0.191 {'m3qdrktv': (0.092, 0.043), 'm1': (0.138, 0.013), 'touch': (0.03, 0.019), 'through': (0.084, -0.084), 'other_day': (0.067, nan)}
+within 60 s: mean fill 0.517 {'m3qdrktv': (0.127, 0.086), 'm1': (0.18, -0.047), 'touch': (0.026, 0.017), 'through': (0.125, -0.125), 'other_day': (0.086, nan)}

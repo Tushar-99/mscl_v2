@@ -1,0 +1,13 @@
+\begin{tabular}{@{}lcccccc@{}}\toprule & median $J$ & worst $J$ & $J>100$ & error ratio [95\%] & ours better & $p$ \\\midrule \multicolumn{7}{@{}l}{\emph{Sealed stocks (24 stocks, 48 stock-eras)}}\\
+\textbf{Ours} & 2.49 & $3\times10^{8}$ & 1/48 & & & \\
+Ours, before the spread repair & 3.79 & $3\times10^{9}$ & 13/48 & 1.1 [1.0, 20.1] & 17/24 & $<0.001$$^\dagger$ \\
+Queue-reactive & 12.6 & $1\times10^{7}$ & 3/48 & 5.2 [4.2, 6.4] & 23/24 & $<0.001$ \\
+Poisson & 9.80 & 119.9 & 3/48 & 4.0 [3.3, 5.9] & 23/24 & $<0.001$ \\
+\addlinespace \multicolumn{7}{@{}l}{\emph{Sealed stocks, 16--18 December 2025, fitted on the other days of 2025--26}}\\
+\textbf{Ours} & 4.10 & $3\times10^{8}$ & 1/24 & & & \\
+Queue-reactive & 23.7 & $8\times10^{3}$ & 2/24 & 6.7 [4.2, 11.0] & 22/24 & $<0.001$ \\
+\addlinespace \multicolumn{7}{@{}l}{\emph{Development stocks (24 stocks, 48 stock-eras)}}\\
+\textbf{Ours} & 2.33 & 11.7 & 0/48 & & & \\
+Ours, before the spread repair & 2.43 & $4\times10^{7}$ & 4/48 & 1.0 [1.0, 1.0] & 9/24 & 0.583 \\
+Queue-reactive & 13.5 & 95.6 & 0/48 & 5.5 [4.6, 6.5] & 24/24 & $<0.001$ \\
+Poisson & 10.5 & 58.1 & 0/48 & 5.5 [3.5, 6.7] & 24/24 & $<0.001$ \\\bottomrule\end{tabular}
