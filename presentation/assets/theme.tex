@@ -8,7 +8,8 @@
 %  Title and closing slides: full-bleed dark terminal (drawn in main.tex from assets/title_art.tex, real data).
 %  Semantic colours, unchanged from the earlier version of the talk and used in text, diagrams and figures:
 %    real data and replay = blue, simulation = orange. Green / red appear only in candlesticks and terminal accents.
-%  Layout: 16:9 (160 x 90 mm), 7 mm side margins. The band and footer keep the earlier header and footer heights,
+%  Layout: 16:10 (160 x 100 mm; Chrome's presentation mode fits the page height, so a 16:9 page is cut at the sides
+%  on a 16:10 screen), 7 mm side margins. The band and footer keep the earlier header and footer heights,
 %  so the body of every slide sits where it did before.
 % ======================================================================================================================
 \usefonttheme{professionalfonts}
@@ -20,6 +21,7 @@
 \usepackage{booktabs}
 \usepackage{array}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
 \usepackage{multicol}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
@@ -127,6 +129,10 @@
 \newcommand{\papersec}[3]{\section{#3}\gdef\bandsec{\S#1\hspace{1.2mm}#2}}
 % research question tag at the start of a guiding question
 \newcommand{\rqtag}[1]{{\ttfamily\fontseries{m}\selectfont\color{bull}RQ#1}\hspace{1.6mm}}
+% paper subsection in the kicker line: \subsec{5.2}{Ablation}, optionally followed by \rqref{1}
+\newcommand{\subsec}[2]{{\ttfamily\fontseries{m}\selectfont\color{bull}#1}\hspace{1.8mm}#2}
+\newcommand{\rqref}[1]{\hspace{2.2mm}{\color{termdim}\textbar}\hspace{2.2mm}{\ttfamily\fontseries{m}\selectfont
+  \color{white}RQ#1}}
 \newcommand{\termprompt}{\tikz[baseline=0pt]\fill[bull] (0,0.1ex) -- (0.68ex,0.62ex) -- (0,1.14ex) -- cycle;\hspace{1.1mm}}
 \setbeamertemplate{frametitle}{%
   \vspace*{3.4mm}%
@@ -170,6 +176,8 @@
 \newcommand{\outw}[1]{\textcolor{outcd}{\textbf{#1}}}          % word in the simulation colour
 \newcommand{\muted}[1]{\textcolor{ink2}{#1}}
 \newcommand{\src}[1]{{\fontsize{6.5}{7.8}\selectfont\color{ink3}#1}}  % small source / note line
+% numbered paper caption: \figcap{Figure 2}{text} (figures: below; tables: above)
+\newcommand{\figcap}[2]{{\fontsize{6.5}{7.8}\selectfont\color{ink3}{\color{ink}\textbf{#1.}}\ #2}}
 % key message strip at the bottom of a frame: light panel with a terminal-coloured edge
 \newcommand{\takeaway}[1]{%
   \begin{tikzpicture}

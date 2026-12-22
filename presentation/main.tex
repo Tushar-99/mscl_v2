@@ -1,853 +1,1007 @@
 % !TEX program = pdflatex
 % ======================================================================================================================
 %  Shock the Market, Not the Statistics: Mechanism-Space Control for Closed-Loop Interventional Limit Order Book
-%  Simulation -- research talk on the MSCL v2 simulator and its results.
+%  Simulation -- research talk, in the visual style of the BRACE deck (assets/talk_theme.tex).
 %  Tushar Chaturvedi, Manoj Thakur -- Indian Institute of Technology Mandi
-%  16:9, 19 numbered slides in five paper sections (introduction, method, evaluation, results, discussion) and four
-%  backup slides. Compile with pdfLaTeX (run twice: frame count, positions and citations).
+%  16:10 (160 x 100 mm), 25 slides: title, outline, introduction (motivation, problem, related work, questions and
+%  contributions), method (closed loop, measuring the reaction, models), data, Q1 (2), Q2 (2), Q3 (3), Q4 (4), answers,
+%  limitations and future work, references, close.
+%  Compile with pdfLaTeX (twice: frame count and overlay positions).
 %  Every number is a macro: assets/numbers_static.tex (Stages 6-8, with the source report of each number),
-%  assets/numbers_exp5.tex (EXP-5, make_assets.py from runs/stage8_inc6/exp5_results.json) and
-%  assets/numbers_inc7.tex (under-fill diagnosis, make_assets_inc7.py from runs/stage8_inc7/).
-%  Figures: fig_fill.pdf and fig_pass.pdf (make_assets.py), fig_toward.pdf (make_assets_inc7.py), fig_impact.pdf
-%  (make_fig_impact.py from runs/stage7_inc5/probe_*.json). Title slide drawings: assets/title_art.tex
-%  (make_title_art.py, real AMD data of 30 Dec 2019).
+%  assets/numbers_exp5.tex (fill tests), assets/numbers_inc7.tex (under-fill diagnosis), assets/numbers_m7.tex
+%  (queue-sized market orders) and assets/numbers_confirm.tex (confirmation study, make_assets_confirm.py).
+%  References: assets/refs.tex, in order of first use. Event logo: assets/logo_iitkgp.png (title and closing slides).
+%  The previous, paper-style deck is kept as archive/main_paper_style.tex (+ .pdf).
 %  Speaker script: speaker_script/speaker_script.pdf (same slide numbers and titles).
 % ======================================================================================================================
-\documentclass[10pt,aspectratio=169]{beamer}
-\newcommand{\footertitle}{SHOCK THE MARKET, NOT THE STATISTICS}
-\input{assets/theme.tex}
+\documentclass[aspectratio=1610,10pt]{beamer}
+\input{assets/talk_theme.tex}
 \input{assets/numbers_static.tex}
 \input{assets/numbers_exp5.tex}
 \input{assets/numbers_inc7.tex}
-\input{assets/title_art.tex}
-\newcommand{\realw}[1]{\textcolor{mechd}{\textbf{#1}}}   % real data, replay (blue)
-\newcommand{\simw}[1]{\textcolor{outcd}{\textbf{#1}}}    % simulation (orange)
-\newcommand{\nohyphens}{\hyphenpenalty=10000\exhyphenpenalty=10000\relax}
-
-\title[Shock the Market, Not the Statistics]{Shock the Market,\\ Not the Statistics}
-\subtitle{Mechanism-Space Control for Closed-Loop Interventional Limit Order Book Simulation}
-\author{Tushar Chaturvedi\texorpdfstring{\quad\textperiodcentered\quad}{, }Manoj Thakur}
-\institute{Indian Institute of Technology Mandi, India}
-\date{December 2026}
-
+\input{assets/numbers_m7.tex}
+\input{assets/numbers_confirm.tex}
+\IfFileExists{assets/numbers_exp5oot.tex}{\input{assets/numbers_exp5oot.tex}}{}
+\input{assets/refs.tex}
+\usepackage{hyperref}
 \hypersetup{pdftitle={Shock the Market, Not the Statistics: Mechanism-Space Control for Closed-Loop Interventional
-  Limit Order Book Simulation}, pdfauthor={Tushar Chaturvedi, Manoj Thakur}}
+  Limit Order Book Simulation},pdfauthor={Tushar Chaturvedi, Manoj Thakur},colorlinks=true,linkcolor=muted,urlcolor=muted}
+
+% ------------------------------------------------------------------ slide helpers (outside frames)
+\newcommand{\yes}{\tikz[baseline=-0.6ex]\fill[sim] (0,0) circle (0.85mm);}
+\newcommand{\no}{\tikz[baseline=-0.6ex]\draw[hair,line width=0.5pt] (0,0) circle (0.8mm);}
+% pre-registered test outcome: \okchip{yes} -> confirmed, anything else -> not confirmed
+\newcommand{\okchip}[1]{\edef\okarg{#1}\def\okyes{yes}\def\okno{no}%
+  \ifx\okarg\okyes\dpill[up]{confirmed}\else\ifx\okarg\okno\dpill[down]{not confirmed}\else\dpill[muted]{pending}\fi\fi}
+% until the pre-registered analysis has run, every confirmation number shows "--" and every outcome "pending"
+\makeatletter
+\providecommand{\cfIUnits}{40}\providecommand{\cfTUnits}{24}\providecommand{\cfINConf}{--}\providecommand{\cfTNConf}{--}
+\@for\cf@p:=I,T\do{\@for\cf@t:=LLone,LLthree,VsMzero,VsMone,MSeven,Agents\do{\@for\cf@f:=Wins,N,P,Ok,Med\do{%
+  \expandafter\providecommand\csname cf\cf@p\cf@t\cf@f\endcsname{--}}}}
+\makeatother
+% \ifcfready: true once the pre-registered analysis has written its numbers
+\providecommand{\cfIRunAny}{--}\providecommand{\cfINarrow}{--}\providecommand{\cfIWide}{--}
+\providecommand{\cfIJCutMone}{--}\providecommand{\cfTJCutMone}{--}\providecommand{\cfIJMone}{1}\providecommand{\cfIJBg}{1}
+% the per-stock slide's note on runaways (a macro, so that \ifcfready only decides whether it is called)
+\newcommand{\cfrunpanel}{\par\vspace{1.2mm}%
+  \begin{panelbox}
+    {\ssize\textbf{Runaways:} in \cfIRunAny{} of 40 new stock-eras the simulated spread blows out (triangles), all in
+     books whose spread is usually above 1.5 ticks (none of the \cfINarrow{} narrower ones). The tests rank units, so
+     a runaway is one loss.\par}
+  \end{panelbox}}
+% secondary fills on the later days: one line under the results of the six tests, shown only once both folds exist
+\providecommand{\ooReady}{no}
+\newcommand{\oopanel}{\par\vspace{1mm}%
+  \begin{panelbox}
+    {\xsize\textbf{Secondary, fills on the later days} (4 development stocks, \ooDaysFoldA{} stock-days):
+     \ifnum\ooShareFoldA=\ooShareFoldB\relax\ooShareFoldA\,\% of fill tests pass with either agent calibration\else
+     \ooShareFoldA\,\% and \ooShareFoldB\,\% of fill tests pass with the two agent calibrations\fi, as on the
+     development days of 2025--26 (\ooDevShareC\,\%). Filled within 1\,s: simulated \ooFillOneSimFoldA{} and
+     \ooFillOneSimFoldB, real \ooFillOneExactFoldA.\par}
+  \end{panelbox}}
+\newif\ifcfready\edef\cfreadyarg{\cfINConf}\def\cfreadydash{--}\ifx\cfreadyarg\cfreadydash\cfreadyfalse\else\cfreadytrue\fi
+% the event logo on a white card, top right (title and closing slides)
+\newcommand{\logocard}{%
+  \node[anchor=north east,fill=white,rounded corners=2pt,inner sep=1.3mm] at ([xshift=-7mm,yshift=-3.6mm]current page.north east)
+    {\includegraphics[height=14.5mm]{assets/logo_iitkgp.png}};}
+% method card: \mcard{x}{colour}{number}{title}{body}
+\newcommand{\mcard}[5]{%
+  \fill[white,draw=#2!55,line width=0.6pt,rounded corners=2.2pt] (#1,0) rectangle ++(31.6,-27.5);
+  \fill[#2,rounded corners=2.2pt] (#1,0) rectangle ++(31.6,-7);
+  \fill[#2] (#1,-4) rectangle ++(31.6,-3);
+  \node[circle,fill=white,text=#2,inner sep=0pt,minimum size=4.4mm,font=\fontsize{7.6}{8}\selectfont\bfseries] at (#1+3.6,-3.5) {#3};
+  \node[anchor=west,text=white,font=\fontsize{7.8}{9}\selectfont\bfseries] at (#1+6.6,-3.5) {#4};
+  \node[anchor=north west,text width=28.8mm,align=left,font=\fontsize{6.5}{7.8}\selectfont\nohyphens,text=ink] at (#1+1.3,-8.2) {#5};}
+% white card with a coloured accent bar: \begin{accentcard}{colour} ... \end{accentcard}
+\newenvironment{accentcard}[1]{\begin{tikzpicture}\node[fill=white,draw=hair,line width=0.45pt,rounded corners=2.2pt,
+  inner xsep=3mm,inner ysep=2.4mm,text width=\linewidth-6.5mm,align=left,font=\ssize\nohyphens,
+  path picture={\fill[#1] (path picture bounding box.north west) rectangle ([xshift=1.1mm]path picture bounding box.south west);}]\bgroup}
+  {\egroup;\end{tikzpicture}\par}
+\newcommand{\mchev}[1]{\fill[navy!70] (#1,-12.5) -- ++(2.6,-2) -- ++(-2.6,-2) -- ++(0.9,2) -- cycle;}
+
+% \setband{lo}{hi}: a target band (literature range) drawn on the next \cmprow, then cleared
+\def\bandlo{}\def\bandhi{}
+\newcommand{\setband}[2]{\gdef\bandlo{#1}\gdef\bandhi{#2}}
+% \cmprow{width mm}{title}{from}{to}{from colour}{to colour}{change text}{change colour}{note}:
+% one comparison on a scale from 0 to the largest value, with the change written out
+\newcommand{\cmprow}[9]{\begin{tikzpicture}[x=1mm,y=1mm]
+  \pgfmathsetmacro{\cw}{#1-13}%
+  \ifx\bandhi\empty\pgfmathsetmacro{\amx}{max(#3,#4)}\else\pgfmathsetmacro{\amx}{max(#3,#4,\bandhi)}\fi
+  \pgfmathsetmacro{\axa}{\cw*(#3/\amx)}\pgfmathsetmacro{\axb}{\cw*(#4/\amx)}\pgfmathtruncatemacro{\aleft}{#4<#3}%
+  \ifnum\aleft=1\def\aanA{south west}\def\aanB{south east}\else\def\aanA{south east}\def\aanB{south west}\fi
+  \node[anchor=north west,inner sep=0pt,text width=#1mm,align=left,font=\fontsize{6.9}{8}\selectfont\bfseries,text=ink] at (0,0) {#2};
+  \draw[hair,line width=1.4pt,line cap=round] (0,-8.2) -- (\cw,-8.2);
+  \ifx\bandhi\empty\else
+    \fill[up!22] ({\cw*\bandlo/\amx},-9.6) rectangle ({\cw*\bandhi/\amx},-6.8);
+  \fi
+  \draw[#8,line width=1.1pt,-{Stealth[length=1.5mm,width=1.5mm]},shorten >=1.2mm] (\axa,-8.2) -- (\axb,-8.2);
+  \fill[#5] (\axa,-8.2) circle (1.05mm); \fill[#6] (\axb,-8.2) circle (1.15mm);
+  \node[anchor=\aanA,inner sep=0.5mm,font=\fontsize{6.4}{7.3}\selectfont\bfseries,text=#5!85!black] at (\axa,-7.0) {#3};
+  \node[anchor=\aanB,inner sep=0.5mm,font=\fontsize{6.4}{7.3}\selectfont\bfseries,text=#6!85!black] at (\axb,-7.0) {#4};
+  \node[anchor=west,font=\fontsize{7.2}{8.2}\selectfont\bfseries,text=#8] at (\cw+1.2,-8.2) {#7};
+  \node[anchor=north west,inner sep=0pt,text width=#1mm,align=left,font=\fontsize{5.9}{7}\selectfont,text=ink2] at (0,-11.4) {#9};
+\end{tikzpicture}\setband{}{}\par}
+% \lbar{y}{value}{scale max}{colour}{label}: one horizontal bar on a white slide, 36 mm = scale max
+\newcommand{\lbar}[5]{%
+  \pgfmathsetmacro{\bw}{36*#2/#3}
+  \node[anchor=east,inner sep=0pt,font=\fontsize{6.4}{7.4}\selectfont,text=ink2] at (16.5,#1) {#5};
+  \fill[#4,rounded corners=0.5pt] (17.6,#1-1.2) rectangle ++(\bw,2.4);
+  \node[anchor=west,inner sep=0.8mm,font=\fontsize{7}{8}\selectfont\bfseries,text=ink] at (17.6+\bw,#1) {#2};}
+% limitation -> future work row: \limrow{y}{limitation}{evidence}{future work}{detail}
+\newcommand{\limrow}[5]{%
+  \fill[white,draw=hair,line width=0.45pt,rounded corners=2pt] (0,#1) rectangle (69,#1-10.9);
+  \fill[down,rounded corners=1pt] (0,#1) rectangle (1.1,#1-10.9);
+  \node[anchor=north west,inner sep=0pt,text width=63mm,font=\fontsize{7.2}{8.4}\selectfont\bfseries,text=ink] at (3.4,#1-1.7) {#2};
+  \node[anchor=north west,inner sep=0pt,text width=63mm,font=\fontsize{6.1}{7.1}\selectfont,text=ink2] at (3.4,#1-5.7) {#3};
+  \fill[white,draw=hair,line width=0.45pt,rounded corners=2pt] (73,#1) rectangle (142,#1-10.9);
+  \fill[up,rounded corners=1pt] (73,#1) rectangle (74.1,#1-10.9);
+  \node[anchor=north west,inner sep=0pt,text width=63mm,font=\fontsize{7.2}{8.4}\selectfont\bfseries,text=ink] at (76.4,#1-1.7) {#4};
+  \node[anchor=north west,inner sep=0pt,text width=63mm,font=\fontsize{6.1}{7.1}\selectfont,text=ink2] at (76.4,#1-5.7) {#5};}
+% answers slide: \ansrow{y}{Q}{question}{pill colour}{verdict}{scope}
+\newcommand{\ansrow}[6]{%
+  \fill[panel,rounded corners=1.8pt] (0,#1) rectangle (142,#1-10.4);
+  \node[fill=navy,text=white,rounded corners=1.3pt,minimum width=7mm,minimum height=5.2mm,inner sep=0pt,
+    font=\fontsize{7.4}{8.4}\selectfont\bfseries] at (5,#1-5.2) {#2};
+  \node[anchor=west,inner sep=0pt,text width=30mm,align=left,font=\fontsize{6.9}{8}\selectfont\bfseries,text=navy] at (10.2,#1-5.2) {#3};
+  \node[fill=#4,text=white,rounded corners=4pt,minimum width=15mm,inner ysep=1mm,
+    font=\fontsize{6.5}{7.5}\selectfont\bfseries] at (50,#1-5.2) {#5};
+  \node[anchor=west,inner sep=0pt,text width=40mm,align=left,font=\fontsize{5.8}{6.9}\selectfont,text=ink2] at (101.4,#1-5.2) {#6};}
+% \ansdumb{y}{from}{to}{from colour}{to colour}{change text}{change colour}{caption}: two levels on a scale from 0
+\newcommand{\ansdumb}[8]{%
+  \pgfmathsetmacro{\amx}{max(#2,#3)}\pgfmathsetmacro{\axa}{60+28*(#2/\amx)}\pgfmathsetmacro{\axb}{60+28*(#3/\amx)}%
+  \pgfmathtruncatemacro{\aleft}{#3<#2}%
+  \ifnum\aleft=1\def\aanA{south west}\def\aanB{south east}\else\def\aanA{south east}\def\aanB{south west}\fi
+  \draw[hair,line width=1.3pt,line cap=round] (60,#1-5.0) -- (88,#1-5.0);
+  \draw[#7,line width=1.1pt,-{Stealth[length=1.5mm,width=1.5mm]},shorten >=1.2mm] (\axa,#1-5.0) -- (\axb,#1-5.0);
+  \fill[#4] (\axa,#1-5.0) circle (1.05mm);
+  \fill[#5] (\axb,#1-5.0) circle (1.15mm);
+  \node[anchor=\aanA,inner sep=0.5mm,font=\fontsize{6.3}{7.2}\selectfont\bfseries,text=#4!85!black] at (\axa,#1-3.8) {#2};
+  \node[anchor=\aanB,inner sep=0.5mm,font=\fontsize{6.3}{7.2}\selectfont\bfseries,text=#5!85!black] at (\axb,#1-3.8) {#3};
+  \node[anchor=west,font=\fontsize{6.6}{7.6}\selectfont\bfseries,text=#7] at (89,#1-5.0) {#6};
+  \node[anchor=north west,inner sep=0pt,font=\fontsize{5.1}{6}\selectfont,text=muted] at (60,#1-6.8) {#8};}
+
+% ---- title-slide panel: the idea of the talk in one figure, recorded numbers only (era A, 2019--21, held-out days):
+% the queue ahead of our order shrinks as in the real queue (share left after 10 s), yet our order fills half as often
+% within 1 s; adding the mechanism the intervention found (queue-sized market orders) closes part of the gap.
+\newcommand{\ibar}[5]{% \ibar{y}{value}{scale max}{colour}{label}: one horizontal bar, 34 mm = scale max
+  \pgfmathsetmacro{\bw}{34*#2/#3}
+  \node[anchor=east,inner sep=0pt,font=\fontsize{5.6}{6.5}\selectfont,text=white!70!navy] at (14.6,#1) {#5};
+  \fill[#4,rounded corners=0.5pt] (15.6,#1-1.05) rectangle ++(\bw,2.1);
+  \node[anchor=west,inner sep=0.7mm,font=\fontsize{6.4}{7.2}\selectfont\bfseries,text=white] at (15.6+\bw,#1) {#2};}
+\newcommand{\cruxpanel}{% drawn inside a scope with x=1mm, y=1mm; origin = panel's top-left corner
+  \fill[navy2,rounded corners=2.6pt] (0,0) rectangle (57,-63);
+  \fill[up,rounded corners=1pt] (0,-0.2) rectangle (1.1,-63);
+  \node[anchor=north west,font=\fontsize{6.4}{7.4}\selectfont\bfseries,text=up] at (3.6,-3.0) {THE IDEA};
+  \node[anchor=north west,font=\fontsize{11}{13}\selectfont\bfseries,text=white] at (3.6,-6.6) {Judge the reaction};
+  \node[anchor=north west,text width=51mm,align=left,font=\fontsize{6.2}{7.5}\selectfont,text=white!72!navy]
+    at (3.6,-12.6) {The queue ahead of our order shrinks as in the real market, yet our order fills half as often:
+    the statistics agree, the reaction does not.};
+  % group 1: a statistic
+  \node[anchor=north west,font=\fontsize{5.2}{6}\selectfont\bfseries,text=white!55!navy] at (3.6,-22.6) {QUEUE AHEAD, SHARE LEFT AFTER 10\,s};
+  \begin{scope}[shift={(0,-28.2)}]
+    \ibar{0}{\exAdvAReal}{0.40}{realL}{real queue}
+    \ibar{-3.2}{\exAdvASim}{0.40}{simL}{simulation}
+  \end{scope}
+  \node[anchor=east,fill=up,text=white,rounded corners=1.2pt,inner xsep=1.1mm,inner ysep=0.6mm,
+    font=\fontsize{5.8}{6.6}\selectfont\bfseries] at (55,-23.4) {agree};
+  % group 2: the reaction
+  \node[anchor=north west,font=\fontsize{5.2}{6}\selectfont\bfseries,text=white!55!navy] at (3.6,-35.8) {OUR ORDER, SHARE FILLED WITHIN 1\,s};
+  \begin{scope}[shift={(0,-41.4)}]
+    \ibar{0}{\mqFillAOneExact}{0.12}{realL}{real queue}
+    \ibar{-3.2}{\exFillAOneSim}{0.12}{simL}{simulation}
+    \ibar{-6.4}{\mqFillAOneSim}{0.12}{simL!55!white}{after the fix}
+  \end{scope}
+  \node[anchor=east,fill=down,text=white,rounded corners=1.2pt,inner xsep=1.1mm,inner ysep=0.6mm,
+    font=\fontsize{5.8}{6.6}\selectfont\bfseries] at (55,-36.6) {half as often};
+  % the fix, in recorded numbers
+  \node[anchor=north west,font=\fontsize{5.8}{6.8}\selectfont\bfseries,text=white!62!navy] at (3.6,-51.0) {FILL TESTS PASSING, BEFORE $\rightarrow$ AFTER THE FIX};
+  \node[anchor=north west,inner sep=0pt] at (3.6,-55.2) {{\fontsize{12.5}{14}\selectfont\bfseries\color{white!72!navy}\exShare\,\%}%
+    {\fontsize{10}{12}\selectfont\color{white!62!navy}\enspace$\rightarrow$\enspace}%
+    {\fontsize{12.5}{14}\selectfont\bfseries\color{simT}\mqShare\,\%}};
+  \node[anchor=north west,text width=22mm,align=left,font=\fontsize{4.9}{5.8}\selectfont,text=white!55!navy]
+    at (33.4,-55.0) {Era A 2019--21, held-out days; \exDays{} stock-days, \exRunsM\,M orders.};}
 
 \begin{document}
 
-% ---------------------------------------------------------------------------------------------------------- 1 title
-% The whole slide is one drawing on the dark terminal, in millimetres from the lower left corner of the page.
-% Upper right: AMD on 30 Dec 2019, real 10-minute candles of the mid price. Lower strip: the argument of the talk in
-% four steps (target, build, test, find), each with a small drawing: a with / without-order pair of paths (schematic),
-% the real AMD book at 11:00 that day, one order in the real and the simulated queue, and the EXP-5 era A shares
-% filled within 1 s. Drawing data: assets/title_art.tex, written by make_title_art.py.
-\newcommand{\termbackground}{%
-  \shade[top color=term!92!realL,bottom color=termdeep] (0,0) rectangle (160,90);}
-% one story card: #1 left edge (mm), #2 accent colour, #3 label colour, #4 label, #5 headline, #6 fact, #7 node name
-\tikzset{nohyph/.style={execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}}}
-\newcommand{\storycard}[7]{%
-  \fill[termcard,rounded corners=1mm] (#1,5.6) rectangle ++(32.75,27.8);
-  \fill[#2] ({#1+1},32.8) rectangle ++(30.75,0.6);
-  \node[anchor=north west,inner sep=0,font=\termfont,text=#3] at ({#1+2.2},31.3) {#4};
-  \node[anchor=north west,inner sep=0,text width=28.4mm,align=left,nohyph,
-        font=\fontsize{8.2}{9.4}\selectfont\bfseries,text=white] (#7) at ({#1+2.2},19.1) {#5};
-  \node[anchor=north west,inner sep=0,text width=28.4mm,align=left,nohyph,font=\fontsize{6.3}{7.5}\selectfont,
-        text=termtx] at ([yshift=-1.1mm]#7.south west) {#6};}
-\newcommand{\chevron}[1]{\draw[termdim,line width=0.7pt,line cap=round,line join=round]
-  ({#1-0.5},21.2) -- ({#1+0.6},19.7) -- ({#1-0.5},18.2);}
-\newcommand{\minilabel}[3]{\node[anchor=west,inner sep=0,font=\ttfamily\fontsize{4.8}{5}\selectfont,text=#1] at (#2) {#3};}
+% ======================================================================================================== 1 title
+{\setbeamertemplate{footline}{}\setbeamercolor{background canvas}{bg=navy}
 \begin{frame}[plain]
-\begin{tikzpicture}[remember picture,overlay,x=1mm,y=1mm]
-\begin{scope}[shift={(current page.south west)}]
-  \termbackground
-  % ---------------- title block
-  \node[anchor=north west,inner sep=0,font=\ttfamily\fontsize{6.2}{7}\selectfont,text=bull] (kick) at (7,85.4)
-    {RESEARCH TALK\hspace{1.6mm}\textcolor{termdim}{\textbar}\hspace{1.6mm}LIMIT ORDER BOOK SIMULATION\hspace{1.6mm}%
-     \textcolor{termdim}{\textbar}\hspace{1.6mm}\MakeUppercase{\insertdate}};
-  \node[anchor=north west,inner sep=0,text width=92mm,align=left,font=\fontsize{21}{24.5}\selectfont\fontseries{sb},
-        text=white] (ttl) at ([yshift=-3.6mm]kick.south west) {\inserttitle};
-  \node[anchor=north west,inner sep=0,text width=84mm,align=left,font=\usebeamerfont{subtitle},text=termtx] (sub)
-    at ([yshift=-3mm]ttl.south west) {\insertsubtitle};
-  \fill[bull] ([yshift=-3.4mm]sub.south west) rectangle ++(16,-0.6);
-  \node[anchor=north west,inner sep=0,font=\fontsize{9.5}{11}\selectfont,text=white] (aut)
-    at ([yshift=-6.6mm]sub.south west) {\insertauthor};
-  \node[anchor=north west,inner sep=0,font=\fontsize{7.5}{9}\selectfont,text=termtx]
-    at ([yshift=-1.6mm]aut.south west) {\insertinstitute};
-  % ---------------- real chart, upper right
-  \node[anchor=south west,inner sep=0,font=\termfont,text=termtx] at (103,80.6)
-    {\textcolor{white}{\textbf{AMD}}\hspace{1.4mm}NASDAQ\hspace{1.4mm}30 DEC 2019\hspace{1.4mm}10-MIN MID\hspace{2mm}%
-     \textcolor{white}{\artLastPrice}\hspace{1mm}\textcolor{\artChangeColor}{\artChange\,\%}};
-  \begin{scope}[shift={(103,46)},x=43mm,y=32mm]
-    \artPriceTicks
-    \setlength{\candlehw}{0.36mm}\artCandles
-  \end{scope}
-  \foreach \x/\t in {103/09:30,124.5/12:45,146/16:00}
-    \node[anchor=north,inner sep=0,font=\termfont,text=termdim] at (\x,44.6) {\t};
-  % ---------------- the argument: target, build, test, find
-  \storycard{7}{white}{white}{01\hspace{1.2mm}TARGET}{Judge the reaction}
-    {Not how the data look: the law $P^{*}(Y\mid c,\mathrm{do}(a))$ of the market under our orders.}{h1}
-  \storycard{44.75}{realL}{realT}{02\hspace{1.2mm}BUILD}{Shock mechanisms}
-    {An exact Nasdaq exchange driven by Hawkes order flow and agents.}{h2}
-  \storycard{82.5}{simL}{simT}{03\hspace{1.2mm}TEST}{Real vs simulated}
-    {\exRunsM\,M simulated orders and paired impact probes, on held-out days.}{h3}
-  \storycard{120.25}{bull}{bull}{04\hspace{1.2mm}FIND}{Reaction still off}
-    {State close; fills too slow, impact exponent \sxImpDelta{} instead of 0.5.}{h4}
-  \chevron{42.25} \chevron{80} \chevron{117.75}
-  % icon 1 (schematic, not data): one shared path, then the same shocks with and without our order
-  \begin{scope}[shift={(9.2,20.4)}]
-    \draw[termtx,line width=0.7pt,line join=round] (0,3.2) -- (2,3.6) -- (4,2.9) -- (6,3.8) -- (8,3.3) -- (10,3.7);
-    \draw[simL,line width=0.8pt,line join=round] (10,3.7) -- (12,4.6) -- (14,5.6) -- (16,6.1) -- (18,6.9) -- (20,7.1)
-      -- (22,6.7) -- (24,6.5) -- (26.5,6.4);
-    \draw[termtx,line width=0.7pt,line join=round,dash pattern=on 1.2pt off 0.9pt] (10,3.7) -- (12,3.2) -- (14,3.9)
-      -- (16,3.4) -- (18,3.0) -- (20,3.6) -- (22,3.2) -- (24,3.5) -- (26.5,3.3);
-    \draw[termdim,line width=0.4pt,dash pattern=on 0.6pt off 0.6pt] (10,0.4) -- (10,8.6);
-    \minilabel{bull}{10.6,0.9}{do(a)}
-    \minilabel{simT}{21.4,8.3}{WITH a}
-    \minilabel{termtx}{21.4,1.6}{WITHOUT}
-  \end{scope}
-  % icon 2: the real AMD book at 11:00:00, best 8 levels a side (bids darker), spread in the middle
-  \begin{scope}[shift={(46.95,20.6)}]
-    \artBook
-    \draw[termline,line width=0.3pt] (-0.5,0) -- (28.9,0);
-  \end{scope}
-  % icon 3: the same order (white) in the real queue (blue) and in the simulated queue (orange); front on the left
-  \begin{scope}[shift={(84.7,20.5)}]
-    \minilabel{realT}{0,6.2}{REAL}
-    \minilabel{simT}{0,2.0}{SIM}
-    \foreach \i in {0,...,5} {
-      \ifnum\i=4 \def\qc{white}\else\def\qc{realL}\fi
-      \fill[\qc,rounded corners=0.3mm] ({7.2+\i*3.55},4.9) rectangle ++(3.0,2.6);
-      \ifnum\i=4 \def\qc{white}\else\def\qc{simL}\fi
-      \fill[\qc,rounded corners=0.3mm] ({7.2+\i*3.55},0.7) rectangle ++(3.0,2.6);}
-  \end{scope}
-  % icon 4: EXP-5 era A, join orders: share filled within 1 s, exact replay of the real queue vs simulation
-  \begin{scope}[shift={(122.45,20.5)}]
-    \minilabel{realT}{0,6.2}{REAL}
-    \minilabel{simT}{0,2.0}{SIM}
-    \fill[realL,rounded corners=0.3mm] (7.2,4.9) rectangle ++({15*\exFillAOneExact/\exFillAOneExact},2.6)
-      node[anchor=west,inner sep=0,xshift=1mm,yshift=-1.3mm,font=\ttfamily\fontsize{5.2}{6}\selectfont,text=white]
-      {\exFillAOneExact};
-    \fill[simL,rounded corners=0.3mm] (7.2,0.7) rectangle ++({15*\exFillAOneSim/\exFillAOneExact},2.6)
-      node[anchor=west,inner sep=0,xshift=1mm,yshift=-1.3mm,font=\ttfamily\fontsize{5.2}{6}\selectfont,text=white]
-      {\exFillAOneSim};
-  \end{scope}
-\end{scope}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[up] ([yshift=-1.4mm]current page.north west) rectangle ([xshift=34mm,yshift=-2.1mm]current page.north west);
+  \begin{scope}[shift={([xshift=9mm,yshift=6mm]current page.south west)},x=1mm,y=1mm,opacity=0.55]\candlestrip{142}{78}{1.9}\end{scope}
+  \logocard
+  \begin{scope}[shift={([xshift=-64mm,yshift=-23.5mm]current page.north east)},x=1mm,y=1mm]\cruxpanel\end{scope}
 \end{tikzpicture}
-\end{frame}
+\vspace*{3mm}
+\begin{minipage}[t]{0.585\textwidth}\raggedright
+  {\color{up}\fontsize{8}{9.6}\selectfont\bfseries LIMIT ORDER BOOK SIMULATION \textperiodcentered\ RESEARCH TALK\par}
+  \vspace{3mm}
+  {\color{white}\fontsize{25}{28}\selectfont\bfseries Shock the Market,\\ Not the Statistics\par}
+  \vspace{3.4mm}
+  {\color{white}\fontsize{10}{12.8}\selectfont Mechanism-space control for closed-loop,\\
+   interventional limit order book simulation\par}
+  \vspace{3mm}
+  {\color{white!75!navy}\fontsize{9}{11.6}\selectfont A market simulator for stress tests must react to our own
+   orders as the real market does: we build one from mechanisms, test it by intervention, and confirm it on data it
+   has never seen\par}
+  \vspace{5mm}
+  {\color{up}\rule{0.92\linewidth}{0.6pt}}\par\vspace{2.2mm}
+  {\color{white}\fontsize{9.6}{12}\selectfont Tushar Chaturvedi \enspace\textperiodcentered\enspace Manoj Thakur\par}
+  \vspace{0.8mm}
+  {\color{white!70!navy}\fontsize{7.8}{9.6}\selectfont Indian Institute of Technology Mandi \enspace\textperiodcentered\enspace December 2026\par}
+\end{minipage}
+\end{frame}}
 
-% ======================================================================================================== 1 INTRODUCTION
-\papersec{1}{INTRODUCTION}{Introduction}
-
-% ---------------------------------------------------------------------------------------------------------- 2 motivation
-\begin{frame}{A stress test is only as credible as the market's reaction}
-  {Why does the reaction to our own orders matter?}
-\begin{columns}[T,onlytextwidth]
-\column{0.53\textwidth}
-\small
-\begin{itemize}\setlength{\itemsep}{1mm}
-  \item Simulators \textbf{stress-test trading strategies} before deployment; their credibility rests on how the market
-        responds to the strategy's \textbf{own orders}.
-  \item A \textbf{metaorder} moves the price about as the square root of its size, then partly
-        relaxes~\cite{moro2009,toth2011,bouchaud2018}.
-  \item A \textbf{resting order} fills only when the queue ahead of it is traded or cancelled away.
-  \item Neural order-book generators: impact exponents \textbf{0.63--1.21} instead of $\tfrac12$, and no relaxation
-        after execution.
-\end{itemize}
-\vspace{1.2mm}
-\begin{tikzpicture}
-  \node[fill=panel,rounded corners=1mm,inner sep=1.6mm,text width=\dimexpr\linewidth-3.2mm\relax,align=center]{%
-    {\normalsize $I(Q)/\sigma_D\;\approx\;Y\,(Q/V_D)^{\delta},\quad \delta\approx\tfrac12,\quad Y\sim1$}\\[0.6mm]
-    {\scriptsize\color{ink2}$Q$ executed volume, $V_D$ daily volume, $\sigma_D$ daily volatility}};
-\end{tikzpicture}
-\column{0.43\textwidth}
+% ======================================================================================================== 2 outline
+\slidetag{OUTLINE}{none}
+\begin{frame}{Outline}
+\framesubtitle{One research story: four questions, answered on unseen days, then confirmed on data never seen}
+\vspace{2.6mm}
 \begin{tikzpicture}[x=1mm,y=1mm]
-  % reaction 1: impact of a metaorder (schematic of the empirical law): square-root build-up, partial relaxation
-  \node[font=\scriptsize\bfseries,ink,anchor=west] at (0,37) {Reaction 1: impact of a metaorder};
-  \draw[ink3,-{Latex[length=1.3mm]}] (0,13) -- (58,13) node[below left,font=\tiny,ink2]{time};
-  \draw[ink3,-{Latex[length=1.3mm]}] (0,13) -- (0,35) node[below right,font=\tiny,ink2]{price impact};
-  \fill[panel] (0,13) rectangle (28,34);
-  \node[font=\tiny,ink2] at (14,15.2) {execution};
-  \draw[mech,very thick] plot[domain=0:1,samples=30] ({28*\x},{13+18*sqrt(\x)});
-  \draw[mech,very thick] plot[domain=0:1,samples=30] ({28+28*\x},{13+18*(0.62+0.38*exp(-4*\x))});
-  \draw[ink3,densely dotted] (28,13) -- (28,31);
-  \node[font=\tiny,mechd,anchor=west] at (40,27.4) {$\approx\tfrac12$--$\tfrac23$ remains};
-  % reaction 2: fill of a resting order
-  \node[font=\scriptsize\bfseries,ink,anchor=west] at (0,8.5) {Reaction 2: fill of a resting order};
-  \foreach \i in {0,...,6} {
-    \ifnum\i=5 \def\qc{navy}\else\def\qc{ink3!60}\fi
-    \fill[\qc,rounded corners=0.3mm] ({11+\i*5.2},0) rectangle ++(4.4,4.2);}
-  \node[font=\tiny,navy,anchor=north] at (39.2,-0.6) {our order};
-  \draw[ink2,-{Latex[length=1.2mm]}] (1,2.1) -- (10,2.1);
-  \node[font=\tiny,ink2,anchor=south] at (5.5,2.5) {trades};
-  \draw[ink2,-{Latex[length=1.2mm]}] (18.8,4.6) -- (18.8,7.4);
-  \node[font=\tiny,ink2,anchor=west] at (19.4,6.4) {cancels};
+  \foreach \i/\h/\d/\sl in {
+     1/Introduction/{why the reaction matters, the problem, related work, questions and contributions}/3--6,
+     2/Method/{mechanism-space control in a closed loop, measuring the reaction, the models compared}/7--9,
+     3/Data and protocol/{Nasdaq order books, held-out days, rules fixed in advance}/10,
+     4/Results/{the state, the reaction, the cause and its fix}/11--17,
+     5/Confirmation/{pre-registered tests on new stocks and later days; other exchanges}/18--21,
+     6/Discussion/{answers, limitations and future work}/22--23} {
+    \pgfmathsetmacro{\yy}{-(\i-1)*8.9}
+    \fill[panel,rounded corners=1.8pt] (0,\yy+3.8) rectangle (142,\yy-3.8);
+    \node[circle,fill=navy,text=white,inner sep=0,minimum size=5.2mm,font=\fontsize{7.6}{8}\selectfont\bfseries] at (5,\yy) {\i};
+    \node[anchor=west,inner sep=0,font=\fontsize{9}{10.5}\selectfont\bfseries,text=navy] at (11,\yy) {\h};
+    \node[anchor=west,inner sep=0,text width=56mm,font=\fontsize{7.2}{8.4}\selectfont\nohyphens,text=ink2] at (45,\yy) {\d};
+    \node[anchor=east,inner sep=0,font=\fontsize{6.6}{7.6}\selectfont\bfseries,text=muted] at (139,\yy) {slides \sl};
+  }
+  % the questions answered in each block
+  \foreach \x/\q in {104.6/Q1,111.2/Q2,117.8/Q3}
+    \node[fill=navy,text=white,rounded corners=1.3pt,inner xsep=2.2pt,inner ysep=1.2pt,font=\fontsize{6.2}{7}\selectfont\bfseries] at (\x,-26.7) {\q};
+  \node[fill=navy,text=white,rounded corners=1.3pt,inner xsep=2.2pt,inner ysep=1.2pt,font=\fontsize{6.2}{7}\selectfont\bfseries] at (117.8,-35.6) {Q4};
 \end{tikzpicture}
-\end{columns}
+
 \end{frame}
 
-% ---------------------------------------------------------------------------------------------------------- 3 problem
+% ======================================================================================================== 3 motivation
+\slidetag{MOTIVATION}{lit}
+\begin{frame}{A stress test is only as credible as the market's reaction}
+\framesubtitle{A strategy's cost is decided by how the market responds to its own orders}
+\vspace{1.2mm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.55\textwidth}
+  {\tsize\bfseries Two reactions every strategy depends on\par}\vspace{1.6mm}
+  \begin{tikzpicture}[x=1.2mm,y=1mm]
+    % reaction 1: impact of a metaorder (schematic of the empirical law): square-root build-up, partial relaxation
+    \node[font=\fontsize{6.6}{7.6}\selectfont\bfseries,text=ink,anchor=west] at (0,39) {1\enspace Impact of a large order, split over time};
+    \draw[muted,-{Latex[length=1.3mm]}] (0,15) -- (60,15) node[below left,font=\fontsize{5.4}{6}\selectfont,text=ink2]{time};
+    \draw[muted,-{Latex[length=1.3mm]}] (0,15) -- (0,36) node[below right,font=\fontsize{5.4}{6}\selectfont,text=ink2]{price impact};
+    \fill[panel] (0,15) rectangle (29,35);
+    \node[font=\fontsize{5.4}{6}\selectfont,text=ink2] at (14.5,17.2) {execution};
+    \draw[real,very thick] plot[domain=0:1,samples=30] ({29*\x},{15+17*sqrt(\x)});
+    \draw[real,very thick] plot[domain=0:1,samples=30] ({29+29*\x},{15+17*(0.62+0.38*exp(-4*\x))});
+    \draw[muted,densely dotted] (29,15) -- (29,33);
+    \node[font=\fontsize{5.6}{6.4}\selectfont,text=reald,anchor=west] at (31,24.2) {$\approx\tfrac12$--$\tfrac23$ of the peak remains};
+    \node[font=\fontsize{5.6}{6.4}\selectfont,text=reald,anchor=west] at (7,31.5) {$\propto\sqrt{\text{size}}$};
+    % reaction 2: fill of a resting order
+    \node[font=\fontsize{6.6}{7.6}\selectfont\bfseries,text=ink,anchor=west] at (0,9.5) {2\enspace Fill of an order waiting in a queue};
+    \foreach \i in {0,...,6} {
+      \ifnum\i=5 \def\qc{sim}\else\def\qc{basel}\fi
+      \fill[\qc,rounded corners=0.3mm] ({12+\i*5.2},0) rectangle ++(4.4,4.4);}
+    \node[font=\fontsize{5.6}{6.4}\selectfont\bfseries,text=simd,anchor=north] at (40.2,-0.6) {our order};
+    \draw[ink2,-{Latex[length=1.2mm]}] (1,2.2) -- (11,2.2);
+    \node[font=\fontsize{5.4}{6}\selectfont,text=ink2,anchor=south] at (6,2.7) {trades};
+    \draw[ink2,-{Latex[length=1.2mm]}] (19.8,4.8) -- (19.8,7.6);
+    \node[font=\fontsize{5.4}{6}\selectfont,text=ink2,anchor=west] at (20.4,6.6) {cancels};
+  \end{tikzpicture}
+\end{column}
+\begin{column}{0.42\textwidth}
+  \begin{panelbox}
+    \textbf{Impact: the square-root law} \brcites{moro2009,toth2011,bouchaud2018}\\[0.8mm]
+    $I(Q)/\sigma_D\approx Y\,(Q/V_D)^{\delta},\ \ \delta\approx\tfrac12,\ Y\sim1$\\[0.4mm]
+    {\fontsize{5.8}{6.8}\selectfont\color{ink2}$Q$ executed volume, $V_D$ daily volume, $\sigma_D$ daily volatility\par}
+  \end{panelbox}
+  \vspace{1.6mm}
+  \begin{panelbox}
+    \textbf{The fill:} a resting order fills only when the queue ahead of it is traded or cancelled away, so it
+    depends on what the other traders do next.
+  \end{panelbox}
+  \vspace{1.6mm}
+  \begin{keybox}
+    {\ssize Both are responses to \textbf{our own orders}. A simulator used for stress tests must get them right, not
+     only the look of the data.\par}
+  \end{keybox}
+\end{column}
+\end{columns}
+\srcs[Schematic of the empirical laws. Literature:]{moro2009,toth2011,bouchaud2018}
+\end{frame}
+
+% ======================================================================================================== 4 problem
+\slidetag{THE PROBLEM}{lit}
 \begin{frame}{Outcome statistics do not pin down the market's reaction}
-  {What exactly is the problem?}
+\framesubtitle{Generators are steered and judged by statistics; a stress test needs the response to an intervention}
+\vspace{1.2mm}
 \begin{columns}[T,onlytextwidth]
-\column{0.53\textwidth}
-\begin{itemize}\setlength{\itemsep}{1mm}
-  \item Scenario-controllable generators are steered by \textbf{outcome statistics}: trend, volatility,
-        liquidity~\cite{huang2024}.
-  \item Evaluations mostly ask whether generated data \emph{look} right: distributions, stylised
-        facts~\cite{nagy2025}.
-  \item A stress test needs how the market \emph{reacts} to our own orders.
-\end{itemize}
-\vspace{2mm}
-\card{The target: an interventional law}{%
-  $P^{*}\bigl(Y \mid c,\ \mathrm{do}(a)\bigr)$\\[0.6mm]
-  {\scriptsize\color{ink2}$Y$ market path, \;$c$ scenario, \;$a$ our order stream}}
-\column{0.43\textwidth}
-\begin{tikzpicture}[x=1mm,y=0.82mm]
-  \node[font=\scriptsize\bfseries,ink,anchor=west] at (0,30) {same outcome statistics};
-  \foreach \xx/\hh/\ll in {1/11/trend,11/17/volatility,21/8/liquidity} {
-    \fill[ink3!55] (\xx,0) rectangle +(7,\hh);
-    \node[font=\tiny,ink2,anchor=north] at (\xx+3.5,-0.5) {\ll};}
-  \node[font=\scriptsize,ink2] at (14,24) {simulators A and B};
-  \draw[-{Latex[length=1.6mm]},ink2,thick] (31,12) -- (37,12);
-  \node[font=\scriptsize\bfseries,ink,anchor=west] at (39,30) {different impact};
-  \draw[ink3,-{Latex[length=1.3mm]}] (40,0) -- (62,0);
-  \draw[ink3,-{Latex[length=1.3mm]}] (40,0) -- (40,26);
-  \draw[navy,very thick] plot[domain=0.001:1,samples=40] ({40+22*\x},{22*\x^0.5});
-  \draw[ink3,very thick,densely dashed] plot[domain=0:1,samples=2] ({40+22*\x},{22*\x});
-  \node[font=\scriptsize,navy,anchor=south] at (47,17) {A};
-  \node[font=\scriptsize,ink2,anchor=west] at (56,10) {B};
-\end{tikzpicture}\par
-\vspace{1.5mm}
-\card{Consequence}{\small Identical outcome marginals can imply different reactions: \textbf{outcome-space
-control cannot identify them}. Our data show it (§4): the simulated queue shrinks at the real rate, yet our order
-fills half as often.}
+\begin{column}{0.50\textwidth}
+  {\tsize\bfseries Same statistics, different reaction\par}\vspace{2mm}
+  \begin{tikzpicture}[x=1mm,y=0.9mm]
+    \node[font=\fontsize{6.4}{7.4}\selectfont\bfseries,text=ink,anchor=west] at (0,33) {outcome statistics};
+    \foreach \xx/\hh/\ll in {0/11/trend,11/17/volatility,22/8/liquidity} {
+      \fill[navy,rounded corners=0.3pt] (\xx,0) rectangle +(3.6,\hh);
+      \fill[basel,rounded corners=0.3pt] (\xx+4.2,0) rectangle +(3.6,\hh);
+      \node[font=\fontsize{5.4}{6}\selectfont,text=ink2,anchor=north] at (\xx+3.9,-0.6) {\ll};}
+    \fill[navy] (0.4,27.6) rectangle ++(2.4,2.4);
+    \node[anchor=west,font=\fontsize{5.6}{6.4}\selectfont,text=ink] at (3.2,28.8) {simulator A};
+    \fill[basel] (17.4,27.6) rectangle ++(2.4,2.4);
+    \node[anchor=west,font=\fontsize{5.6}{6.4}\selectfont,text=ink] at (20.2,28.8) {simulator B};
+    \draw[-{Latex[length=1.8mm]},ink2,line width=0.9pt] (33.6,13) -- (39.6,13);
+    \node[font=\fontsize{6.4}{7.4}\selectfont\bfseries,text=ink,anchor=west] at (42,33) {impact of our order};
+    \draw[muted,-{Latex[length=1.3mm]}] (42,0) -- (70,0) node[below left,font=\fontsize{5.2}{6}\selectfont,text=ink2]{size};
+    \draw[muted,-{Latex[length=1.3mm]}] (42,0) -- (42,29);
+    \draw[navy,very thick] plot[domain=0.001:1,samples=40] ({42+26*\x},{24*\x^0.5});
+    \draw[base,very thick,densely dashed] (42,0) -- (68,24);
+    \node[font=\fontsize{5.8}{6.6}\selectfont\bfseries,text=navy,anchor=south] at (49,19) {A};
+    \node[font=\fontsize{5.8}{6.6}\selectfont\bfseries,text=base,anchor=west] at (62,13) {B};
+  \end{tikzpicture}\par
+  \vspace{2mm}
+  {\fontsize{6.2}{7.4}\selectfont\color{ink2}Schematic: identical outcome marginals can come from different mechanisms,
+  which react differently to the same order.\par}
+\end{column}
+\begin{column}{0.46\textwidth}
+  \begin{litbox}
+    Scenario-controllable generators are steered by \textbf{outcome statistics}: trend, volatility, liquidity
+    \brcite{huang2024}. Benchmarks ask whether generated data \textbf{look} right \brcite{nagy2025}.
+  \end{litbox}
+  \vspace{1.6mm}
+  \begin{keybox}
+    {\ssize\textbf{The target, an interventional law:}\\[0.6mm]
+     \hspace*{\fill}$P^{*}\big(Y\mid c,\ \mathrm{do}(a)\big)$\hspace*{\fill}\\[0.6mm]
+     the market path $Y$ in scenario $c$ when we send orders $a$.\par}
+  \end{keybox}
+  \vspace{1.6mm}
+  \begin{panelbox}
+    {\ssize\textbf{Our own data show it} (slide 15): the simulated queue shrinks at the real rate, yet our order fills
+     half as often.\par}
+  \end{panelbox}
+\end{column}
 \end{columns}
+\srcs[Literature:]{huang2024,nagy2025}
 \end{frame}
 
-% ---------------------------------------------------------------------------------------------------------- 4 RQs and contributions
-\begin{frame}{We build the market from mechanisms and judge it by intervention}
-  {What does this work ask, and what does it contribute?}
-{\small\renewcommand{\arraystretch}{1.25}
-\begin{tabular}{@{}L{9mm}L{98mm}L{26mm}@{}}
-  \toprule
-  & \textbf{Research question} & \textbf{Answer (§4)} \\
-  \midrule
-  \textcolor{navy}{\textbf{RQ1}} & \textbf{State}: does the calibrated market reproduce real days it was not fitted on? &
-    \chip{good}{mostly yes} \\
-  \textcolor{navy}{\textbf{RQ2}} & \textbf{Reaction}: does it react to our orders as the real market does, (a) in fills,
-    (b) in impact? & \chip{bad}{not yet} \\
-  \textcolor{navy}{\textbf{RQ3}} & \textbf{Cause}: when the reaction is wrong, which mechanism is responsible? &
-    \chip{navy}{found} \\
-  \bottomrule
-\end{tabular}}
-\vspace{3mm}
-
-\begin{columns}[T,onlytextwidth]
-\column{0.235\textwidth}
-\card{\numc{1}\ Exact exchange}{\nohyphens\footnotesize Our order $a$ is a real message in a real queue: \sxConfDays{}
-stock-days replay with 0 mismatches.\par}
-\column{0.235\textwidth}
-\card{\numc{2}\ Mechanisms}{\nohyphens\footnotesize Hawkes, queue-reactive flow and agents; each kept only if it
-helps on held-out days.\par}
-\column{0.235\textwidth}
-\card{\numc{3}\ Interventions}{\nohyphens\footnotesize A model-free replay reference for fills; paired live and
-dry twins for impact.\par}
-\column{0.235\textwidth}
-\card{\numc{4}\ Diagnosis}{\nohyphens\footnotesize Rules fixed in advance, \exRunsM\,M simulated orders, and the
-mechanism behind the failure.\par}
-\end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 5 related work
+% ======================================================================================================== 5 related work
+\slidetag{RELATED WORK}{lit}
 \begin{frame}{Simulators are judged by how data look, not by how markets react}
-  {Where does this work sit?}
-{\footnotesize\renewcommand{\arraystretch}{1.16}
-\begin{tabular}{@{}L{32mm}L{25mm}L{33mm}L{44mm}@{}}
-  \toprule
-  \textbf{Family} & \textbf{Examples} & \textbf{Controlled through} & \textbf{Mainly judged by} \\
-  \midrule
-  Neural order-book generators & \cite{coletta2022,nagy2023} & learned from data & distributions, stylised facts
-    \cite{nagy2025} \\
-  Scenario-controllable generators & \cite{huang2024} & \textbf{outcome} statistics & stylised facts \\
-  Queue-reactive, Hawkes flow & \cite{cont2010,huang2015,hawkes1971} & event intensities & fit to book statistics \\
-  Agent-based markets & \cite{byrd2020} & agent rules & stylised facts \\
-  Transient-impact models & \cite{bouchaud2004,gatheral2010,obizhaeva2013} & an impact kernel, no book &
-    impact laws \\
-  Replay back-testers & \cite{hftbacktest} & none (open loop) & queue-position rules \\
-  \midrule
-  \textbf{This work} & our simulator & \textbf{mechanisms}, order level, closed loop & \textbf{the reaction}: real-queue fills,
-    paired impact probes \\
-  \bottomrule
-\end{tabular}}
-\vspace{2.5mm}
-
-\takeaway{The gap: a simulator controlled through its mechanisms, evaluated by intervention on days it has not
-seen.}
+\framesubtitle{Six families of order-book simulators: how each is controlled, and how each is evaluated}
+\vspace{1.2mm}
+{\fontsize{7}{8.4}\selectfont\renewcommand{\arraystretch}{1.34}\setlength{\tabcolsep}{3.6pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{40mm} >{\raggedright\arraybackslash}p{22mm}
+  >{\raggedright\arraybackslash}p{34mm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Family} & \textbf{Examples} & \textbf{Controlled through} & \textbf{Mainly judged by}\\
+\midrule
+\rowcolor{panel}Neural order-book generators & \brcites{coletta2022,nagy2023} & learned from data & distributions, stylised facts \brcite{nagy2025}\\
+Scenario-controllable generators & \brcite{huang2024} & \textbf{outcome} statistics & stylised facts\\
+\rowcolor{panel}Queue-reactive and Hawkes flow & \brcites{cont2010,huang2015,hawkes1971} & event intensities & fit to book statistics\\
+Agent-based markets & \brcite{byrd2020} & agent rules & stylised facts\\
+\rowcolor{panel}Transient-impact models & \brcites{bouchaud2004,gatheral2010,obizhaeva2013} & an impact kernel, no book & impact laws\\
+Replay back-testers & \brcite{hftbacktest} & none: the market never reacts & queue-position rules\\
+\midrule
+\rowcolor{sim!9}\chip{sim}\ \textbf{This work} & our simulator & \textbf{mechanisms}, order by order, closed loop & \textbf{the reaction}: real-queue fills, paired impact probes\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{2.6mm}
+\begin{keybox}
+  {\ssize\textbf{The gap:} a simulator controlled through its mechanisms and judged by intervention, on days it has
+   not seen.\par}
+\end{keybox}
+\srcs[Literature:]{coletta2022,nagy2023,nagy2025,huang2024,cont2010,huang2015,hawkes1971,byrd2020,bouchaud2004,gatheral2010,obizhaeva2013,hftbacktest}
 \end{frame}
 
-% ============================================================================================================ 2 METHOD
-\papersec{2}{METHOD}{Method}
+% ======================================================================================================== 6 questions and contributions
+\slidetag{THIS WORK}{none}
+\begin{frame}{Four questions, four contributions}
+\framesubtitle{We build the market from mechanisms, judge it by intervention, and confirm it on data it has never seen}
+\vspace{1.8mm}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \foreach \i/\q/\t in {0/Q1/{State: does it reproduce real days it was not fitted on?},
+      1/Q2/{Reaction: do fills and impact respond as in the real market?},
+      2/Q3/{Cause: when the reaction is wrong, which mechanism is to blame?},
+      3/Q4/{Confirmation: does it hold on new stocks and later days?}}{
+    \fill[navy,rounded corners=2pt] (\i*35.7,0) rectangle ++(34.2,-18.4);
+    \fill[up] (\i*35.7+2.4,-1.8) rectangle ++(5.2,-0.6);
+    \node[anchor=north west,inner sep=0pt,font=\fontsize{9}{10}\selectfont\bfseries,text=white] at (\i*35.7+2.4,-3.1) {\q};
+    \node[anchor=north west,inner sep=0pt,text width=29.6mm,align=left,font=\fontsize{6.8}{8}\selectfont\nohyphens,text=white!88!navy]
+      at (\i*35.7+2.4,-7.3) {\t};}
+  \node[anchor=west,inner sep=0pt,font=\tsize\bfseries,text=ink] at (0,-24.6) {Contributions};
+  \foreach \i/\c/\h/\t in {0/navy/{Exact exchange}/{Our order is a real message in a real queue: \sxConfDays{} real stock-days replay with 0 mismatches.},
+      1/sim/{Mechanism-space control}/{Queue-reactive and Hawkes order flow and agents in a closed loop; each beats the model before it.},
+      2/real/{Interventional tests}/{A model-free replay reference for fills; paired live and dry twins for impact.},
+      3/up/{Diagnosis, confirmation}/{The mechanism behind a wrong reaction, and six tests frozen before the new data were seen.}}{
+    \fill[white,draw=hair,line width=0.45pt,rounded corners=2pt] (\i*35.7,-28.6) rectangle ++(34.2,-24);
+    \fill[\c,rounded corners=1pt] (\i*35.7,-28.6) rectangle ++(1.1,-24);
+    \node[circle,fill=\c,text=white,inner sep=0pt,minimum size=4.2mm,font=\fontsize{7}{8}\selectfont\bfseries] at (\i*35.7+5,-32.6) {\pgfmathparse{int(\i+1)}\pgfmathresult};
+    \node[anchor=west,inner sep=0pt,text width=25mm,font=\fontsize{7.2}{8.2}\selectfont\bfseries\nohyphens,text=ink] at (\i*35.7+8.2,-32.6) {\h};
+    \node[anchor=north west,inner sep=0pt,text width=29.6mm,align=left,font=\fontsize{6.5}{7.8}\selectfont\nohyphens,text=ink2]
+      at (\i*35.7+2.8,-37.2) {\t};}
+\end{tikzpicture}
+\srconly{This work.}
+\end{frame}
 
-% ---------------------------------------------------------------------------------------------------------- 6 simulator
-\begin{frame}{An exact exchange driven by mechanisms, not by statistics}
-  {How is the simulator built?}
-\centering
-\vspace*{3.2mm}
+% ======================================================================================================== 7 method: closed loop
+\slidetag{METHOD}{meth}
+\begin{frame}{Mechanism-space control in a closed loop}
+\framesubtitle{We set the market's mechanisms, not its statistics; the market then reacts to every order, ours included}
+\vspace{2.2mm}
 \begin{tikzpicture}[x=1mm,y=1mm,
-    tagf/.style={font=\ttfamily\fontsize{4.7}{5.2}\selectfont,inner sep=0,anchor=north west},
-    ttl/.style={font=\fontsize{7.4}{8.4}\selectfont\bfseries,text=ink,inner sep=0,anchor=north west},
-    sub/.style={font=\fontsize{5.9}{6.9}\selectfont,text=ink2,inner sep=0,anchor=north west,align=left},
-    lbl/.style={font=\ttfamily\fontsize{4.7}{5.2}\selectfont,inner sep=0,text=ink2},
-    card/.style={fill=white,draw=rulec,line width=0.45pt,rounded corners=1.2mm},
-    flow/.style={-{Latex[length=1.7mm,width=1.5mm]},line width=0.95pt}]
-  % ------------------------------------------------ left: scenario and mechanisms
-  \draw[card] (0,27) rectangle (44,41);
-  \fill[mech] (1.4,40.35) rectangle (42.6,41);
-  \node[tagf,text=mechd] at (3,38.8) {SCENARIO $c$};
-  \node[ttl] at (3,36.2) {Real Nasdaq book};
-  \node[sub] at (3,32.6) {warm start from\\TotalView-ITCH};
-  \foreach \h [count=\i] in {2.2,3.6,5.0,6.4} \fill[mech,rounded corners=0.25mm] ({28.6+\i*1.5},29.4) rectangle ++(1.1,\h);
-  \foreach \h [count=\i] in {6.0,4.4,3.0,2.0} \fill[mech!35,rounded corners=0.25mm] ({35.2+\i*1.5},29.4) rectangle ++(1.1,\h);
-  \draw[outc,densely dashed,line width=0.6pt,rounded corners=1.6mm,fill=outc!4] (0,0) rectangle (44,24.2);
-  \node[tagf,text=outcd] at (3,22.4) {MECHANISMS};
-  \draw[card] (2,11.4) rectangle (42,19.8);
-  \node[ttl] at (4,18.2) {Hawkes order flow};
-  \node[sub] at (4,14.9) {self-exciting, cancel hazards};
-  \foreach \x/\h in {0/1.6,0.7/2.6,1.1/3.4,1.4/2.2,3.6/1.8,4.1/3.0,4.4/2.4,6.8/1.6}
-    \draw[outc,line width=0.6pt,line cap=round] ({32.4+\x},13.3) -- ++(0,\h);
-  \draw[card] (2,1.8) rectangle (42,10.2);
-  \node[ttl] at (4,8.6) {Agents};
-  \node[sub] at (4,5.3) {executors, market maker};
-  \foreach \x in {33.4,37.6} {
-    \fill[outc] (\x,7.6) circle (0.85mm);
-    \fill[outc,rounded corners=0.6mm] ({\x-1.35},3.4) rectangle ++(2.7,2.9);}
-  % ------------------------------------------------ centre: the exchange and its dry twin
-  \fill[term!30,rounded corners=1.4mm] (57.8,2.4) rectangle (96.8,37.6);
-  \node[anchor=south east,inner sep=0,font=\ttfamily\fontsize{4.5}{5}\selectfont,text=white] at (95.9,3.0)
-    {DRY TWIN};
-  \fill[term,rounded corners=1.4mm] (55,5.4) rectangle (94,41);
-  \node[tagf,text=termdim] at (58,38.8) {EXCHANGE};
-  \node[anchor=north west,inner sep=0,font=\fontsize{8.4}{9.4}\selectfont\bfseries,text=white] at (58,36.3)
-    {Matching engine};
-  \node[anchor=north west,inner sep=0,font=\fontsize{5.9}{6.9}\selectfont,text=termtx,align=left] at (58,32.4)
-    {price--time priority,\\hidden orders, halts};
-  % order-book ladder: asks above, bids below the mid
-  \draw[termline,line width=0.4pt] (74.5,10.6) -- (74.5,26.2);
-  \foreach \w [count=\i] in {3.2,5.4,4.0,7.2} \fill[bear!85,rounded corners=0.2mm] (75.1,{18.9+\i*1.6}) rectangle ++(\w,1.1);
-  \foreach \w [count=\i] in {6.8,4.6,5.8,3.0} \fill[bull!85,rounded corners=0.2mm] (73.9,{18.0-\i*1.6}) rectangle ++(-\w,1.1);
-  \node[anchor=west,inner sep=0,font=\ttfamily\fontsize{4.3}{5}\selectfont,text=termdim] at (83.6,19.1) {mid};
-  \draw[termdim,line width=0.3pt,densely dotted] (75.1,19.1) -- (83.1,19.1);
-  \node[anchor=south west,inner sep=0.7mm,fill=bull!18,text=bull,rounded corners=0.6mm,
-        font=\ttfamily\fontsize{4.6}{5}\selectfont] at (58,7.3) {\sxConfDays{} DAYS, 0 MISMATCHES};
-  % ------------------------------------------------ right: firewall and strategy
-  \draw[card] (106,27) rectangle (146,41);
-  \fill[ink2] (107.4,40.35) rectangle (144.6,41);
-  \node[tagf,text=ink2] at (109,38.8) {FIREWALL};
-  \node[ttl] at (109,36.2) {What a trader sees};
-  \node[sub] at (109,32.6) {latency, feeds,\\order ids};
-  \foreach \r in {0,1,2} \foreach \c in {0,1,2} {
-    \pgfmathsetmacro{\xo}{mod(\r,2)==1 ? 1.15 : 0}
-    \fill[ink3!70,rounded corners=0.15mm] ({133.6+\c*2.3+\xo},{29.2+\r*1.45}) rectangle ++(2.0,1.15);}
-  \draw[card] (106,5.4) rectangle (146,19.4);
-  \fill[bull] (107.4,18.75) rectangle (144.6,19.4);
-  \node[tagf,text=good] at (109,17.2) {STRATEGY};
-  \node[ttl] at (109,14.6) {Our orders $a$};
-  \node[sub] at (109,11.0) {Python, Rust, RL};
-  \node[anchor=center,inner sep=0,font=\ttfamily\bfseries\fontsize{9}{10}\selectfont,text=bull] at (139.6,11.6) {>\_};
-  % ------------------------------------------------ flows
-  \draw[flow,mech] (44,34) -- (55,34);
-  \node[lbl,anchor=south] at (49.5,35.0) {book};
-  \draw[flow,outc] (44,16.2) -- (55,16.2);
-  \node[lbl,anchor=south] at (49.5,17.2) {events};
-  \draw[-{Latex[length=1.5mm,width=1.3mm]},outc!70,line width=0.7pt,densely dashed] (55,9.4) -- (44,9.4);
-  \node[lbl,anchor=north] at (49.5,8.5) {state};
-  \draw[flow,ink2] (94,34) -- (106,34);
-  \node[lbl,anchor=south] at (100,35.0) {data};
-  \draw[flow,ink2] (126,27) -- (126,19.4);
-  \node[lbl,anchor=west] at (127.2,23.2) {feeds};
-  \draw[-{Latex[length=2mm,width=1.8mm]},bull,line width=1.4pt] (106,12.4) -- (94,12.4);
-  \node[anchor=south,inner sep=0,font=\fontsize{6.4}{7}\selectfont\bfseries,text=ink] at (100.2,13.5) {do($a$)};
-  \node[anchor=north,inner sep=0,font=\ttfamily\fontsize{4.5}{5}\selectfont,text=ink2,align=center] at (76.3,1.4)
-    {same seed, without do($a$)};
-\end{tikzpicture}\par
+    lbl/.style={font=\fontsize{5.6}{6.4}\selectfont\bfseries,inner sep=0.6mm},
+    flow/.style={line width=1pt,-{Stealth[length=1.8mm,width=1.6mm]}}]
+  % ---------------------------------------------------------------- mechanism space
+  \fill[white,draw=sim!55,line width=0.6pt,rounded corners=2.2pt] (0,0) rectangle (46,-39);
+  \fill[sim,rounded corners=2.2pt] (0,0) rectangle (46,-7); \fill[sim] (0,-4) rectangle (46,-7);
+  \node[anchor=west,text=white,font=\fontsize{7.8}{9}\selectfont\bfseries] at (2.4,-3.5) {Mechanism space $\theta$};
+  \foreach \k/\t/\p in {0/queue-reactive rates/0.55,1/cancel timing/0.35,2/Hawkes excitation/0.7,3/market-order sizes/0.45,4/agents/0.6}{
+    \node[anchor=west,inner sep=0pt,font=\fontsize{6}{7}\selectfont,text=ink] at (2.4,-11.2-\k*4.6) {\t};
+    \draw[hair,line width=1.3pt,line cap=round] (30,-11.2-\k*4.6) -- (43.6,-11.2-\k*4.6);
+    \draw[sim!70,line width=1.3pt,line cap=round] (30,-11.2-\k*4.6) -- (30+13.6*\p,-11.2-\k*4.6);
+    \fill[white,draw=sim,line width=0.8pt] (30+13.6*\p,-11.2-\k*4.6) circle (1.05mm);}
+  \node[anchor=south west,inner sep=0pt,text width=42mm,font=\fontsize{5.6}{6.6}\selectfont\nohyphens,text=ink2] at (2.4,-37.6)
+    {Agents: funds and a market maker. A scenario $c$ is a setting of $\theta$, e.g.\ the market maker withdraws.};
+  % ---------------------------------------------------------------- exchange and its dry twin
+  \fill[navy!30,rounded corners=2.2pt] (59.6,-2.6) rectangle (91.6,-41.6);
+  \node[anchor=south east,inner sep=0.6mm,font=\fontsize{5}{5.8}\selectfont\bfseries,text=white] at (91.4,-41.4) {DRY TWIN};
+  \fill[navy,rounded corners=2.2pt] (57,0) rectangle (89,-39);
+  \node[anchor=north west,inner sep=0pt,font=\fontsize{5.4}{6.2}\selectfont\bfseries,text=up] at (59.6,-2.6) {EXACT EXCHANGE};
+  \node[anchor=north west,inner sep=0pt,font=\fontsize{8.2}{9.4}\selectfont\bfseries,text=white] at (59.6,-6.4) {Matching engine};
+  \node[anchor=north west,inner sep=0pt,text width=30mm,font=\fontsize{5.7}{6.7}\selectfont,text=white!72!navy] at (59.6,-11.2)
+    {Nasdaq rules, from the real morning book};
+  \draw[white!40!navy,line width=0.4pt] (74,-20) -- (74,-36);
+  \foreach \w [count=\i] in {3.4,5.6,4.2,7.4} \fill[down!85,rounded corners=0.2mm] (74.5,{-28.6+\i*1.55}) rectangle ++(\w,1.05);
+  \foreach \w [count=\i] in {7.0,4.8,6.0,3.2} \fill[up!85,rounded corners=0.2mm] (73.5,{-29.4-\i*1.55}) rectangle ++(-\w,1.05);
+  \draw[white!60!navy,line width=0.3pt,densely dotted] (74.5,-28.6) -- (82.6,-28.6);
+  \node[anchor=west,inner sep=0pt,font=\fontsize{4.8}{5.6}\selectfont,text=white!60!navy] at (83,-28.6) {mid};
+  % ---------------------------------------------------------------- strategy
+  \fill[white,draw=up!55,line width=0.6pt,rounded corners=2.2pt] (104,0) rectangle (142,-39);
+  \fill[up,rounded corners=2.2pt] (104,0) rectangle (142,-7); \fill[up] (104,-4) rectangle (142,-7);
+  \node[anchor=west,text=white,font=\fontsize{7.8}{9}\selectfont\bfseries] at (106.4,-3.5) {Our strategy};
+  \node[anchor=north west,inner sep=0pt,text width=33mm,font=\fontsize{6.2}{7.4}\selectfont\nohyphens,text=ink] at (106.4,-10)
+    {Sends its orders $a$ into the real queue, like any trader.};
+  \node[anchor=north west,inner sep=0pt,text width=33mm,font=\fontsize{6.2}{7.4}\selectfont\nohyphens,text=ink2] at (106.4,-19.6)
+    {Sees only what a real trader sees: delayed market data and its own orders.};
+  \node[anchor=south east,inner sep=0pt,font=\ttfamily\bfseries\fontsize{9}{10}\selectfont,text=up] at (140,-37.6) {>\_};
+  % ---------------------------------------------------------------- the two loops
+  \draw[flow,sim] (46,-12) -- (57,-12);
+  \node[lbl,text=simd,anchor=south] at (51.5,-11.6) {orders};
+  \draw[flow,sim,densely dashed] (57,-27) -- (46,-27);
+  \node[lbl,text=simd,anchor=north] at (51.5,-27.4) {book state};
+  \draw[flow,ink2] (92,-12) -- (104,-12);
+  \node[lbl,text=ink2,anchor=south] at (98,-11.6) {feeds};
+  \draw[flow,up!80!black,line width=1.5pt] (104,-27) -- (92,-27);
+  \node[lbl,text=up!70!black,anchor=north] at (98,-27.4) {do($a$)};
+  % loop marks between each pair of arrows
+  \draw[sim,line width=0.8pt,-{Stealth[length=1.3mm,width=1.2mm]}] (53.7,-19.5) arc (0:290:2.2);
+  \draw[up!80!black,line width=0.8pt,-{Stealth[length=1.3mm,width=1.2mm]}] (100.2,-19.5) arc (0:290:2.2);
+  % ---------------------------------------------------------------- three ideas
+  \foreach \i/\c/\h/\t in {0/sim/{Control in mechanism space}/{A scenario changes who trades and how fast, not a target statistic.},
+      1/navy/{Closed loop}/{Every order changes the book, and the book drives the next orders, ours included.},
+      2/up/{Dry twin}/{The same day and random numbers without our orders: the difference is the reaction.}}{
+    \fill[panel,rounded corners=1.8pt] (\i*48,-46) rectangle ++(46,-14.4);
+    \fill[\c,rounded corners=1pt] (\i*48,-46) rectangle ++(1.1,-14.4);
+    \node[anchor=north west,inner sep=0pt,font=\fontsize{7}{8}\selectfont\bfseries,text=ink] at (\i*48+3,-48) {\h};
+    \node[anchor=north west,inner sep=0pt,text width=41mm,font=\fontsize{6.2}{7.4}\selectfont\nohyphens,text=ink2] at (\i*48+3,-52.4) {\t};}
+\end{tikzpicture}
+\srcs[Our simulator. Order flow and agents:]{huang2015,hawkes1971,gueant2013}
+\end{frame}
+
+% ======================================================================================================== 8 method: measuring the reaction
+\slidetag{METHOD}{meth}
+\begin{frame}{How we measure the reaction to our own orders}
+\framesubtitle{Public data never contain our orders, so every reference rests on assumptions we state}
+\vspace{2.2mm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.485\textwidth}
+  \begin{accentcard}{real}
+    {\color{reald}\fontsize{7}{8}\selectfont\bfseries FILLS: A MODEL-FREE REFERENCE\par}\vspace{1.2mm}
+    A hypothetical order that never cancels is replayed through the \realw{real} queue:\par\vspace{1.4mm}
+    \hspace*{\fill}{\normalsize$F_{\text{strict}}(h)\ \le\ F_{\text{exact}}(h)\ \le\ F_{\text{upper}}(h)$}\hspace*{\fill}\par\vspace{1.2mm}
+    {\fontsize{6.2}{7.4}\selectfont\color{ink2}$F(h)$: probability of a fill within $h$, under three queue-priority
+     rules. Real orders cannot serve: their fills mix in their owners' cancellations.\par}\vspace{1.4mm}
+    \textbf{Assumes:} a small order that nobody reacts to; an unknown queue place between the strict and the upper
+    rule.
+  \end{accentcard}
+\end{column}
+\begin{column}{0.485\textwidth}
+  \begin{accentcard}{sim}
+    {\color{simd}\fontsize{7}{8}\selectfont\bfseries IMPACT: PAIRED PROBES\par}\vspace{1.2mm}
+    One 30-minute TWAP metaorder against its dry twin, on the same seed:\par\vspace{1mm}
+    \hspace*{\fill}{\normalsize$I(t)=\varepsilon\,\dfrac{m_{\text{live}}(t)-m_{\text{dry}}(t)}{m_{\text{dry}}(t_0)\,\sigma_D}$}\hspace*{\fill}\par\vspace{1mm}
+    {\fontsize{6.2}{7.4}\selectfont\color{ink2}$m$: mid price; $\varepsilon$: the side of the metaorder; $\sigma_D$:
+     daily volatility.\par}\vspace{1.4mm}
+    \textbf{Checked, not tuned:} no real twin exists \brcite{lillo2005}, so the result is compared with the
+    literature: $\delta$ 0.4--0.7, $Y\sim1$, $\tfrac12$--$\tfrac23$ remains
+    \brcites{toth2011,bacry2015,zarinelli2015}.
+  \end{accentcard}
+\end{column}
+\end{columns}
+\srcs[Our method. Literature:]{lillo2005,toth2011,bacry2015,zarinelli2015}
+\end{frame}
+
+% ======================================================================================================== 5 models compared
+\slidetag{METHOD}{meth}
+\begin{frame}{The models compared}
+\framesubtitle{Each row adds one mechanism to the row above, so each comparison isolates that mechanism}
+\vspace{1.4mm}
+\renewcommand{\arraystretch}{1.32}\setlength{\tabcolsep}{3.2pt}
+{\ssize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{44mm} >{\centering\arraybackslash}p{9.5mm}
+  >{\centering\arraybackslash}p{9.5mm} >{\centering\arraybackslash}p{11mm} >{\centering\arraybackslash}p{13.5mm}
+  >{\centering\arraybackslash}p{8.5mm} >{\raggedright\arraybackslash\fontsize{7.1}{8.6}\selectfont}X@{}}
+\toprule
+\textbf{Model} & {\fontsize{6.4}{7.4}\selectfont\textbf{queue\newline state}} & {\fontsize{6.4}{7.4}\selectfont\textbf{cancel\newline timing}}
+  & {\fontsize{6.4}{7.4}\selectfont\textbf{clusters\newline (Hawkes)}} & {\fontsize{6.4}{7.4}\selectfont\textbf{queue-sized\newline market orders}}
+  & {\fontsize{6.4}{7.4}\selectfont\textbf{agents}\newline~} & \textbf{held-out evidence}\\
+\midrule
+\chip{basel}\ Poisson \brcite{cont2010} {\color{muted}(baseline)} & \no & \no & \no & \no & \no & fails cancel lifetimes\\
+\rowcolor{panel}\chip{base}\ Queue-reactive \brcite{huang2015} {\color{muted}(baseline)} & \yes & \no & \no & \no & \no & +\sxMoneGain{} nats per event\\
+\chip{sim!40}\ + cancel timing & \yes & \yes & \no & \no & \no & repairs queue drift\\
+\rowcolor{panel}\chip{sim!65}\ + Hawkes clustering \brcite{hawkes1971} & \yes & \yes & \yes & \no & \no & +\sxMthreeGain{} nats per arrival\\
+\chip{sim!85}\ \textbf{Our order flow} & \yes & \yes & \yes & \yes & \no & error $J$ \sxJBg{} $\rightarrow$ \sxJBgMseven{} (8 of 8)\\
+\rowcolor{sim!9}\chip{sim}\ \textbf{Ours: order flow + agents} & \yes & \yes & \yes & \yes & \yes & error $J$ $\rightarrow$ \textbf{\sxJNew} (8 of 8)\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{2.6mm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\begin{panelbox}
+  {\xsize\textbf{How they are fitted:} order flow by likelihood, leaving one day out; agents by an evolutionary search
+   on 13 statistics of the real day, two folds per stock-era.\par}
+\end{panelbox}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{panelbox}
+  {\xsize\textbf{Built, tested on held-out days, not adopted:} level-formation bursts, level-age multipliers,
+   state-modulated excitation, market orders aimed at the queue they hit.\par}
+\end{panelbox}
+\end{column}
+\end{columns}
+\srcs[Our models. Error $J$: mean squared z-score of 13 moments, in real day-to-day spreads (lower is closer). External:]{cont2010,huang2015,hawkes1971}
+\end{frame}
+
+% ======================================================================================================== 6 data
+\slidetag{DATA}{meth}
+\begin{frame}{Data: Nasdaq order books, unseen days and new stocks}
+\framesubtitle{Fitted on some days, judged on others; the confirmation data came after the plan was frozen}
+\vspace{0.8mm}
+{\fontsize{6.8}{8.1}\selectfont\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{22mm} >{\raggedright\arraybackslash}p{28mm}
+  >{\raggedright\arraybackslash}p{30mm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{29mm}@{}}
+\toprule
+\textbf{Data set} & \textbf{Source} & \textbf{Days} & \textbf{Stocks} & \textbf{Used for}\\
+\midrule
+\rowcolor{panel}\textbf{\color{navy}Development} & Nasdaq TotalView-ITCH & \sxRawDays{} days, 2019--21 and 2025--26 & AMD, MSFT, INTC, NVDA $\times$ 2 eras & fits; held-out tests\\
+\rowcolor{panel}\textbf{\color{navy}Fill tests} & replay of the real queue & \exDays{} stock-days & the same 4 & \exRunsM\,M simulated orders\\
+\rowcolor{panel}\textbf{\color{navy}Impact probes} & live run vs dry twin & held-out days & 8 stock-eras & \sxImpPairs{} pairs per size\\
+\midrule
+\rowcolor{up!7}\textbf{\color{up!70!black}New stocks} & Nasdaq TotalView-ITCH & 11 + 8 days, both eras & 20 never used: 40 stock-eras & six tests fixed in advance\\
+\rowcolor{up!7}\textbf{\color{up!70!black}Later days} & Nasdaq TotalView-ITCH & 16--18 Dec 2025 & all 24 & six tests fixed in advance\\
+\rowcolor{goldbg}\textbf{\color{gold}Other exchanges} & Nasdaq BX and PSX & 8 days, 2019--20 & \cfVenSymDays{} stock-days & exploratory check\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{2.2mm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\begin{panelbox}
+  {\xsize\textbf{Held out:} leave one day out; the confirmation models are fitted on development days only.
+   Era A: 2019--21; era C: 2025--26.\par}
+\end{panelbox}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{panelbox}
+  {\xsize\textbf{Testing:} every rule and pass mark written down in advance \brcite{nosek2018}, before the results
+   were seen.\par}
+\end{panelbox}
+\end{column}
+\end{columns}
+\srcs[Data: Nasdaq TotalView-ITCH, BX and PSX historical files. Method:]{nosek2018}
+\end{frame}
+
+% ======================================================================================================== 7 Q1 layers
+\slidetag{Q1}{res}\slideverdict{up}{YES}
+\begin{frame}{Each mechanism beats the model before it, in all 8 stock-eras}
+\framesubtitle{Held-out log-likelihood gain per stock-era (mean, day-bootstrap 95\,\% interval) and cancel lifetimes}
+\vspace{1mm}
+\centering
+\includegraphics[width=\linewidth]{figures/fig_ladder.pdf}\par
 \vspace{2.4mm}
 \raggedright
-\takeaway{Our order $a$ is a real message in a real queue. Its dry twin shares every other random number, so the
-difference between the two runs is the market's reaction to $a$.}
-\src{Exchange: \sxConfDays{} real stock-days (\sxConfMsgs{} M messages) replay with 0 mismatches. Firewall audit: backup.}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 7 mechanisms
-\begin{frame}{Each mechanism earns its place on held-out days}
-  {Which mechanisms drive the simulated market?}
-\vspace*{1.8mm}
-{\small\renewcommand{\arraystretch}{1.12}
-\begin{tabular}{@{}L{25mm}L{70mm}L{40mm}@{}}
-  \toprule
-  \textbf{Layer} & \textbf{Adds} & \textbf{Held-out evidence} \\
-  \midrule
-  Baseline & Poisson arrivals & fails lifetimes and sweeps \\
-  Queue state & queue-reactive rates \cite{huang2015,cont2010}; cancels by age & +\sxMoneGain{} nats / event \\
-  Cancel timing & cancel hazard at and behind the best & repairs queue drift \\
-  Clustering & Hawkes excitation \cite{hawkes1971}, 10\,\textmu s--1\,s & +\sxMthreeGain{} nats / arrival \\
-  Agents & metaorder executors, GLFT market maker \cite{gueant2013} & state moments (RQ1) \\
-  \bottomrule
-\end{tabular}}\par
-\vspace{2.6mm}
 \begin{columns}[T,onlytextwidth]
-\column{0.485\textwidth}
-\card{How they are fitted}{\small Order flow: likelihood, leave-one-day-out. Agents: CMA-ES on 13 simulated
-moments, 2 folds per stock-era.}
-\column{0.485\textwidth}
-\card{Built, tested, not adopted}{\small Level-formation bursts, level-age multipliers, state-modulated
-excitation, market orders aimed at the queue they hit.}
+\begin{column}{0.318\textwidth}
+  \statcard[sim]{+\sxMoneGain}{nats per event: queue state over Poisson, every interval above 0}
+\end{column}
+\begin{column}{0.318\textwidth}
+  \statcard[sim]{+\sxMthreeGain}{nats per arrival: Hawkes clustering over the model before it}
+\end{column}
+\begin{column}{0.318\textwidth}
+  \statcard[sim]{\sxLifeOurs{} of 8}{stock-eras pass the cancel-lifetime test (Poisson: \sxLifePoisson{} of 8)}
+\end{column}
 \end{columns}
-\vspace{2.6mm}
-\takeaway{A component stays only if it improves the closed loop on days it was not fitted on.}
+\srcs[Our result, held-out days. Baselines:]{cont2010,huang2015,hawkes1971}
 \end{frame}
 
-% ---------------------------------------------------------------------------------------------------------- 8 identification
-\begin{frame}{The reaction to our own orders needs stated assumptions}
-  {What can public data tell us about the reaction to our orders?}
+% ======================================================================================================== 8 Q1 agents
+\slidetag{Q1}{res}\slideverdict{up}{YES}
+\begin{frame}{With agents, held-out error falls in all 8 stock-eras}
+\framesubtitle{Moment error $J$ on days not fitted on: 13 moments, in units of the real day-to-day spread; lower is closer}
 \begin{columns}[T,onlytextwidth]
-\column{0.48\textwidth}
-\card{Fills: a model-free reference}{%
-  {\footnotesize A hypothetical, never-cancelling order replayed through the \realw{real} queue:}\\[0.8mm]
-  $F_{\text{strict}}(h)\;\le\;F_{\text{exact}}(h)\;\le\;F_{\text{upper}}(h)$\\[0.3mm]
-  {\scriptsize\color{ink2}$F(h)$: probability of any fill within $h$, under three priority rules}\\[0.6mm]
-  {\footnotesize Real orders cannot serve: their fills mix in their owners' cancellations.}}
+\begin{column}{0.58\textwidth}
+  \vspace{0.5mm}\includegraphics[width=\linewidth]{figures/fig_heldout.pdf}
+\end{column}
+\begin{column}{0.39\textwidth}
+  \vspace{2.5mm}
+  \cmprow{54}{Mean error $J$, 8 stock-eras}{\sxJBg}{\sxJNew}{base}{sim}{$-$\sxJCut\,\%}{up}{order flow alone $\rightarrow$ ours with agents; lower in 8 of 8}
+  \vspace{2mm}
+  \statcard[sim]{\sxVolOk{} of 8}{stock-eras at the real 1-minute volatility (order flow alone: 0 of 8); \sxRunaway{} runaways in \sxRunawayRuns{} runs}
+  \vspace{1.6mm}
+  \begin{panelbox}
+    {\ssize\textbf{The price:} order-flow checks passing fall from \sxTierABg{} to \sxTierASel{} of 64 when the
+     agents are added.\par}
+  \end{panelbox}
+\end{column}
+\end{columns}
+\srconly{Our result, held-out days (two folds per stock-era).}
+\end{frame}
+
+% ======================================================================================================== 9 Q2 fills
+\slidetag{Q2}{res}\slideverdict{down}{OPEN}
+\begin{frame}{Passive fills: too slow in the first second}
+\framesubtitle{Fill probability of a small order joining the best queue; \exDays{} stock-days, \exRunsM\,M simulated orders}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.60\textwidth}
+  \vspace{1.5mm}\includegraphics[width=\linewidth]{figures/fig_fill.pdf}\par
+  \vspace{1mm}{\fontsize{6.2}{7.4}\selectfont\color{ink2}Blue: the real queue, replayed (exact rule); orange: our
+  simulator on the same entries.\par}
+\end{column}
+\begin{column}{0.37\textwidth}
+  \vspace{2.5mm}
+  \cmprow{50}{Filled within 1\,s, era A}{\exFillAOneExact}{\exFillAOneSim}{real}{sim}{half}{down}{real queue $\rightarrow$ simulation; the gap closes by 60\,s (\exFillASixtyExact{} vs \exFillASixtySim)}
+  \vspace{2.4mm}
+  \statcard[down]{\exShare\,\%}{of fill tests pass the rule fixed in advance (target: the replay's day-to-day band)}
+  \vspace{1.6mm}
+  \begin{panelbox}
+    {\ssize Too few fills, not too many: \exUnder{} failures under, \exOver{} over.\par}
+  \end{panelbox}
+\end{column}
+\end{columns}
+\srconly{Our result, held-out days; the reference is model-free (the real queue).}
+\end{frame}
+
+% ======================================================================================================== 10 Q2 impact
+\slidetag{Q2}{res}\slideverdict{gold}{CLOSER}
+\begin{frame}{Agents move impact toward the square-root law}
+\framesubtitle{One 30-minute TWAP metaorder against its dry twin; \sxImpPairs{} pairs per size, held-out days of 8 stock-eras}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.60\textwidth}
+  \vspace{1mm}\includegraphics[width=\linewidth]{figures/fig_impact.pdf}
+\end{column}
+\begin{column}{0.37\textwidth}
+  \vspace{2.5mm}
+  \setband{0.4}{0.7}\cmprow{50}{Impact exponent $\delta$}{\sxImpDeltaBg}{\sxImpDelta}{base}{sim}{closer}{gold}{order flow alone $\rightarrow$ with agents; green: literature 0.4--0.7}
+  \vspace{2.2mm}
+  \setband{50}{67}\cmprow{50}{Share left 60 min after the end (\%)}{\sxImpLeftBg}{\sxImpLeft}{base}{sim}{closer}{gold}{order flow alone $\rightarrow$ with agents; green: literature 50--67}
+  \vspace{2.2mm}
+  \statcard[down]{$\approx$\,\sxImpTimes\,\texttimes}{the square-root curve at 1\,\% of daily volume: still too large}
+\end{column}
+\end{columns}
+\srcs[Our result. Literature ranges (green):]{toth2011,bacry2015,zarinelli2015}
+\end{frame}
+
+% ======================================================================================================== 11 Q3 statistics vs reaction
+\slidetag{Q3}{res}\slideverdict{reald}{FOUND}
+\begin{frame}{The statistics say the queue is right; the intervention disagrees}
+\framesubtitle{Fill rules judged by the same acceptance rule; error = mean $|P-P_{\text{exact}}|$ over all tests}
+\vspace{1mm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.52\textwidth}
+  {\tsize\bfseries Matching is not the problem\par}\vspace{1.2mm}
+  {\ssize\renewcommand{\arraystretch}{1.3}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X r r@{}}
+    \toprule
+    \textbf{Fill rule} & \textbf{days passing} & \textbf{error}\\
+    \midrule
+    \rowcolor{sim!9}\chip{sim}\ \textbf{Our simulator} & \exNvSim\,\% & \exErrSim\\
+    \chip{basel}\ Touch, on the real flow & \exNvTouch\,\% & \exErrTouch\\
+    \chip{basel}\ Trade-through, on the real flow & \exNvThrough\,\% & \exErrThrough\\
+    \chip{base}\ Queue position \brcite{hftbacktest}, real flow & \exNvMbpA\,\% & \exErrMbpA\\
+    \bottomrule
+  \end{tabularx}}\par\vspace{1.4mm}
+  {\fontsize{6.2}{7.4}\selectfont\color{ink2}On the real order flow, a queue-position model reproduces the exact replay
+  almost everywhere.\par}
+\end{column}
+\begin{column}{0.45\textwidth}
+  \begin{tikzpicture}[x=1mm,y=1mm]
+    \node[anchor=west,inner sep=0pt,font=\fontsize{6.9}{8}\selectfont\bfseries,text=ink] at (0,0) {Queue ahead of our order, left after 10\,s};
+    \lbar{-5}{\exAdvAReal}{0.40}{real}{real queue}
+    \lbar{-8.6}{\exAdvASim}{0.40}{sim}{simulation}
+    \node[anchor=east,fill=up,text=white,rounded corners=1.2pt,inner xsep=1.2mm,inner ysep=0.6mm,
+      font=\fontsize{6.2}{7}\selectfont\bfseries] at (63,0) {agree};
+    \node[anchor=west,inner sep=0pt,font=\fontsize{6.9}{8}\selectfont\bfseries,text=ink] at (0,-15.4) {Our order, filled within 1\,s};
+    \lbar{-20.4}{\exFillAOneExact}{0.12}{real}{real queue}
+    \lbar{-24.0}{\exFillAOneSim}{0.12}{sim}{simulation}
+    \node[anchor=east,fill=down,text=white,rounded corners=1.2pt,inner xsep=1.2mm,inner ysep=0.6mm,
+      font=\fontsize{6.2}{7}\selectfont\bfseries] at (63,-15.4) {half as often};
+    \node[anchor=north west,inner sep=0pt,font=\fontsize{5.9}{7}\selectfont,text=ink2] at (0,-27.2)
+      {Era A, 2019--21. Era C: \exAdvCReal{} vs \exAdvCSim{} left; \exFillCOneExact{} vs \exFillCOneSim{} filled.};
+  \end{tikzpicture}\par
+  \vspace{2.4mm}
+  \begin{keybox}
+    {\ssize The missing fills come at the very end of the queue: the error sits in how the simulated flow
+     \textbf{meets our order}.\par}
+  \end{keybox}
+\end{column}
+\end{columns}
+\srcs[Our result, \exDays{} stock-days. Fill-rule baseline:]{hftbacktest}
+\end{frame}
+
+% ======================================================================================================== 12 Q3 mechanism
+\slidetag{Q3}{res}\slideverdict{reald}{FOUND}
+\begin{frame}{In simulation, the last order at a price waits for a sweep}
+\framesubtitle{Orders joining the best queue, \ufNoDays{} stock-days; the same runs and seeds with the order placed and never placed}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.55\textwidth}
+  \vspace{1mm}\includegraphics[width=\linewidth]{figures/fig_toward.pdf}\par
+  \vspace{1mm}{\fontsize{6.2}{7.4}\selectfont\color{ink2}Probability that the mid price moves within 1\,s, toward or
+  away from the order (era A, order flow alone).\par}
+\end{column}
+\begin{column}{0.42\textwidth}
+  \vspace{1.5mm}
+  {\ssize
+  \begin{itemize}\setlength{\itemsep}{1.4mm}
+    \item A real queue ahead ends in a trade \textbf{twice as often}: \realw{\atAOneDepXReal} vs \simw{\atAOneDepXSim};
+          cancels match.
+    \item Missing are the fills with the price moving \textbf{toward} the order: \realw{\ufAOneTowFReal} vs
+          \simw{\ufAOneTowFSim}; other fills match (\realw{\ufAOneOthFReal} vs \simw{\ufAOneOthFSim}).
+    \item Same seeds: placing the order halves the moves toward it, \simw{\ufAOneTowWithout} $\rightarrow$
+          \simw{\ufAOneTowWith}.
+    \item Not a replay artefact: without crossing orders the replay still fills \realw{\ufAOneNoCross}.
+  \end{itemize}}
+  \vspace{1.6mm}
+  \begin{keybox}
+    {\ssize Real queues are traded down to their end; simulated ones wait for a sweep. \textbf{Missing: the trade
+     that ends a thin queue.}\par}
+  \end{keybox}
+\end{column}
+\end{columns}
+\srconly{Our result, era A (2019--21), within 1\,s; blue = real queue, orange = our simulator.}
+\end{frame}
+
+% ======================================================================================================== 13 the fix
+\slidetag{THE FIX}{res}\slideverdict{gold}{CLOSER}
+\begin{frame}{The fix: market orders that take what the queue holds}
+\framesubtitle{Each simulated market order takes a share of the queue it meets, learned from real trades}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.58\textwidth}
+  \vspace{1mm}\includegraphics[width=\linewidth]{figures/fig_fill_m7.pdf}\par
+  \vspace{1mm}{\fontsize{6.2}{7.4}\selectfont\color{ink2}\mqDays{} stock-days, \mqRunsM\,M simulated orders; the same
+  entries and seeds before and after. No fill data are used.\par}
+\end{column}
+\begin{column}{0.39\textwidth}
+  \vspace{2mm}
+  \cmprow{54}{Filled within 1\,s, era A (real: \mqFillAOneExact)}{\mqFillAOneBefore}{\mqFillAOneSim}{base}{sim}{\mqGapClosedA\,\% of gap}{up}{before $\rightarrow$ after the fix; era C \mqFillCOneBefore{} $\rightarrow$ \mqFillCOneSim{} (real \mqFillCOneExact)}
+  \vspace{2.2mm}
+  \cmprow{54}{Fill tests passing (\%)}{\exShare}{\mqShare}{base}{sim}{+5 pts}{up}{failures no longer lean one way: under / over \mqUnderBefore\,/\,\mqOverBefore{} $\rightarrow$ \mqUnder\,/\,\mqOver}
+  \vspace{2.2mm}
+  \statcard[sim]{8 of 8}{stock-eras: held-out error of the order flow falls, \sxJBg{} $\rightarrow$ \sxJBgMseven}
+\end{column}
+\end{columns}
+\srconly{Our result: the mechanism found by the intervention, added to the order flow and screened on held-out days.}
+\end{frame}
+
+% ======================================================================================================== 14 Q4 design
+\slidetag{Q4}{pre}
+\begin{frame}{We froze the recipe, then tested it on data it had never seen}
+\framesubtitle{Earlier results came from four stocks that also guided our choices; here nothing is chosen}
 \vspace{1.6mm}
-\card{Assumptions for fills}{%
-  {\footnotesize\begin{itemize}\setlength{\itemsep}{0.4mm}
-    \item \textbf{A1 small order}: the real flow would not have reacted to it.
-    \item \textbf{A2 priority}: unknown priority is bounded by the strict and upper rules.
-  \end{itemize}}}
-\column{0.48\textwidth}
-\card{Impact: paired probes}{%
-  $I(t)=\varepsilon\,\dfrac{m_{\text{live}}(t)-m_{\text{dry}}(t)}{m_{\text{dry}}(t_0)\,\sigma_D}$\\[0.6mm]
-  {\scriptsize\color{ink2}one TWAP metaorder (sign $\varepsilon$); the dry twin, on the same seed, submits nothing}}
-\vspace{1.6mm}
-\card{Not identified from public data}{%
-  {\footnotesize\begin{itemize}\setlength{\itemsep}{0.4mm}
-    \item \textbf{Anonymity} and \textbf{informed-flow confounding}~\cite{lillo2005}: no real counterfactual for
-          our own metaorder.
-    \item \textbf{A3 anchor}: compare $\delta$, $Y$ and relaxation with the literature ($\delta$ 0.4--0.7, $Y\sim1$,
-          $\tfrac12$--$\tfrac23$ remains)~\cite{toth2011,bacry2015,zarinelli2015}; a diagnostic, never tuned.
-  \end{itemize}}}
-\end{columns}
-\end{frame}
-
-% ========================================================================================================= 3 EVALUATION
-\papersec{3}{EVALUATION}{Evaluation}
-
-% ---------------------------------------------------------------------------------------------------------- 9 protocol
-\begin{frame}{Held-out days, and rules fixed before the results}
-  {How do we avoid fooling ourselves?}
 \begin{columns}[T,onlytextwidth]
-\column{0.30\textwidth}
-\textbf{Data}\par\vspace{1mm}
-\small
-\begin{itemize}\setlength{\itemsep}{1mm}
-  \item Nasdaq TotalView-ITCH: \sxRawDays{} days, \sxRawMsgs{} billion messages.
-  \item \realw{AMD}, \realw{MSFT} (small tick), \realw{INTC}, \realw{NVDA} (large tick); era A 2019--21, era C
-        2025--26.
-  \item Every test runs on days the model was \textbf{not fitted on}.
-\end{itemize}
-\column{0.67\textwidth}
-{\footnotesize\renewcommand{\arraystretch}{1.3}
-\begin{tabular}{@{}L{9mm}L{42mm}L{38mm}@{}}
-  \toprule
-  & \textbf{Test} & \textbf{Rule, fixed in advance} \\
-  \midrule
-  RQ1 & held-out moment distance $J$; 64 microstructure checks & lower $J$ selects; checks reported \\
-  RQ2a & \exDays{} stock-days $\times$ 3\,000 entries; side, size, placement, latency & sim within the replay's
-    day-to-day band on $\ge$ 90\,\% of days; Holm, TOST \cite{holm1979,schuirmann1987} \\
-  RQ2b & paired probes: \sxImpPairs{} pairs per size, $\varphi$ = 0.01--1\,\% of daily volume & literature ranges
-    (diagnostic) \\
-  RQ3 & fill attribution; the same runs without the order & -- \\
-  \bottomrule
-\end{tabular}}
+\begin{column}{0.318\textwidth}
+  \statcard[up]{40}{stock-eras: \textbf{20 new Nasdaq stocks} (Apple to Verizon) in both eras, never used before}
+\end{column}
+\begin{column}{0.318\textwidth}
+  \statcard[up]{3 days}{\textbf{later days}, 16--18 Dec 2025, all 24 stocks; models fitted on earlier days only}
+\end{column}
+\begin{column}{0.318\textwidth}
+  \statcard[gold]{2}{\textbf{other exchanges}, Nasdaq BX and PSX: replay check, exploratory}
+\end{column}
 \end{columns}
 \vspace{3mm}
-\takeaway{Plans are frozen before results; a failure is reported, never tuned away~\cite{nosek2018}.}
-\end{frame}
-
-% ============================================================================================================ 4 RESULTS
-\papersec{4}{RESULTS}{Results}
-
-% ---------------------------------------------------------------------------------------------------------- 10 RQ1 state
-\begin{frame}{With agents, the simulated state is close on held-out days}
-  {\rqtag{1}Does the calibrated market reproduce days it was not fitted on?}
-\begin{columns}[T,onlytextwidth]
-\column{0.54\textwidth}
-{\small\renewcommand{\arraystretch}{1.35}
-\begin{tabular}{@{}L{30mm}cc@{}}
-  \toprule
-  & \textbf{Order flow alone} & \textbf{With agents} \\
-  \midrule
-  Held-out moment distance $J$ & \sxJBg & \textbf{\sxJSel} \\
-  Order-flow checks passed (of 64) & \textbf{\sxTierABg} & \sxTierASel \\
-  Runaway windows & \sxRunaway & \sxRunaway \\
-  \bottomrule
-\end{tabular}}\par
-\vspace{2mm}
-\src{Mean over 8 stock-eras; \sxRunawayRuns{} closed-loop runs on held-out days.}
-\column{0.42\textwidth}
-\small
-\begin{itemize}\setlength{\itemsep}{1mm}
-  \item $J$ lower with agents in \textbf{\sxAgentWins{} of 8} stock-eras (INTC A \sxJIntcBefore{} $\to$
-        \sxJIntcAfter).
-  \item 1-minute volatility at the real level in \sxVolOk{} of 8.
-  \item The price: order-flow checks fall from \sxTierABg{} to \sxTierASel{} of 64.
-  \item On synthetic data, flow parameters come back within \sxBias\,\%; agent parameters are \textbf{not
-        identified}.
-\end{itemize}
-\end{columns}
-\vspace{3mm}
-\takeaway{RQ1: mostly yes for the market's state, at a cost in order-flow detail.}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 11 RQ2a fill curves
-\begin{frame}{Simulated passive orders fill too slowly}
-  {\rqtag{2a}Does a resting order fill as often as in the real queue?}
-\centering
-\vspace*{1.8mm}
-\includegraphics[width=0.68\textwidth]{figures/fig_fill.pdf}\par
-\vspace{-0.4mm}
-\src{Orders joining the best queue; mean over stocks, sizes and queue-ahead terciles, \exDays{} stock-days. Blue band:
-the replay's strict--upper interval.}\par
-\vspace{1.4mm}
-\raggedright
-\takeaway{Within 1\,s, \realw{\exFillAOneExact} of real-queue orders fill in era A, but only \simw{\exFillAOneSim} in
-simulation (era C: \realw{\exFillCOneExact} vs \simw{\exFillCOneSim}). The gap closes by 60\,s.}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 12 RQ2a pass rates
-\begin{frame}{By the rule fixed in advance, \exShare\,\% of execution tests pass}
-  {\rqtag{2a}Is execution credible by the rule fixed in advance?}
-\begin{columns}[T,onlytextwidth]
-\column{0.56\textwidth}
-\centering
-\includegraphics[width=\linewidth]{figures/fig_pass.pdf}\par
-\src{Fine cells: placement $\times$ size $\times$ queue ahead $\times$ spread $\times$ volatility. A test passes when
-$\ge$ 90\,\% of its days pass.}
-\column{0.41\textwidth}
-\small
-\begin{itemize}\setlength{\itemsep}{1.1mm}
-  \item \textbf{\exPass{} of \exCells} tests pass, on \exRunsM{} M simulated orders, \exFailedRuns{} failed runs.
-  \item Fill-probability failures: \textbf{\exUnder{} under-fill}, \exOver{} over-fill.
-  \item Markouts: \exMka{} pass at 0.1\,s, \exMkd{} at 60\,s.
-  \item Order flow alone passes more fill tests (\exAnyBg\,\% vs \exAnySel\,\%).
-  \item \exZeroBand{} failures are cells where the real fill probability is the same on every day (mostly 0).
-\end{itemize}
-\vspace{1mm}
-\chip{bad}{RQ2a: not met as written}
-\end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 13 RQ2b impact
-\begin{frame}{Impact grows too fast and barely relaxes}
-  {\rqtag{2b}Does a metaorder move the price as real metaorders do?}
-\begin{columns}[T,onlytextwidth]
-\column{0.64\textwidth}
-\centering
-\includegraphics[width=\linewidth]{figures/fig_impact.pdf}\par
-\src{One TWAP metaorder (30 min) vs its dry twin, \sxImpPairs{} pairs per size, held-out days of 8 stock-eras.
-Points: mean impact $\ge$ 2 s.e.\ above zero; $\delta$ fitted on all sizes.}
-\column{0.33\textwidth}
-\small
-\begin{itemize}\setlength{\itemsep}{1.2mm}
-  \item Exponent \simw{\sxImpDelta} with agents, \simw{\sxImpDeltaBg} for order flow alone (literature
-        0.4--0.7).
-  \item At $\varphi$ = 1\,\%: about \textbf{\sxImpTimes$\times$} the square-root curve.
-  \item \sxImpLeft\,\% of the impact is left after 60 min (literature $\tfrac12$--$\tfrac23$); order flow alone
-        \sxImpLeftBg\,\%.
-  \item \textbf{RQ2b: no.} Results that depend on impact above about 1\,\% participation must not come from this
-        simulator.
-\end{itemize}
-\end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 14 RQ3 statistics vs reaction
-\begin{frame}{Queue statistics match; the reaction to our order does not}
-  {\rqtag{3}Is the error in matching, or in the order flow?}
-\begin{columns}[T,onlytextwidth]
-\column{0.54\textwidth}
-{\small\renewcommand{\arraystretch}{1.3}
-\begin{tabular}{@{}L{36mm}cc@{}}
-  \toprule
-  \textbf{Fill rule} & \textbf{Days passing} & \textbf{Mean error} \\
-  \midrule
-  \simw{Simulation} (selected) & \exNvSim\,\% & \exErrSim \\
-  Touch (real replay) & \exNvTouch\,\% & \exErrTouch \\
-  Trade-through (real replay) & \exNvThrough\,\% & \exErrThrough \\
-  Queue model $n=1$ \cite{hftbacktest} (real replay) & \exNvMbpA\,\% & \exErrMbpA \\
-  \bottomrule
-\end{tabular}}\par
-\vspace{1mm}
-\src{Same acceptance rule, any fill, fine cells; error = mean |P $-$ P$_{\text{exact}}$| over cells and horizons.}
-\column{0.42\textwidth}
-\small
-\begin{itemize}\setlength{\itemsep}{1.1mm}
-  \item On the \realw{real} order flow, a queue-position model reproduces exact replay almost everywhere: matching
-        is not the problem.
-  \item The \simw{simulated} queue ahead shrinks at the real rate: after 10\,s, \simw{\exAdvASim} of it is left vs
-        \realw{\exAdvAReal} (era A), \simw{\exAdvCSim} vs \realw{\exAdvCReal} (era C).
-  \item Yet our order fills half as often: the missing fills come at the very end of the queue.
-\end{itemize}
-\end{columns}
-\vspace{3mm}
-\takeaway{As the target predicts, matching an outcome statistic does not give the reaction: the error sits in how the
-order flow meets our order.}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 15 RQ3 diagnosis
-\begin{frame}{Our order changes the simulated flow: the last order at a price waits}
-  {\rqtag{3}Where do the missing fills go?}
-\begin{columns}[T,onlytextwidth]
-\column{0.56\textwidth}
-\centering
-\includegraphics[width=\linewidth]{figures/fig_toward.pdf}\par
-\vspace{-0.4mm}
-\src{Join orders (1 lot, median ADD), \ufNoDays{} stock-days, order flow alone; the same runs and seeds with the
-order placed and never placed.}
-\column{0.41\textwidth}
-\footnotesize
-\begin{itemize}\setlength{\itemsep}{1.2mm}
-  \item Era A, 1\,s: \realw{\ufAOneFReal} vs \simw{\ufAOneFSim} filled. A real queue ahead ends in a trade twice
-        as often (\realw{\atAOneDepXReal} vs \simw{\atAOneDepXSim}); cancels match.
-  \item Missing are the fills that come with the price moving \textbf{toward} the order (\realw{\ufAOneTowFReal} vs
-        \simw{\ufAOneTowFSim}); other fills match.
-  \item Paired runs: without the order the simulated price is symmetric; with it, moves toward the order halve
-        (\simw{\ufAOneTowWithout} $\to$ \simw{\ufAOneTowWith}).
-  \item Not a replay artefact: without orders crossing into an emptied price the replay still fills
-        \realw{\ufAOneNoCross}.
-\end{itemize}
-\end{columns}
-\vspace{2.5mm}
-\takeaway{RQ3: real queues are traded down to their end; simulated ones wait for a sweep. The missing mechanism is
-the trade that ends a thin queue.}
-\end{frame}
-
-% ========================================================================================================= 5 DISCUSSION
-\papersec{5}{DISCUSSION}{Discussion}
-
-% ---------------------------------------------------------------------------------------------------------- 16 validity
-\begin{frame}{What the evidence supports, and what threatens it}
-  {How far can these results be trusted?}
-\begin{columns}[T,onlytextwidth]
-\column{0.46\textwidth}
-\textbf{Supported}\par\vspace{1mm}
-\small
-\begin{itemize}\setlength{\itemsep}{1.1mm}
-  \item The exchange is exact, and the firewall holds.
-  \item Mechanism-level calibration brings the market's \textbf{state} close on held-out days.
-  \item Outcome-level agreement does \textbf{not} imply a faithful reaction: queue statistics match while fills and
-        impact do not.
-\end{itemize}
-\vspace{2mm}
-{\footnotesize\textbf{Status:} \chip{good}{exchange exact} \chip{warn}{state close} \chip{bad}{fills, impact off}}
-\column{0.50\textwidth}
-\textbf{Threats to validity}\par\vspace{1mm}
-\small
-\begin{itemize}\setlength{\itemsep}{1.1mm}
-  \item \textbf{Internal}: agent parameters are not identified; seeds only, no parameter uncertainty in the fill test.
-  \item \textbf{Reference}: A1 holds for small orders only; priority is bounded, not known.
-  \item \textbf{External}: four stocks, one venue, development days; impact is judged against the literature, not our
-        own metaorders.
-  \item \textbf{Construct}: \exZeroBand{} failing cells have a real fill probability that never varies.
-\end{itemize}
-\end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- 17 conclusion
-\begin{frame}{Shock the market, then check how it reacts}
-  {What should you remember?}
-\vspace{1mm}
-\begin{tikzpicture}
-  \node[anchor=north west,text width=\dimexpr\textwidth-13mm\relax,align=left] at (10mm,0) {%
-    \textbf{Judge the reaction, not the statistics.} Our simulated queue matches real depletion, yet our order fills
-    half as often: outcome statistics did not reveal the interventional error.};
-  \node[circle,fill=navy,text=white,minimum size=6mm,font=\small\bfseries] at (3.2mm,-3.2mm) {1};
-  \node[anchor=north west,text width=\dimexpr\textwidth-13mm\relax,align=left] at (10mm,-14mm) {%
-    \textbf{Mechanisms make the market's state close, not yet its reaction.} Agents fix volatility on held-out days;
-    fills are too slow (\exShare\,\% of tests pass) and impact too large and too lasting ($\delta$ \sxImpDelta).};
-  \node[circle,fill=navy,text=white,minimum size=6mm,font=\small\bfseries] at (3.2mm,-17.2mm) {2};
-  \node[anchor=north west,text width=\dimexpr\textwidth-13mm\relax,align=left] at (10mm,-28mm) {%
-    \textbf{Interventional tests point at the missing mechanism.} Real queues are traded down to their end; the
-    fix must come from the order flow, on held-out days.};
-  \node[circle,fill=navy,text=white,minimum size=6mm,font=\small\bfseries] at (3.2mm,-31.2mm) {3};
+{\tsize\bfseries Six tests per part, each fixed before the data were seen\par}\vspace{1.4mm}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \foreach \i/\t/\d in {0/Likelihood/{queue state beats Poisson},1/Likelihood/{Hawkes beats the model before it},
+      2/Error $J$/{our order flow beats Poisson},3/Error $J$/{our order flow beats queue-reactive},
+      4/Error $J$/{queue-sized market orders help},5/Error $J$/{agents help}}{
+    \fill[panel,rounded corners=1.6pt] (\i*23.85,0) rectangle ++(22.6,-14.4);
+    \fill[up] (\i*23.85,0) rectangle ++(22.6,-0.7);
+    \node[anchor=north west,inner sep=0pt,font=\fontsize{5.6}{6.6}\selectfont\bfseries,text=muted] at (\i*23.85+1.6,-2.2) {\t};
+    \node[anchor=north west,inner sep=0pt,text width=20mm,align=left,font=\fontsize{6.4}{7.5}\selectfont\bfseries\nohyphens,text=navy]
+      at (\i*23.85+1.6,-5.6) {\d};}
 \end{tikzpicture}
-\vspace{2mm}
-
-{\small\textbf{Next.} Market orders sized by the queue they hit (under test); a latent-liquidity layer for impact;
-independent data and a confirmation run; and whether interventional fidelity predicts strategy ranking
-better than stylised-fact divergence.}
+\par\vspace{2.4mm}
+\begin{keybox}
+  {\ssize\textbf{Written down and frozen on 10 Dec 2026, before any fit:} one recipe for every stock, no per-stock
+   choices; failures are reported as prominently as successes; anything added later is labelled exploratory.\par}
+\end{keybox}
+\srcs[Pre-registered design:]{nosek2018}
 \end{frame}
 
-% ---------------------------------------------------------------------------------------------------------- 18 references
-\begin{frame}[t]{References}
-\vspace{-1mm}
-\fontsize{5.5}{6.35}\selectfont
-\setlength{\columnsep}{3mm}
-\begin{multicols}{3}
-\begin{thebibliography}{22}\setlength{\itemsep}{0mm}
-\bibitem{moro2009} E.~Moro et al. Market impact and trading profile of hidden orders in stock markets.
-  \emph{Physical Review E} 80, 066102, 2009.
-\bibitem{toth2011} B.~T\'oth et al. Anomalous price impact and the critical nature of liquidity in financial markets.
-  \emph{Physical Review X} 1, 021006, 2011.
-\bibitem{bouchaud2018} J.-P.~Bouchaud, J.~Bonart, J.~Donier, M.~Gould. \emph{Trades, Quotes and Prices}. Cambridge
-  University Press, 2018.
-\bibitem{huang2024} Y.-H.~Huang et al. Controllable financial market generation with diffusion guided meta agent.
-  arXiv, 2024.
-\bibitem{nagy2025} P.~Nagy et al. LOB-Bench: benchmarking generative AI for finance. \emph{ICML}, 2025.
-\bibitem{coletta2022} A.~Coletta et al. Learning to simulate realistic limit order book markets from data as a World
-  Agent. \emph{ACM ICAIF}, 2022.
-\bibitem{nagy2023} P.~Nagy et al. Generative AI for end-to-end limit order book modelling. \emph{ACM ICAIF}, 2023.
-\bibitem{cont2010} R.~Cont, S.~Stoikov, R.~Talreja. A stochastic model for order book dynamics. \emph{Operations
-  Research} 58(3), 2010.
-\bibitem{huang2015} W.~Huang, C.-A.~Lehalle, M.~Rosenbaum. Simulating and analyzing order book data: the
-  queue-reactive model. \emph{JASA} 110(509), 2015.
-\bibitem{hawkes1971} A.~G.~Hawkes. Spectra of some self-exciting and mutually exciting point processes.
-  \emph{Biometrika} 58(1), 1971.
-\bibitem{byrd2020} D.~Byrd, M.~Hybinette, T.~H.~Balch. ABIDES: towards high-fidelity multi-agent market simulation.
-  \emph{ACM SIGSIM-PADS}, 2020.
-\bibitem{bouchaud2004} J.-P.~Bouchaud et al. Fluctuations and response in financial markets: the subtle nature of
-  `random' price changes. \emph{Quantitative Finance} 4(2), 2004.
-\bibitem{gatheral2010} J.~Gatheral. No-dynamic-arbitrage and market impact. \emph{Quantitative Finance} 10(7), 2010.
-\bibitem{obizhaeva2013} A.~A.~Obizhaeva, J.~Wang. Optimal trading strategy and supply/demand dynamics.
-  \emph{Journal of Financial Markets} 16(1), 2013.
-\bibitem{hftbacktest} nkaz001. hftbacktest: backtesting with queue-position and latency models.
-  \url{https://github.com/nkaz001/hftbacktest}, 2025.
-\bibitem{gueant2013} O.~Gu\'eant, C.-A.~Lehalle, J.~Fernandez-Tapia. Dealing with the inventory risk.
-  \emph{Mathematics and Financial Economics} 7(4), 2013.
-\bibitem{lillo2005} F.~Lillo, S.~Mike, J.~D.~Farmer. Theory for long memory in supply and demand. \emph{Physical
-  Review E} 71, 066122, 2005.
-\bibitem{bacry2015} E.~Bacry et al. Market impacts and the life cycle of investors orders. \emph{Market
-  Microstructure and Liquidity} 1(2), 2015.
-\bibitem{zarinelli2015} E.~Zarinelli et al. Beyond the square root: evidence for logarithmic dependence of market
-  impact on size and participation rate. \emph{Market Microstructure and Liquidity} 1(2), 2015.
-\bibitem{holm1979} S.~Holm. A simple sequentially rejective multiple test procedure. \emph{Scandinavian Journal of
-  Statistics} 6(2), 1979.
-\bibitem{schuirmann1987} D.~J.~Schuirmann. A comparison of the two one-sided tests procedure and the power approach
-  for assessing the equivalence of average bioavailability. \emph{J. Pharmacokinetics and Biopharmaceutics} 15(6),
-  1987.
-\bibitem{nosek2018} B.~A.~Nosek et al. The preregistration revolution. \emph{PNAS} 115(11), 2018.
-\end{thebibliography}
-\end{multicols}
+% ======================================================================================================== 15 Q4 results
+\slidetag{Q4}{pre}\ifcfready\slideverdict{gold}{MOSTLY}\fi
+\begin{frame}{Confirmation: results of the six tests}
+\framesubtitle{Wins: units where the first model is better; $p$ corrected for running six tests}
+\vspace{0.6mm}
+{\fontsize{7.3}{8.8}\selectfont\renewcommand{\arraystretch}{1.55}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X r r c r r c@{}}
+  \toprule
+  & \multicolumn{3}{l}{\textbf{New stocks} (\cfIUnits{} stock-eras)} & \multicolumn{3}{l}{\textbf{Later days} (\cfTUnits{} stocks)}\\
+  \textbf{Test} & wins & $p$ & & wins & $p$ & \\
+  \midrule
+  Likelihood: queue state beats Poisson & \cfILLoneWins/\cfILLoneN & \cfILLoneP & \okchip{\cfILLoneOk} &
+    \cfTLLoneWins/\cfTLLoneN & \cfTLLoneP & \okchip{\cfTLLoneOk}\\
+  \rowcolor{panel}Likelihood: Hawkes clustering helps & \cfILLthreeWins/\cfILLthreeN & \cfILLthreeP & \okchip{\cfILLthreeOk} &
+    \cfTLLthreeWins/\cfTLLthreeN & \cfTLLthreeP & \okchip{\cfTLLthreeOk}\\
+  Error $J$: our order flow beats Poisson & \cfIVsMzeroWins/\cfIVsMzeroN & \cfIVsMzeroP & \okchip{\cfIVsMzeroOk} &
+    \cfTVsMzeroWins/\cfTVsMzeroN & \cfTVsMzeroP & \okchip{\cfTVsMzeroOk}\\
+  \rowcolor{panel}Error $J$: our order flow beats queue-reactive & \cfIVsMoneWins/\cfIVsMoneN & \cfIVsMoneP & \okchip{\cfIVsMoneOk} &
+    \cfTVsMoneWins/\cfTVsMoneN & \cfTVsMoneP & \okchip{\cfTVsMoneOk}\\
+  Error $J$: queue-sized market orders help & \cfIMSevenWins/\cfIMSevenN & \cfIMSevenP & \okchip{\cfIMSevenOk} &
+    \cfTMSevenWins/\cfTMSevenN & \cfTMSevenP & \okchip{\cfTMSevenOk}\\
+  \rowcolor{panel}Error $J$: agents help & \cfIAgentsWins/\cfIAgentsN & \cfIAgentsP & \okchip{\cfIAgentsOk} &
+    \cfTAgentsWins/\cfTAgentsN & \cfTAgentsP & \okchip{\cfTAgentsOk}\\
+  \bottomrule
+\end{tabularx}}
+\par\vspace{2.6mm}
+\begin{keybox}
+  \ifcfready
+  {\ssize\textbf{Confirmed:} \cfINConf{} of 6 tests on the new stocks, \cfTNConf{} of 6 on the later days. \textbf{Not
+   confirmed:} agents on the new stocks (\cfIAgentsWins{} of 40). Our order flow's median error is \cfIJCutMone\,\%
+   below queue-reactive on the new stocks and \cfTJCutMone\,\% on the later days.\par}
+  \else
+  {\ssize\textbf{Pending:} the six tests run once, when every simulation has finished. Tests, thresholds and the
+   correction were frozen before any of these data were read.\par}
+  \fi
+\end{keybox}
+\edef\ooarg{\ooReady}\def\ooyes{yes}\ifx\ooarg\ooyes\expandafter\oopanel\fi
+\srconly{Pre-registered tests, analysed once.}
 \end{frame}
 
-% ---------------------------------------------------------------------------------------------------------- 19 thank you
+% ======================================================================================================== Q4 per stock
+\slidetag{Q4}{pre}\ifcfready\slideverdict{gold}{MOSTLY}\fi
+\begin{frame}{Confirmation, stock by stock}
+\framesubtitle{Each unit's error $J$ relative to the comparison model, log scale: below 1, ours is closer to the real day}
+\vspace{1.2mm}
+\IfFileExists{figures/fig_confirm_j.pdf}{\centering\includegraphics[width=0.9\linewidth]{figures/fig_confirm_j.pdf}\par}
+  {\vspace{10mm}\centering
+   \begin{tikzpicture}[x=1mm,y=1mm]
+     \fill[panel,rounded corners=2pt] (0,0) rectangle (118,-34);
+     \node[anchor=north west,inner sep=0pt] at (5,-5) {\dpill[muted]{pending}};
+     \node[anchor=north west,inner sep=0pt,text width=108mm,font=\tsize,text=ink] at (5,-12)
+       {One panel per test, one dot per stock: the error of our simulator divided by that of the comparison model.};
+     \node[anchor=north west,inner sep=0pt,text width=108mm,font=\ssize,text=muted] at (5,-23)
+       {Drawn from the pre-registered analysis as soon as it has run, with no choice left open.};
+   \end{tikzpicture}\par}
+\ifcfready\expandafter\cfrunpanel\fi
+\srconly{Above each column: wins and $p$; black line: median; triangles: beyond the axis, with their count.}
+\end{frame}
+
+% ======================================================================================================== 16 other exchanges
+\slidetag{Q4}{expl}
+\begin{frame}{Two more exchanges replay clean; one used a different rule}
+\framesubtitle{Share of trades that hit the oldest order at their price, per day; the same stocks on each exchange}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.58\textwidth}
+  \vspace{1mm}\includegraphics[width=\linewidth]{figures/fig_venues.pdf}
+\end{column}
+\begin{column}{0.39\textwidth}
+  \vspace{2mm}
+  \statcard[up]{\cfVenSymDays{} of \cfVenSymDays}{stock-days of BX and PSX replay clean through the unchanged engine:
+   no crossed book, no trade away from the best price}
+  \vspace{1.6mm}
+  \statcard[gold]{\cfVenPSXPre\,\% $\rightarrow$ \cfVenPSXPost\,\%}{PSX trades hitting the oldest order, before and after
+   1 Nov 2019: PSX shared fills in proportion to size until then}
+  \vspace{1.6mm}
+  \begin{panelbox}
+    {\ssize BX: \cfVenBXAll\,\% first come, first served (Nasdaq \cfVenNasdaqForBX\,\%). The PSX effect was predicted in
+     writing before the data were read.\par}
+  \end{panelbox}
+\end{column}
+\end{columns}
+\srconly{Exploratory (added after the plan was frozen): Nasdaq BX and PSX historical files, \cfVenMsgsM\,M messages.}
+\end{frame}
+
+% ======================================================================================================== 17 answers
+\slidetag{ANSWERS}{res}
+\begin{frame}{Answers to the four questions}
+\framesubtitle{Each question: the verdict, its key comparison in recorded numbers, and its scope}
+\vspace{0.6mm}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \foreach \x/\t in {10.2/QUESTION,42.5/VERDICT,60/KEY COMPARISON,101.4/SCOPE}
+    \node[anchor=south west,inner sep=0pt,font=\fontsize{5.4}{6.2}\selectfont\bfseries,text=muted] at (\x,0.9) {\t};
+  \ansrow{0}{Q1}{State: real days it was not fitted on?}{up}{Yes}
+    {Every mechanism beats the one before it, in 8 of 8 stock-eras; volatility at the real level in \sxVolOk{} of 8.}
+  \ansdumb{0}{\sxJBg}{\sxJNew}{base}{sim}{$-$\sxJCut\,\%}{up}{error $J$: order flow alone $\rightarrow$ with agents}
+  \ansrow{-11.4}{Q2}{Reaction: fills and impact as in the real market?}{gold}{Partly}
+    {Impact closer to the square-root law, still $\approx$\,\sxImpTimes\texttimes{} at 1\,\%; passive fills too slow in the first second.}
+  \ansdumb{-11.4}{\sxImpDeltaBg}{\sxImpDelta}{base}{sim}{closer}{gold}{impact exponent (literature 0.4--0.7)}
+  \ansrow{-22.8}{Q3}{Cause: which mechanism is to blame?}{reald}{Found}
+    {The trade that ends a thin queue is missing; adding it moves fills toward the real queue without fill tuning.}
+  \ansdumb{-22.8}{\exShare}{\mqShare}{base}{sim}{+5 pts}{up}{fill tests passing (\%), before $\rightarrow$ after the fix}
+  \ifcfready
+  \ansrow{-34.2}{Q4}{Confirmation: new stocks, later days?}{gold}{Mostly}
+    {\the\numexpr\cfINConf+\cfTNConf\relax{} of 12 frozen tests confirmed; agents not on the new stocks. The spread runs
+     away in \cfIRunAny{} of 40 new stock-eras.}
+  \ansdumb{-34.2}{\cfIJMone}{\cfIJBg}{base}{sim}{$-$\cfIJCutMone\,\%}{up}{median error $J$ on new stocks}
+  \else
+  \ansrow{-34.2}{Q4}{Confirmation: new stocks, later days?}{muted}{Pending}
+    {Six tests fixed in advance, on \cfIUnits{} new stock-eras and \cfTUnits{} stocks on later days.}
+  \node[anchor=west,inner sep=0pt,text width=38mm,align=left,font=\fontsize{5.8}{6.9}\selectfont\itshape,text=muted]
+    at (60,-34.2-5.2) {run once, when the last simulation ends};
+  \fi
+\end{tikzpicture}
+\par\vspace{2.4mm}
+\begin{keybox}
+  {\xsize\textbf{Use it for} strategies that depend on the market's state, order-level execution logic in an exact
+   exchange, and paired comparisons on identical random streams. \textbf{Not yet for} the timing of passive fills in
+   the first second, or impact above about 1\,\% of daily volume; on wide-spread books, first check that the spread
+   stays bounded.\par}
+\end{keybox}
+\end{frame}
+
+% ======================================================================================================== 18 limitations and future work
+\slidetag{OUTLOOK}{none}
+\begin{frame}{Limitations and future work}
+\framesubtitle{Each limitation, and the work that addresses it}
+\vspace{1mm}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \node[anchor=south west,inner sep=0pt,font=\fontsize{6.4}{7.4}\selectfont\bfseries,text=down] at (0,1.2) {LIMITATION};
+  \node[anchor=south west,inner sep=0pt,font=\fontsize{6.4}{7.4}\selectfont\bfseries,text=up] at (73,1.2) {FUTURE WORK};
+  \limrow{0}{Passive fills still slow in the first second}{Within 1\,s, era A: \mqFillAOneSim{} simulated vs
+    \mqFillAOneExact{} real; \mqShare\,\% of fill tests pass.}
+    {Why the last order at a price still waits}{Find the mechanism behind the waits after cancels; screen every fix on held-out days.}
+  \limrow{-11.8}{Impact too large above about 1\,\% of daily volume}{Exponent \sxImpDelta{} (literature 0.4--0.7);
+    about \sxImpTimes\texttimes{} the square-root curve at 1\,\%.}
+    {A latent-liquidity layer}{Supply that appears only as the price moves, screened like every other mechanism.}
+  \limrow{-23.6}{The spread can run away on wide-spread books}{\cfIRunAny{} of 40 new stock-eras, all with spreads
+    usually above 1.5 ticks; none of the \cfINarrow{} narrower books.}
+    {What empties the book}{Trace each runaway to its mechanism; screen the fix on held-out days, then rerun the frozen tests.}
+  \limrow{-35.4}{Agents confirmed on later days only}{Not on the new stocks (\cfIAgentsWins{} of 40), despite a small
+    leak in their favour; parameters are not identified.}
+    {Identification and parameter uncertainty}{Intervals over parameters; find for which stocks the agents help, and why.}
+  \limrow{-47.2}{Impact is judged against the literature only}{No public data hold our own metaorders; the fill reference
+    assumes a small order and bounded priority.}
+    {Real metaorders; stress scenarios}{Test on proprietary metaorders; then shock the mechanisms (a market maker
+    withdraws) and rank strategies.}
+\end{tikzpicture}
+\par\vspace{1.6mm}
+{\fontsize{6.3}{7.5}\selectfont\color{ink2}\textbf{\color{ink}Also:} the order flow is fitted on one exchange family (PSX
+ shared fills pro rata until Nov 2019); the later days give three days per stock.\par}
+\end{frame}
+
+% ======================================================================================================== 19 references
+\slidetag{REFERENCES}{lit}
+\begin{frame}{References}
+\vspace{-1.4mm}
+{\color{ink2}\fontsize{6.2}{7}\selectfont Numbered in order of first use.\par}\vspace{0.8mm}
+{\fontsize{5.9}{6.9}\selectfont\color{ink}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.475\textwidth}
+\begin{itemize}\setlength{\itemsep}{0.5mm}\setlength{\parsep}{0mm}\setlength{\topsep}{0mm}\setlength{\leftmargin}{4mm}\setlength{\labelwidth}{3.6mm}
+\brrefentry{moro2009}\brrefentry{toth2011}\brrefentry{bouchaud2018}\brrefentry{huang2024}\brrefentry{nagy2025}
+\brrefentry{coletta2022}\brrefentry{nagy2023}\brrefentry{cont2010}\brrefentry{huang2015}\brrefentry{hawkes1971}
+\brrefentry{byrd2020}
+\end{itemize}
+\end{column}
+\begin{column}{0.475\textwidth}
+\begin{itemize}\setlength{\itemsep}{0.5mm}\setlength{\parsep}{0mm}\setlength{\topsep}{0mm}\setlength{\leftmargin}{4mm}\setlength{\labelwidth}{3.6mm}
+\brrefentry{bouchaud2004}\brrefentry{gatheral2010}\brrefentry{obizhaeva2013}\brrefentry{hftbacktest}
+\brrefentry{gueant2013}\brrefentry{lillo2005}\brrefentry{bacry2015}\brrefentry{zarinelli2015}\brrefentry{nosek2018}
+\end{itemize}
+\end{column}
+\end{columns}}
+\end{frame}
+
+% ======================================================================================================== 20 close
+{\setbeamertemplate{footline}{}\setbeamercolor{background canvas}{bg=navy}
 \begin{frame}[plain]
-\begin{tikzpicture}[remember picture,overlay,x=1mm,y=1mm]
-\begin{scope}[shift={(current page.south west)}]
-  \termbackground
-  \begin{scope}[shift={(7,9)},x=146mm,y=30mm,opacity=0.32]
-    \setlength{\candlehw}{1.15mm}\artCandles
-  \end{scope}
-  \node[anchor=south west,inner sep=0,font=\fontsize{26}{30}\selectfont\bfseries,text=white] at (7,62) {Thank you};
-  \node[anchor=north west,inner sep=0,font=\fontsize{12}{15}\selectfont,text=termtx] at (7,58.5)
-    {Questions and discussion are welcome.};
-  \fill[bull] (7,50.5) rectangle ++(16,-0.6);
-  \node[anchor=north west,inner sep=0,font=\ttfamily\fontsize{6.6}{8}\selectfont,text=termdim] at (7,47.4)
-    {\textcolor{white}{TARGET}\hspace{1.4mm}>\hspace{1.4mm}\textcolor{realT}{BUILD}\hspace{1.4mm}>\hspace{1.4mm}%
-     \textcolor{simT}{TEST}\hspace{1.4mm}>\hspace{1.4mm}\textcolor{bull}{FIND}};
-\end{scope}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[up] ([yshift=-1.4mm]current page.north west) rectangle ([xshift=34mm,yshift=-2.1mm]current page.north west);
+  \begin{scope}[shift={([xshift=9mm,yshift=6mm]current page.south west)},x=1mm,y=1mm,opacity=0.55]\candlestrip{142}{78}{1.9}\end{scope}
+  \logocard
 \end{tikzpicture}
-\end{frame}
-
-% ============================================================================================================== BACKUP
-\papersec{B}{BACKUP}{Backup}
-
-% ---------------------------------------------------------------------------------------------------------- B1 firewall
-\begin{frame}[noframenumbering]{Strategies see only what a real trader would see}
-  {Can a strategy cheat inside the simulator?}
-\begin{columns}[T,onlytextwidth]
-\column{0.48\textwidth}
-\textbf{Perturbation audit}\par\vspace{1mm}
-\small
-\begin{itemize}\setlength{\itemsep}{1mm}
-  \item Each run is repeated with engine-only information changed; every strategy input must stay the same.
-  \item \textbf{Two leaks found and fixed}: report sequence numbers counted hidden events; shared order ids counted
-        orders a strategy never saw.
-  \item Hidden canary orders never reach any strategy.
-  \item Same engine stream (\sxTsixteen{} events) for strategy and background orders.
-\end{itemize}
-\column{0.48\textwidth}
-\textbf{Accounts and risk}\par\vspace{1mm}
-\small
-\begin{itemize}\setlength{\itemsep}{1mm}
-  \item Position, cash, fees and FIFO P\&L in exact integers: cash + position $\times$ price
-        = realised $-$ fees + unrealised, exactly.
-  \item Pre-trade limits (size, position, price collar, rate, kill switch) reject locally, as a broker would.
-\end{itemize}
-\end{columns}
-\vspace{1mm}
-\takeaway{The audit only counts because it failed first: with either fix undone, it catches the leak.}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- B2 python and RL
-\begin{frame}[noframenumbering]{Strategies, scenarios and RL run from Python}
-  {Can a researcher use it?}
-\begin{columns}[T,onlytextwidth]
-\column{0.32\textwidth}
-\card{Closed loop from Python}{\footnotesize Calibrated order flow and agents, warm start from the real book. The
-Python set-up gives the \textbf{same event-log hash} as the Rust tool.}
-\column{0.32\textwidth}
-\card{Reference strategies}{\footnotesize TWAP, VWAP, POV, passive-then-aggressive, Almgren--Chriss,
-Avellaneda--Stoikov, imbalance taker: \textbf{\sxSmoke{} of 42} smoke
-runs pass (halts, empty side, fast market, risk limits).}
-\column{0.32\textwidth}
-\card{Gymnasium environment}{\footnotesize Train / tune / test splits must use disjoint, time-ordered dates.
-\textbf{Test episodes are refused while training}, and phases only move forward.}
-\end{columns}
-\vspace{3mm}
-{\small Execution metrics: implementation shortfall, slippage, effective and realised spread, markouts, Kaplan--Meier
-fill probability; accounting series in Arrow for every run.}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- B3 fill test design
-\begin{frame}[noframenumbering]{Fill test: every simulated fill checked against the real queue}
-  {How is the execution test run?}
-\begin{columns}[T,onlytextwidth]
-\column{0.5\textwidth}
-\small
-\textbf{Reference} \muted{(model-free)}: a hypothetical non-cancelling order replayed through the
-\realw{real} queue, under strict / exact / upper priority rules.\par\vspace{1.2mm}
-\textbf{Simulation}: the \simw{same order, same moment}, in the calibrated closed loop warm-started from the real
-book.\par\vspace{1.2mm}
-\textbf{Design}: \exDays{} stock-days $\times$ 3\,000 entry times; side, size (1 lot, median, 5$\times$ median),
-placement (join, behind, inside), latency (0, 50\,\textmu s, 1\,ms); 8 seeds, 256 for 300 entries per day.
-\column{0.46\textwidth}
-\card{Scale}{\small \exRunsM{} M simulated runs (+ \exRunsBgM{} M with order flow alone), \exFailedRuns{} failed;
-\exCpuH{} CPU-hours. One warm pass per day, \textbf{forked} at each entry: a fork equals a fresh run (same event-log
-hash).}
-\vspace{2mm}
-\card{Rule, fixed in advance}{\small Per cell and horizon: the simulated fill probability lies within the
-day-to-day band of the replay interval on \textbf{$\ge$ 90\,\% of days}. Holm across tests; TOST as an equivalence
-check \cite{holm1979,schuirmann1987}.}
-\end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------------------------------------- B4 status
-\begin{frame}[noframenumbering]{Where the simulator stands}
-  {What is done, and what is still open?}
-{\small\renewcommand{\arraystretch}{1.35}
-\begin{tabular}{@{}L{40mm}L{95mm}@{}}
-  \toprule
-  \textbf{Part} & \textbf{Status} \\
-  \midrule
-  Matching engine and data & \chip{good}{done} Nasdaq replays with 0 mismatches; other venues open \\
-  Order flow and agents & \chip{warn}{done} state close on held-out days; impact off; agent parameters not identified \\
-  Strategy interface & \chip{good}{done} firewall, exact accounts, Python and Rust strategies, RL \\
-  Fill realism & \chip{bad}{not met} \exShare\,\% of tests pass; simulated orders fill too slowly \\
-  Independent data & \chip{warn}{open} needed for any calibrated claim \\
-  Confirmation, stress tests & not started; wait for independent data \\
-  \bottomrule
-\end{tabular}}
-\vspace{4mm}
-
-\takeaway{Everything so far is development-grade: four stocks, development days, no independent confirmation.}
-\end{frame}
+\vspace*{14mm}
+\begin{center}
+  {\color{white}\fontsize{30}{32}\selectfont\bfseries Thank you\par}\vspace{4mm}
+  {\color{up}\fontsize{13}{15}\selectfont\bfseries Questions?\par}\vspace{6mm}
+  \tikz\node[fill=navy2,rounded corners=2.4pt,inner xsep=4mm,inner ysep=2.2mm,font=\fontsize{8.6}{10}\selectfont,text=white!80!navy]
+    {Judge the reaction:\enspace fill tests passing {\bfseries\color{white!72!navy}\exShare\,\%} $\rightarrow$
+     {\bfseries\color{simT}\mqShare\,\%}\enspace with the mechanism the intervention found};\par\vspace{6mm}
+  {\color{white}\fontsize{9.4}{11.5}\selectfont Tushar Chaturvedi \enspace\textperiodcentered\enspace Manoj Thakur\par}\vspace{0.8mm}
+  {\color{white!70!navy}\fontsize{7.8}{9.6}\selectfont Indian Institute of Technology Mandi\par}
+\end{center}
+\end{frame}}
 
 \end{document}

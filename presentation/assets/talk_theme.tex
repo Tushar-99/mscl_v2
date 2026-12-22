@@ -1,0 +1,162 @@
+% Talk theme: the trading-desk research look of the BRACE deck (brace_v3_theme.tex), adapted for this talk.
+% pdfLaTeX, 16:10 page (160 x 100 mm), FiraSans.
+% Colours keep one meaning on every slide and in every figure: real data / replay = blue, our simulator = orange,
+% classical baselines = grey; navy is structure, green / red are verdicts and the market motifs, gold marks external
+% material (literature). Market motifs (candles) are decoration only and never data.
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx,colortbl}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds,shapes.misc}
+\usepackage{url}
+\def\UrlFont{\fontfamily{FiraSans-TLF}\selectfont}
+\def\UrlBreaks{\do\/\do-\do.\do_\do=\do?\do&\do\%}
+
+% ------------------------------------------------------------------ colours
+\definecolor{navy}{HTML}{0B2545}     % headers, structure
+\definecolor{navy2}{HTML}{13315C}
+\definecolor{ink}{HTML}{1B1F24}
+\definecolor{ink2}{HTML}{475060}
+\definecolor{muted}{HTML}{6B7280}
+\definecolor{hair}{HTML}{D9DDE3}
+\definecolor{panel}{HTML}{F2F5F9}
+\definecolor{gold}{HTML}{B7791F}     % external material (literature)
+\definecolor{goldbg}{HTML}{FDF6E7}
+\definecolor{up}{HTML}{0E9F6E}       % verdict yes / rising candle
+\definecolor{down}{HTML}{D64545}     % verdict no / falling candle
+\definecolor{real}{HTML}{257DE0}     % real data, replay (marks) -- as in the figures
+\definecolor{reald}{HTML}{1A5FAF}    % real data (text)
+\definecolor{sim}{HTML}{F47230}      % our simulator (marks) -- as in the figures
+\definecolor{simd}{HTML}{B4501B}     % our simulator (text)
+\definecolor{base}{HTML}{787878}     % classical baselines
+\definecolor{basel}{HTML}{C2C2C2}
+\definecolor{realL}{HTML}{3F92EA}    % real marks on navy (validated dark-mode step)
+\definecolor{simL}{HTML}{F2722E}     % simulation marks on navy (validated dark-mode step)
+\definecolor{realT}{HTML}{8EC1F7}    % real, text on navy
+\definecolor{simT}{HTML}{FFAE80}     % simulation, text on navy
+
+% ------------------------------------------------------------------ market motifs (decoration only)
+% \candlestrip{width mm}{candles}{mm per unit}: a seeded random walk of candles, identical on every page
+\newcommand{\candlestrip}[3]{\pgfmathsetseed{20261203}\xdef\cprev{0}%
+  \foreach \i in {1,...,#2}{%
+    \pgfmathsetmacro{\co}{\cprev}\pgfmathsetmacro{\cc}{max(-1.6,min(1.6,\co+0.75*rand+0.05))}%
+    \pgfmathsetmacro{\ch}{max(\co,\cc)+0.35*rnd}\pgfmathsetmacro{\cl}{min(\co,\cc)-0.35*rnd}%
+    \pgfmathsetmacro{\cx}{(\i-0.5)*#1/#2}\pgfmathsetmacro{\cw}{0.30*#1/#2}%
+    \ifdim\cc pt<\co pt\def\ccol{down}\else\def\ccol{up}\fi
+    \draw[\ccol,line width=0.3pt] (\cx,\cl*#3) -- (\cx,\ch*#3);
+    \fill[\ccol] (\cx-\cw,\co*#3) rectangle (\cx+\cw,\cc*#3+0.06);
+    \xdef\cprev{\cc}}}
+
+% ------------------------------------------------------------------ beamer
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{structure}{fg=navy}
+\setbeamercolor{alerted text}{fg=sim}
+\setbeamerfont{normal text}{size=\small}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeamertemplate{itemize items}{\raisebox{0.15ex}{\color{up}\scalebox{0.6}{$\blacktriangle$}}}
+\setbeamertemplate{itemize subitem}{\color{muted}\textendash}
+\setbeamertemplate{enumerate items}{\color{navy}\bfseries\insertenumlabel.}
+\setlength{\leftmargini}{1.1em}
+
+% the slide tags at the top right: \slidetag{label}{res|meth|lit|pre|expl|none}, \slideverdict{colour}{text}
+\makeatletter
+\def\br@q{}\def\br@kind{none}\def\br@vc{}\def\br@vt{}
+\newcommand{\slidetag}[2]{\gdef\br@q{#1}\gdef\br@kind{#2}\gdef\br@vt{}}
+\newcommand{\slideverdict}[2]{\gdef\br@vc{#1}\gdef\br@vt{#2}}
+\newcommand{\br@chip}[3]{% outline chip: #1 frame, #2 fill, #3 text
+  \tikz[baseline=(t.base)]\node[fill=#2,draw=#1,text=#1,rounded corners=1.4pt,inner xsep=3pt,inner ysep=1.3pt,
+    line width=0.5pt,font=\fontsize{6.6}{7.6}\selectfont\bfseries](t){#3};}
+\newcommand{\br@tag}{%
+  \def\@res{res}\def\@lit{lit}\def\@meth{meth}\def\@pre{pre}\def\@expl{expl}%
+  \ifx\br@q\empty\else
+    \tikz[baseline=(q.base)]\node[fill=navy,text=white,rounded corners=1.4pt,inner xsep=3pt,inner ysep=1.5pt,
+      font=\fontsize{6.6}{7.6}\selectfont\bfseries](q){\br@q};\hspace{0.8mm}%
+  \fi
+  \ifx\br@vt\empty\else
+    \tikz[baseline=(v.base)]\node[fill=\br@vc,text=white,rounded corners=3.2pt,inner xsep=4pt,inner ysep=1.5pt,
+      font=\fontsize{6.6}{7.6}\selectfont\bfseries](v){\br@vt};\hspace{0.8mm}%
+  \fi
+  \ifx\br@kind\@res \br@chip{navy}{white}{OUR RESULT}%
+  \else\ifx\br@kind\@lit \br@chip{gold}{goldbg}{FROM THE LITERATURE}%
+  \else\ifx\br@kind\@meth \br@chip{navy}{white}{OUR METHOD}%
+  \else\ifx\br@kind\@pre \br@chip{up!80!black}{up!8}{PRE-REGISTERED}%
+  \else\ifx\br@kind\@expl \br@chip{gold}{goldbg}{EXPLORATORY}%
+  \fi\fi\fi\fi\fi}
+\makeatother
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{2.2mm}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[navy] (current page.north west) rectangle ([yshift=-1.3mm]current page.north east);
+    \fill[up] ([yshift=-1.3mm]current page.north west) rectangle ([xshift=24mm,yshift=-1.8mm]current page.north west);
+    \node[anchor=north east,inner sep=0pt] at ([xshift=-9mm,yshift=-3.6mm]current page.north east) {\csname br@tag\endcsname};
+  \end{tikzpicture}%
+  \begin{minipage}[t]{\textwidth}\raggedright
+  {\color{navy}\fontsize{13.4}{15.6}\selectfont\bfseries\insertframetitle\par}%
+  \ifx\insertframesubtitle\empty\else
+    \vspace{0.6mm}{\color{ink2}\fontsize{8.2}{9.8}\selectfont\insertframesubtitle\par}%
+  \fi
+  \end{minipage}\par
+  \vspace{0.8mm}{\color{navy}\rule{12mm}{1.0pt}}{\color{hair}\rule{\dimexpr\linewidth-12mm\relax}{0.45pt}}\par\vspace{-1.4mm}}
+
+\setbeamertemplate{footline}{%
+  \begin{tikzpicture}[remember picture,overlay,x=1mm,y=1mm]
+    \draw[hair,line width=0.4pt] ([xshift=9mm,yshift=6.4mm]current page.south west) -- ([xshift=-9mm,yshift=6.4mm]current page.south east);
+  \end{tikzpicture}%
+  \vbox to 6.2mm{\vfill\hbox to \paperwidth{\hspace*{9mm}{\color{muted}\fontsize{6}{7}\selectfont
+    Shock the Market, Not the Statistics \textperiodcentered\ Chaturvedi \& Thakur \textperiodcentered\ IIT Mandi}\hfill
+    {\color{muted}\fontsize{6.4}{7}\selectfont{\color{up}$\blacktriangle$}\enspace\insertframenumber\,/\,\inserttotalframenumber}\hspace*{9mm}}\vspace{2.7mm}}}
+
+% ------------------------------------------------------------------ references and source strips
+% Each reference is defined once, in order of first use, in assets/refs.tex: \brdefref{key}{short form}{full entry}.
+% \brcite{key}, \brcites{k1,k2}: numbers as on the reference slide. \srcs[lead-in]{keys}: a slide's sources, short form.
+\makeatletter
+\newcounter{brref}
+\newcommand{\brdefref}[3]{\stepcounter{brref}%
+  \expandafter\xdef\csname brref@#1@n\endcsname{\arabic{brref}}%
+  \expandafter\def\csname brref@#1@s\endcsname{#2}%
+  \expandafter\def\csname brref@#1@f\endcsname{#3}}
+\newcommand{\brcite}[1]{[\csname brref@#1@n\endcsname]}
+\newcommand{\brcites}[1]{\def\br@sep{}[\@for\br@k:=#1\do{\br@sep\csname brref@\br@k @n\endcsname\def\br@sep{,\,}}]}
+\newcommand{\srcs}[2][]{\par\vfill
+  {\color{muted}\fontsize{5.3}{6.3}\selectfont\raggedright
+   \ifx\relax#1\relax\else{\color{navy}\bfseries #1}\enspace\fi
+   \@for\br@k:=#2\do{{\color{ink2}\bfseries[\csname brref@\br@k @n\endcsname]}~\csname brref@\br@k @s\endcsname\enspace}\par}%
+  \vspace{0.4mm}}
+\newcommand{\srconly}[1]{\par\vfill{\color{muted}\fontsize{5.3}{6.3}\selectfont\raggedright{\color{navy}\bfseries #1}\par}\vspace{0.4mm}}
+\newcommand{\brrefentry}[1]{\item[{\color{navy}\bfseries[\csname brref@#1@n\endcsname]}]\csname brref@#1@f\endcsname}
+\makeatother
+
+% ------------------------------------------------------------------ text helpers
+\newcommand{\nohyphens}{\hyphenpenalty=10000\exhyphenpenalty=10000\relax}
+\newcommand{\chip}[1]{\tikz[baseline=-0.6ex]\fill[#1,rounded corners=0.6pt](0,-0.85ex)rectangle(1.15ex,0.3ex);}
+\newcommand{\realw}[1]{\textcolor{reald}{\textbf{#1}}}   % a number from real data
+\newcommand{\simw}[1]{\textcolor{simd}{\textbf{#1}}}     % a number from our simulator
+\newcommand{\basew}[1]{\textcolor{base}{\textbf{#1}}}    % a number from a classical baseline
+\newcommand{\nneg}{\textminus}
+\newcommand{\tsize}{\fontsize{8.4}{10.2}\selectfont}
+\newcommand{\ssize}{\fontsize{7.6}{9.2}\selectfont}
+\newcommand{\xsize}{\fontsize{6.8}{8.1}\selectfont}
+
+% panels
+\newenvironment{panelbox}[1][\linewidth]{\begin{tikzpicture}\node[fill=panel,rounded corners=2pt,inner sep=2.2mm,
+  text width=#1-4.4mm,align=left,font=\tsize\nohyphens,path picture={\fill[navy!35] (path picture bounding box.north west)
+  rectangle ([xshift=0.8mm]path picture bounding box.south west);}]\bgroup}{\egroup;\end{tikzpicture}\par}
+\newenvironment{keybox}[1][\linewidth]{\begin{tikzpicture}\node[fill=navy,text=white,rounded corners=2pt,inner sep=2.2mm,
+  text width=#1-4.4mm,align=left,font=\tsize\nohyphens]\bgroup}{\egroup;\end{tikzpicture}\par}
+\newenvironment{litbox}[1][\linewidth]{\begin{tikzpicture}\node[fill=goldbg,draw=gold!60,line width=0.4pt,rounded corners=2pt,
+  inner sep=2mm,text width=#1-4mm,align=left,font=\ssize\nohyphens]\bgroup}{\egroup;\end{tikzpicture}\par}
+% stat card: \statcard[colour]{big number}{label}; white card, colour accent bar, big number, label
+\newcommand{\statcard}[3][sim]{\begin{tikzpicture}\node[fill=white,draw=hair,line width=0.45pt,rounded corners=2.2pt,
+  inner xsep=3mm,inner ysep=1.5mm,text width=\linewidth-6.5mm,align=left,font=\fontsize{7}{8.3}\selectfont\nohyphens,
+  path picture={\fill[#1] (path picture bounding box.north west) rectangle ([xshift=1.1mm]path picture bounding box.south west);}]
+  {{\color{#1}\fontsize{16}{17}\selectfont\bfseries #2}\\[0.2mm]{\color{ink2}#3}};
+  \end{tikzpicture}\par}
+% a small pill: \dpill[colour]{text}
+\newcommand{\dpill}[2][up]{\tikz[baseline=(d.base)]\node[fill=#1,text=white,rounded corners=1.3pt,inner xsep=1.4mm,
+  inner ysep=0.7mm,font=\fontsize{7}{8}\selectfont\bfseries](d){#2};}
+\newcommand{\kicker}[1]{{\color{gold}\fontsize{7}{8}\selectfont\bfseries\MakeUppercase{#1}\par}\vspace{0.6mm}}

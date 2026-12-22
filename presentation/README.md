@@ -6,58 +6,79 @@ A Beamer research talk (`main.tex` → `main.pdf`) with a speaker script
 Simulation* (Chaturvedi and Thakur, IIT Mandi). Its evidence comes only from MSCL v2. It is not compared with the first
 simulator.
 
+## Minimal version
+
+`main_minimal.tex` → `main_minimal.pdf` (and the image-based `Shock_the_Market_minimal.pptx`) is the short talk:
+21 slides: outline, motivation, the problem, related work, method, data, Q1–Q4, conclusion, limitations and
+future work, references, thank you. It follows the storyline of the plain minimal outline, uses the same theme, numbers and references
+as `main.tex`, and reuses seven of its frames. It is a separate file, so edit it directly. Build it with
+`latexmk -pdf main_minimal.tex`.
+
 ## Structure
 
-The talk follows the sections of a paper. The current section is shown in the header band (`\papersec`), and each
-result slide names its research question (`\rqtag`).
+The talk follows the visual style of the BRACE deck (`assets/talk_theme.tex`, adapted from BRACE's
+`brace_v3_theme.tex`). It tells one research story in 25 slides, organised around four questions, with an outline slide after the title. Each content slide
+carries the same chips at the top right: the question (Q1–Q4), a verdict pill (YES, OPEN, CLOSER, FOUND) and the kind
+of evidence (OUR RESULT, OUR METHOD, FROM THE LITERATURE, PRE-REGISTERED, EXPLORATORY). A source strip at the bottom
+gives the numbered references used on the slide.
 
-| Slides | Section | Content |
+| Slides | Block | Content |
 |---|---|---|
-| 1 | Title | the argument in four cards: target, build, test, find |
-| 2–5 | §1 Introduction | why the reaction matters; outcome statistics vs the interventional law P\*(Y \| c, do(a)); research questions and contributions; related work |
-| 6–8 | §2 Method | the simulator; the order-flow layers and agents; the fill reference and the paired impact probes, with assumptions A1–A3 |
-| 9 | §3 Evaluation | data, held-out days, and the rules fixed in advance |
-| 10–15 | §4 Results | RQ1 state (10); RQ2a fills (11–12); RQ2b impact (13); RQ3 cause (14–15) |
-| 16–17 | §5 Discussion | what is supported, threats to validity, conclusion and next steps |
-| 18–19 | | references (22 entries); thank you |
-| B1–B4 | Backup | firewall audit; Python and RL; fill-test design; where the simulator stands (not numbered) |
+| 1 | Title | event logo (IIT Kharagpur Platinum Jubilee); "THE IDEA" panel with recorded numbers: the queue statistic agrees (0.37 vs 0.37), the fill reaction does not (0.11 vs 0.05, 0.07 after the fix); fill tests passing 31 → 36 % |
+| 2 | Outline | six parts with their slide ranges; how to read the chips and colours |
+| 3–6 | Introduction | why the reaction matters (impact, fills, square-root law); the problem: same statistics, different reaction, target P\*(Y \| c, do(a)); related work, six simulator families and "this work"; the four questions and four contributions |
+| 7–9 | Method | mechanism-space control in a closed loop (mechanism space θ, exact exchange with its dry twin, our strategy); how the reaction is measured (fill reference with its assumptions, paired impact probes); the models compared, one mechanism per row |
+| 10 | Data | development data, fill tests, impact probes; confirmation data (new stocks, later days); other exchanges |
+| 11–12 | Q1 the state | YES: each mechanism beats the model before it (fig_ladder); agents cut held-out error J 4.43 → 2.44 in 8 of 8 (fig_heldout) |
+| 13–14 | Q2 the reaction | OPEN: passive fills too slow in the first second, 31 % of tests pass (fig_fill); CLOSER: impact exponent 0.92 → 0.78, share left 99 → 81 % (fig_impact) |
+| 15–17 | Q3 the cause | FOUND: the statistics agree while the fills do not; the last order at a price waits for a sweep (fig_toward); the fix, queue-sized market orders, 31 → 36 % (fig_fill_m7) |
+| 18–21 | Q4 confirmation | the frozen design; the six pre-registered tests on 40 new stock-eras and 24 stocks on later days; the same tests stock by stock (fig_confirm_j); other exchanges (exploratory, fig_venues) |
+| 22 | Answers | one row per question: verdict, key comparison, scope; where to use the simulator and where not yet |
+| 23 | Outlook | limitations, each paired with its future work |
+| 24–25 | | references (22 entries, numbered in order of first use, `assets/refs.tex`); thank you |
 
-The answers to the research questions are: RQ1 mostly yes (held-out J 4.43 → 2.84); RQ2a not yet (31 % of execution
-tests pass); RQ2b no (impact exponent 0.78, 81 % left after an hour); RQ3 found (thin queues are not traded down to
-their end). The literature impact ranges (δ 0.4–0.7, Y of order 1, ½–⅔ remains) are shown as diagnostics, not as
-acceptance criteria.
+Until the pre-registered analysis has written `assets/numbers_confirm.tex` with its results, slides 19, 20 and 22 show
+the confirmation as pending (grey pills, a placeholder panel instead of the per-stock figure); no number is shown
+before it exists. The switch is automatic (`\ifcfready` in `main.tex`).
+
+The previous paper-style deck (seven paper sections, 26 pages) is kept in `archive/main_paper_style.tex` and `.pdf`,
+with its theme in `archive/theme_paper_style.tex` (also still in `assets/theme.tex`). To rebuild it, copy it back
+next to `main.tex`.
 
 ## Theme
 
-The visual theme (`assets/theme.tex`) is a "trading terminal" look:
-- every content slide has a dark band with the guiding question, the title, the paper section, a green progress line
-  and a small candlestick chart;
-- a dark footer carries the short title and the slide number;
-- the title and closing slides are full-bleed and dark.
-
-The body of each slide stays light. All plots share one style (`figstyle.py`): light panels with white grid lines,
-Fira Mono tick labels and upper-case panel tags, as in the header band. The semantic colours are: real = blue,
-simulation = orange, order flow alone = grey. The theme began as a copy of the MSCL-LOB talk's theme in
-`../../mscl_lob/final_presentation/`, which is left unchanged.
-
-The title slide draws a real AMD chart. Of its four cards, two use real data: card 02 (the AMD book) and card 04 (the
-EXP-5 fill shares). Cards 01 and 03 are schematics.
+The pages are 16:10 (160 x 100 mm), so they fill a 16:10 laptop screen; on a 16:9 projector they get thin side bars.
+The look follows BRACE: a navy top bar with a green accent, the title in navy, a hairline under it, and a light footer
+with the short title, the authors and the slide number. The title and closing slides are navy, with a decorative
+candle strip (a seeded random walk, not data) and the event logo on a white card. The colours keep one meaning on every
+slide and in every figure: real data = blue, our simulator = orange, classical baselines = grey; green and red are
+verdicts, and gold marks the literature and exploratory material. All plots share one style (`figstyle.py`).
 
 ## Where the numbers come from
 
 - `assets/numbers_static.tex`: numbers from Stages 6–8, including the Experiment 14 impact probes. Each macro names
   its source report in a comment.
-- `assets/numbers_exp5.tex` and `.json`, `figures/fig_fill.pdf` and `fig_pass.pdf`: EXP-5, written by
+- `assets/numbers_exp5.tex` and `.json`, `figures/fig_fill.pdf` (and `fig_pass.pdf`, no longer shown): EXP-5, written by
   `make_assets.py` from the EXP-5 results.
 - `assets/numbers_inc7.tex` and `.json`, `figures/fig_toward.pdf`: the under-fill diagnosis, written by
   `make_assets_inc7.py` from `runs/stage8_inc7/`. This covers the decomposition, the replay fill types, the no-order
   control, the attribution and the M6 check.
 - `figures/fig_impact.pdf`: the paired live/dry impact probes of Experiment 14, written by `make_fig_impact.py` from
   `runs/stage7_inc5/probe_labc.json` (with agents) and `probe_m3qdr.json` (order flow alone).
-- `assets/title_art.tex`: drawing data for the title slide, the header candlesticks and the closing slide, written by
-  `make_title_art.py` from `data/flow/real/2019-12-30/AMD.grid.arrow`.
+- `figures/fig_ladder.pdf` and `fig_heldout.pdf`: the baseline comparisons, written by `make_fig_wins.py` from numbers
+  copied out of `reports/stage7_increment2.md`, `3.md`, `10.md` and the increment 8 held-out screen (sources in the
+  script header).
+- `assets/numbers_m7.tex`: the fill tests rerun with queue-sized market orders (`make_assets_m7.py`).
+- `assets/numbers_confirm.tex`, `figures/fig_venues.pdf` (and `fig_confirm_ll.pdf`, `fig_confirm_j.pdf`): the
+  confirmation study, written by `make_assets_confirm.py` and `make_fig_confirm.py` from `runs/confirm/`.
+- `assets/numbers_exp5oot.tex`: the secondary fill tests on the later days (one line on slide 19, shown only once both
+  agent folds are analysed), written by `make_assets_exp5oot.py` from `runs/confirm/exp5_oot_f{0,1}/exp5_results.json`,
+  with the development days of 2025–26 as the like-for-like yardstick.
+- `assets/refs.tex`: the references, in order of first use; `assets/logo_iitkgp.png`: the event logo.
+- `assets/title_art.tex`: drawing data of the previous deck's title slide (`make_title_art.py`); not used by the
+  current deck.
 
-The slides and the speaker script use the same macros, so they cannot disagree. The three figure scripts import
+The slides and the speaker script use the same macros, so they cannot disagree. The four figure scripts import
 `figstyle.py`; rerunning them does not change any number.
 
 ## Rebuild
@@ -70,8 +91,12 @@ cd mscl_v2/presentation
 /home/s24124/venv/bin/python make_assets_inc7.py
 # 1c. impact figure (Experiment 14, Stage 7 increment 5)
 /home/s24124/venv/bin/python make_fig_impact.py
-# 1d. title-slide drawing data (needs pyarrow: the repository venv)
-../.venv/bin/python make_title_art.py
+# 1d. baseline comparison figures
+/home/s24124/venv/bin/python make_fig_wins.py
+# 1e. queue-sized market orders and the confirmation study
+/home/s24124/venv/bin/python make_assets_m7.py
+/home/s24124/venv/bin/python make_assets_confirm.py
+/home/s24124/venv/bin/python make_fig_confirm.py
 # 2. slides
 PATH=/home/s24124/fin_cer/.tools/.TinyTeX/bin/x86_64-linux:$PATH latexmk -pdf main.tex
 # 3. speaker script (the narration lives in make_speaker_script.py)
@@ -83,5 +108,7 @@ PATH=/home/s24124/fin_cer/.tools/.TinyTeX/bin/x86_64-linux:$PATH latexmk -pdf sp
 The figures use the Fira fonts in `/home/s24124/fin_cer/final_presentation/fonts`. The colour palette passed the
 colour-vision check from the dataviz skill.
 
-The speaker script gives a time for each slide, from its word count at 140 words per minute. It also has notes for
-the backup slides and a Q&A section. The talk runs to about 14 minutes (about 13 minutes at 150 words per minute).
+The speaker script gives a time for each slide, from its word count at 140 words per minute. It also has presenter
+notes, a Q&A section and a plain-words glossary. The narration is written for judges and a mixed audience: each idea
+comes first as a plain picture, then with its technical name and number. The talk runs to about 17.5 minutes (about
+16 minutes at 150 words per minute); the script says what to cut for 10 minutes.

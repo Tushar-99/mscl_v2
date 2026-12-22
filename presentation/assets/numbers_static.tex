@@ -19,8 +19,11 @@
 \newcommand{\sxMthreeGain}{2.8--4.1}      % nats per arrival, M3 excitation, held out (S7 inc. 3)
 \newcommand{\sxTierAMone}{22}             % Tier A failures of 64, M1, out of sample (S7 inc. 3)
 \newcommand{\sxTierAMthree}{15--16}       % Tier A failures of 64, M3 family (S7 inc. 3)
+\newcommand{\sxLifeOurs}{6}               % of 8 stock-eras where cancel lifetimes pass, M1 (S7 inc. 2 §8, M-OF-06)
+\newcommand{\sxLifePoisson}{0}            % the same for the Poisson baseline M0 (S7 inc. 2 §8)
 % ---- agents and impact (reports/stage7_increment4.md, 5.md, 9.md)
-\newcommand{\sxAgentWins}{6}              % of 8 stock-eras where labc lowers held-out J (S7 inc. 4)
+\newcommand{\sxAgentWins}{8}              % of 8 stock-eras where the selected agents lower held-out J below the
+                                          % background alone (S7 inc. 10 §2; Exp 12 alone: 6 of 8, S7 inc. 4)
 \newcommand{\sxJIntcBefore}{20.9}         % INTC A held-out J, background (S7 inc. 4)
 \newcommand{\sxJIntcAfter}{3.35}          % INTC A held-out J, with labc agents (S7 inc. 4)
 \newcommand{\sxVolOk}{6}                  % of 8 stock-eras with 1-min volatility at the real level (S7 inc. 4)
@@ -42,6 +45,11 @@
 \newcommand{\sxRunaway}{0}                % runaway windows
 \newcommand{\sxRunawayRuns}{304}          % closed-loop runs checked for runaways
 \newcommand{\sxBias}{1.3}                 % % max mean bias of background point estimates (EXP-2a)
+% ---- queue-sized market orders (S8 inc. 8 held-out screen, 10 Dec 2026; runs/stage8_inc8, watch.log)
+\newcommand{\sxJNew}{2.44}                % mean held-out J, agents + queue-sized market orders, all 8 stock-eras
+\newcommand{\sxNewWins}{6}                % of 8 stock-eras where they lower J below the agents alone
+\newcommand{\sxJBgMseven}{3.27}           % mean held-out J, order flow alone with queue-sized market orders (S8 inc. 8 §7; 8 of 8 lower)
+\newcommand{\sxJCut}{45}                  % % fall of mean held-out J from the background alone (4.43) to 2.44
 % ---- Stage 8 (reports/stage8_increment1.md ... 5.md)
 \newcommand{\sxTsixteen}{73\,086}         % engine events identical in T-16 through Python (S8 inc. 2)
 \newcommand{\sxSmoke}{42}                 % smoke runs passing, of 42 (S8 inc. 4)

@@ -1,0 +1,199 @@
+% ======================================================================================================================
+%  Slide style for the research talk "Shock the Market, Not the Statistics": a "trading terminal" look. Plain Beamer, no external theme.
+%  Typeface: Fira Sans (package FiraSans), Fira Mono for terminal labels; maths in the text face (mathastext).
+%  Content slides: light body (the figures have white backgrounds) under a dark terminal band that holds the guiding
+%  question (\framesubtitle, optionally opened by a research-question tag \rqtag), the message title, the paper
+%  section (\papersec), a green progress line along the band's lower edge and a small candlestick chart of a real
+%  trading day (decoration). Footer: a dark strip with the short title (\footertitle) and the slide number.
+%  Title and closing slides: full-bleed dark terminal (drawn in main.tex from assets/title_art.tex, real data).
+%  Semantic colours, unchanged from the earlier version of the talk and used in text, diagrams and figures:
+%    real data and replay = blue, simulation = orange. Green / red appear only in candlesticks and terminal accents.
+%  Layout: 16:10 (160 x 100 mm; Chrome's presentation mode fits the page height, so a 16:9 page is cut at the sides
+%  on a 16:10 screen), 7 mm side margins. The band and footer keep the earlier header and footer heights,
+%  so the body of every slide sits where it did before.
+% ======================================================================================================================
+\usefonttheme{professionalfonts}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage[lining,scale=0.94]{FiraMono}
+\usepackage[italic]{mathastext}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\usepackage{multicol}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+
+% ---------------------------------------------------------------- colours
+\definecolor{navy}{HTML}{1C3557}
+\definecolor{ink}{HTML}{1E2329}
+\definecolor{ink2}{HTML}{5E6875}
+\definecolor{ink3}{HTML}{8A939D}
+\definecolor{rulec}{HTML}{D5DBE2}
+\definecolor{panel}{HTML}{F1F4F7}
+\definecolor{mech}{HTML}{257DE0}   % real data, replay (marks, fills)
+\definecolor{mechd}{HTML}{1A5FAF}  % real data, replay (text)
+\definecolor{outc}{HTML}{F47230}   % simulation (marks, fills)
+\definecolor{outcd}{HTML}{B4501B}  % simulation (text)
+\definecolor{good}{HTML}{1E7D3A}
+\definecolor{bad}{HTML}{B3362F}
+\definecolor{warn}{HTML}{8F6200}
+% terminal (dark) surfaces
+\definecolor{term}{HTML}{0E1C2B}     % band, footer, title background
+\definecolor{termdeep}{HTML}{09141F} % bottom of the background gradient
+\definecolor{termcard}{HTML}{14273B} % cards on the terminal
+\definecolor{termline}{HTML}{223A52} % grid lines, progress track
+\definecolor{termtx}{HTML}{A9B8C8}   % secondary text on the terminal
+\definecolor{termdim}{HTML}{7489A0}  % tertiary text on the terminal
+\definecolor{bull}{HTML}{22C38E}     % rising candle, terminal accent
+\definecolor{bear}{HTML}{F0565B}     % falling candle
+\definecolor{realL}{HTML}{3F92EA}    % real marks on the terminal (dark-mode step of the blue, validated)
+\definecolor{simL}{HTML}{F2722E}     % simulation marks on the terminal (dark-mode step of the orange, validated)
+\definecolor{realT}{HTML}{8EC1F7}    % real, text on the terminal
+\definecolor{simT}{HTML}{FFAE80}     % simulation, text on the terminal
+
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=navy}
+\setbeamercolor{alerted text}{fg=mechd}
+\setbeamercolor{frametitle}{fg=white}
+\setbeamercolor{framesubtitle}{fg=termtx}
+\setbeamercolor{block title}{fg=navy,bg=panel}
+\setbeamercolor{block body}{fg=ink,bg=panel}
+\setbeamercolor{bibliography entry author}{fg=ink}
+\setbeamercolor{bibliography entry title}{fg=ink}
+\setbeamercolor{bibliography entry location}{fg=ink2}
+\setbeamercolor{bibliography entry note}{fg=ink2}
+
+% ---------------------------------------------------------------- fonts and sizes
+\setbeamerfont{frametitle}{size=\fontsize{13}{15.5}\selectfont,series=\fontseries{sb}}
+\setbeamerfont{framesubtitle}{size=\fontsize{8}{9.5}\selectfont}
+\setbeamerfont{title}{size=\fontsize{16.5}{19}\selectfont,series=\fontseries{sb}}
+\setbeamerfont{subtitle}{size=\fontsize{8.5}{10.2}\selectfont}
+\setbeamerfont{footline}{size=\fontsize{5.6}{6.5}\selectfont}
+\setbeamerfont{itemize/enumerate subbody}{size=\normalsize}
+\setbeamersize{text margin left=7mm,text margin right=7mm}
+\newcommand{\termfont}{\ttfamily\fontsize{5.6}{6.5}\selectfont}   % terminal labels
+
+% ---------------------------------------------------------------- candlesticks (real data, see make_title_art.py)
+% \candle{x}{open}{high}{low}{close}, all in the unit square; rising = hollow green, falling = filled red
+% (hollow / filled is the second encoding, so the direction does not rest on red versus green).
+\newlength{\candlehw}\setlength{\candlehw}{0.33mm}
+\tikzset{candle up/.style={draw=bull,line width=0.32pt},candle down/.style={draw=bear,fill=bear,line width=0.32pt}}
+\newcommand{\candle}[5]{%
+  \ifdim #5pt<#2pt
+    \draw[candle down] (#1,#4) -- (#1,#3);
+    \filldraw[candle down] ($(#1,#5)+(-\candlehw,0)$) rectangle ($(#1,#2)+(\candlehw,0)$);
+  \else
+    \draw[candle up] (#1,#4) -- (#1,#2) (#1,#5) -- (#1,#3);
+    \draw[candle up] ($(#1,#2)+(-\candlehw,0)$) rectangle ($(#1,#5)+(\candlehw,0)$);
+  \fi}
+% price grid line with its label (unit square, label right of the plot)
+\newcommand{\pricetick}[2]{\draw[termline,line width=0.25pt] (0,#1) -- (1,#1);
+  \node[anchor=west,inner sep=0,font=\termfont,text=termdim] at (1.025,#1) {#2};}
+% one level of the book icon, in mm: #1 = -1 ... -8 bids (best first), 1 ... 8 asks; #2 = depth / largest depth
+\newcommand{\booklevel}[2]{%
+  \ifnum#1<0 \fill[realL] ({14.2-0.6-(abs(#1)-1)*1.7-1.4},0) rectangle ++(1.4,{#2*8.2});%
+  \else \fill[realL!55!termcard] ({14.2+0.6+(#1-1)*1.7},0) rectangle ++(1.4,{#2*8.2});\fi}
+
+% ---------------------------------------------------------------- templates
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{navy}\rule[0.32ex]{0.5ex}{0.5ex}}
+\setbeamertemplate{itemize subitem}{\color{ink3}\textendash}
+\setbeamertemplate{enumerate item}{\color{navy}\bfseries\insertenumlabel.}
+\setlength{\leftmargini}{1.1em}
+\setbeamertemplate{bibliography item}{\color{ink2}[\theenumiv]}
+
+\makeatletter
+\newlength{\progresswidth}
+\newlength{\bandh}\setlength{\bandh}{17.4mm}   % = the lower edge of the earlier title rule
+% the terminal band, the progress line and the header candlesticks; drawn behind the title text
+\newcommand{\termband}{%
+  \ifnum\inserttotalframenumber>0
+    \setlength{\progresswidth}{\dimexpr\paperwidth*\insertframenumber/\inserttotalframenumber\relax}%
+  \else\setlength{\progresswidth}{0pt}\fi
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[term] (current page.north west) rectangle ([yshift=-\bandh]current page.north east);
+    \fill[termline] ([yshift=-\bandh+0.6mm]current page.north west) rectangle ([yshift=-\bandh]current page.north east);
+    \fill[bull] ([yshift=-\bandh+0.6mm]current page.north west) rectangle ([yshift=-\bandh,xshift=\progresswidth]current page.north west);
+    \node[anchor=east,inner sep=0,font=\termfont,text=termdim] at ([xshift=-36mm,yshift=-5.85mm]current page.north east)
+      {\bandsec};
+    \begin{scope}[shift={([xshift=-33mm,yshift=-7.6mm]current page.north east)},x=26mm,y=4.2mm,opacity=0.8]
+      \setlength{\candlehw}{0.55mm}\artSpark
+    \end{scope}
+  \end{tikzpicture}}
+% paper sections: \papersec{number}{HEAD IN CAPITALS}{Head} starts a Beamer section and sets the band's tag
+\newcommand{\bandsec}{}
+\providecommand{\footertitle}{}   % set in main.tex (short title in capitals)
+\newcommand{\papersec}[3]{\section{#3}\gdef\bandsec{\S#1\hspace{1.2mm}#2}}
+% research question tag at the start of a guiding question
+\newcommand{\rqtag}[1]{{\ttfamily\fontseries{m}\selectfont\color{bull}RQ#1}\hspace{1.6mm}}
+% paper subsection in the kicker line: \subsec{5.2}{Ablation}, optionally followed by \rqref{1}
+\newcommand{\subsec}[2]{{\ttfamily\fontseries{m}\selectfont\color{bull}#1}\hspace{1.8mm}#2}
+\newcommand{\rqref}[1]{\hspace{2.2mm}{\color{termdim}\textbar}\hspace{2.2mm}{\ttfamily\fontseries{m}\selectfont
+  \color{white}RQ#1}}
+\newcommand{\termprompt}{\tikz[baseline=0pt]\fill[bull] (0,0.1ex) -- (0.68ex,0.62ex) -- (0,1.14ex) -- cycle;\hspace{1.1mm}}
+\setbeamertemplate{frametitle}{%
+  \vspace*{3.4mm}%
+  {\usebeamerfont{framesubtitle}\usebeamercolor[fg]{framesubtitle}\termband
+   \ifx\insertframesubtitle\@empty\strut\else\termprompt\insertframesubtitle\fi\par}%
+  \vspace{0.9mm}%
+  {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle\par}%
+  \vspace{0.1mm}%
+  \begin{tikzpicture}\useasboundingbox (0,0) rectangle (\textwidth,0.32mm);\end{tikzpicture}%
+  \vspace*{-1.8mm}%
+}
+% footer: a dark strip with the talk's short title and the slide number
+\setbeamertemplate{footline}{%
+  \begin{tikzpicture}
+    \useasboundingbox (0,0) rectangle (\paperwidth,4.4mm);
+    \fill[term] (0,0) rectangle (\paperwidth,4.4mm);
+    \node[anchor=west,inner sep=0,font=\termfont,text=termtx] at (7mm,2.2mm) {\termprompt\footertitle};
+    \node[anchor=east,inner sep=0,font=\termfont,text=white] at (\paperwidth-7mm,2.2mm)
+      {\ifbeamer@noframenumbering BACKUP\else\ifnum\insertframenumber<10 0\fi\insertframenumber
+       \textcolor{termdim}{\,/\,\inserttotalframenumber}\fi};
+  \end{tikzpicture}%
+}
+\makeatother
+
+% the title and closing slides are drawn whole in main.tex; this plain version is kept for \titlepage
+\setbeamertemplate{title page}{%
+  \vspace*{9mm}%
+  {\usebeamerfont{title}\color{navy}\inserttitle\par}%
+  \vspace{3mm}%
+  {\usebeamerfont{subtitle}\color{ink2}\insertsubtitle\par}%
+  \vspace{5mm}%
+  {\fontsize{11}{14}\selectfont\color{ink}\insertauthor\par}%
+  \vspace{1.2mm}%
+  {\fontsize{9}{11}\selectfont\color{ink2}\insertinstitute\par}%
+  \vspace{1.2mm}%
+  {\fontsize{9}{11}\selectfont\color{ink2}\insertdate\par}%
+}
+
+% ---------------------------------------------------------------- helpers
+\newcommand{\mechw}[1]{\textcolor{mechd}{\textbf{#1}}}        % word in the real-data colour
+\newcommand{\outw}[1]{\textcolor{outcd}{\textbf{#1}}}          % word in the simulation colour
+\newcommand{\muted}[1]{\textcolor{ink2}{#1}}
+\newcommand{\src}[1]{{\fontsize{6.5}{7.8}\selectfont\color{ink3}#1}}  % small source / note line
+% numbered paper caption: \figcap{Figure 2}{text} (figures: below; tables: above)
+\newcommand{\figcap}[2]{{\fontsize{6.5}{7.8}\selectfont\color{ink3}{\color{ink}\textbf{#1.}}\ #2}}
+% key message strip at the bottom of a frame: light panel with a terminal-coloured edge
+\newcommand{\takeaway}[1]{%
+  \begin{tikzpicture}
+    \node[fill=panel,inner xsep=3mm,inner ysep=2.2mm,text width=\dimexpr\textwidth-6mm\relax,
+          align=left,font=\small] (tk) {\textcolor{navy}{\textbf{Takeaway.}}\ #1};
+    \fill[term] (tk.north west) rectangle ([xshift=0.9mm]tk.south west);
+  \end{tikzpicture}}
+% light card with a heading
+\newcommand{\card}[3][\linewidth]{%
+  \begin{tikzpicture}
+    \node[fill=panel,rounded corners=1mm,inner sep=2.6mm,text width=\dimexpr#1-5.2mm\relax,align=left,
+          font=\small] {{\color{navy}\textbf{#2}}\par\smallskip #3};
+  \end{tikzpicture}}
+% verdict chips
+\newcommand{\chip}[2]{\tikz[baseline=(c.base)]\node[fill=#1!13,text=#1,rounded corners=0.8mm,inner xsep=1.2mm,
+  inner ysep=0.5mm,font=\scriptsize\bfseries](c){#2};}
+% numbered circle
+\newcommand{\numc}[1]{\tikz[baseline=(n.base)]\node[circle,fill=navy,text=white,inner sep=0.5mm,minimum size=4mm,
+  font=\scriptsize\bfseries](n){#1};}
