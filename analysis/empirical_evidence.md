@@ -462,3 +462,17 @@ more often than by a cancel (INTC 1 697 vs 782; AMD 4 396 vs 2 908); simulated o
 the queue hit (M6) raises the in-sample likelihood by 1 467 and 2 795 nats and moves these statistics halfway to real,
 but it weakens the lag-1 trade-sign autocorrelation in closed loop: J 0.89 → 0.96 (INTC), 1.02 → 1.29 (AMD). It is
 not adopted (`reports/stage7_increment9.md`).
+
+## EV-26 Real market orders take what is left: their size scales with the queue they hit (Stage 8 increment 8)
+
+On all 80 development stock-days (4 stocks × 20 days, 09:45–15:45; `runs/stage8_inc8/mq_real.md`), the share of the
+displayed best queue that a market order takes, and the chance that it clears the level, fall steadily with the size
+of that queue in every stock-era. Clear share by queue hit < 100 / 100–200 / 200–500 / 500–1k / 1–2k / 2–5k shares:
+INTC A 0.83 / 0.70 / 0.45 / 0.29 / 0.17 / 0.06; AMD A 0.84 / 0.70 / 0.45 / 0.32 / 0.24 / 0.15; NVDA C 0.61 / 0.48 /
+0.36 / 0.31 / 0.26 / 0.17. The median take is the whole queue below 200 shares on the large-tick stocks and falls to
+5–15 % above 2k. The hit *rate* by queue (EV-25) falls with the queue only on the large-tick stocks of era A; on the
+small-tick AMD C and MSFT C, and on NVDA, it rises (a thick best queue is rare there and is hit). The Stage 7
+background draws market-order sizes regardless of the queue, so it clears levels of 500–2k shares 2–4 × less often
+than real (INTC 30 Dec 2019: 0.12 / 0.04 vs 0.25 / 0.11) and its queues are not traded down to their end
+(`reports/stage8_increment7.md` §8). M7 (`M1Params.mkt_take`) draws each market order from the real groups that hit a
+queue of the same size bin, scaled to the current queue (`reports/stage8_increment8.md`).

@@ -1,0 +1,403 @@
+{
+ "Background m3qdrx": {
+  "per": {
+   "AMD/A": {
+    "A_pass": 8,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "AMD/C": {
+    "A_pass": 4,
+    "A_n": 8,
+    "B_pass": 2,
+    "B_n": 6,
+    "days": 8
+   },
+   "MSFT/A": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "MSFT/C": {
+    "A_pass": 5,
+    "A_n": 8,
+    "B_pass": 3,
+    "B_n": 6,
+    "days": 8
+   },
+   "INTC/A": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "INTC/C": {
+    "A_pass": 8,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 8
+   },
+   "NVDA/A": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "NVDA/C": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 4,
+    "B_n": 6,
+    "days": 8
+   }
+  },
+  "fails": {
+   "M-OF-03": 7,
+   "M-OF-05": 3,
+   "M-OF-07": 3,
+   "M-OF-04": 3,
+   "M-OF-11": 3,
+   "M-BS-02": 2,
+   "M-OF-06": 2,
+   "M-BS-04": 1,
+   "M-OF-01": 1,
+   "M-BS-01": 1
+  },
+  "A": [
+   51,
+   64
+  ],
+  "B": [
+   35,
+   48
+  ]
+ },
+ "Background m3qdrxt (M7)": {
+  "per": {
+   "AMD/A": {
+    "A_pass": 8,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "AMD/C": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 2,
+    "B_n": 6,
+    "days": 8
+   },
+   "MSFT/A": {
+    "A_pass": 8,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "MSFT/C": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 3,
+    "B_n": 6,
+    "days": 8
+   },
+   "INTC/A": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 4,
+    "B_n": 6,
+    "days": 11
+   },
+   "INTC/C": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 8
+   },
+   "NVDA/A": {
+    "A_pass": 8,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "NVDA/C": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 4,
+    "B_n": 6,
+    "days": 8
+   }
+  },
+  "fails": {
+   "M-OF-03": 7,
+   "M-OF-04": 4,
+   "M-OF-11": 4,
+   "M-OF-05": 3,
+   "M-OF-06": 2,
+   "M-BS-02": 1,
+   "M-OF-01": 1,
+   "M-OF-07": 1
+  },
+  "A": [
+   55,
+   64
+  ],
+  "B": [
+   34,
+   48
+  ]
+ },
+ "Stage 7 selection": {
+  "per": {
+   "AMD/A": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "AMD/C": {
+    "A_pass": 1,
+    "A_n": 8,
+    "B_pass": 1,
+    "B_n": 6,
+    "days": 8
+   },
+   "MSFT/A": {
+    "A_pass": 5,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "MSFT/C": {
+    "A_pass": 5,
+    "A_n": 8,
+    "B_pass": 3,
+    "B_n": 6,
+    "days": 8
+   },
+   "INTC/A": {
+    "A_pass": 5,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "INTC/C": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 8
+   },
+   "NVDA/A": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 11
+   },
+   "NVDA/C": {
+    "A_pass": 2,
+    "A_n": 8,
+    "B_pass": 2,
+    "B_n": 6,
+    "days": 8
+   }
+  },
+  "fails": {
+   "M-OF-11": 6,
+   "M-OF-03": 6,
+   "M-OF-07": 6,
+   "M-OF-05": 4,
+   "M-BS-02": 3,
+   "M-BS-04": 3,
+   "M-OF-04": 3,
+   "M-OF-06": 3,
+   "M-BS-01": 2,
+   "M-BS-03": 2,
+   "M-TM-02": 2,
+   "M-OF-01": 1
+  },
+  "A": [
+   38,
+   64
+  ],
+  "B": [
+   33,
+   48
+  ]
+ },
+ "Experiment 15 (selection + M7)": {
+  "per": {
+   "AMD/A": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "AMD/C": {
+    "A_pass": 3,
+    "A_n": 8,
+    "B_pass": 2,
+    "B_n": 6,
+    "days": 8
+   },
+   "MSFT/A": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "MSFT/C": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 3,
+    "B_n": 6,
+    "days": 8
+   },
+   "INTC/A": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 4,
+    "B_n": 6,
+    "days": 11
+   },
+   "INTC/C": {
+    "A_pass": 8,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 8
+   },
+   "NVDA/A": {
+    "A_pass": 4,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 11
+   },
+   "NVDA/C": {
+    "A_pass": 5,
+    "A_n": 8,
+    "B_pass": 3,
+    "B_n": 6,
+    "days": 8
+   }
+  },
+  "fails": {
+   "M-OF-03": 6,
+   "M-OF-11": 5,
+   "M-OF-05": 4,
+   "M-OF-07": 4,
+   "M-OF-04": 4,
+   "M-BS-02": 2,
+   "M-OF-06": 2,
+   "M-TM-02": 2,
+   "M-BS-04": 2,
+   "M-BS-01": 1
+  },
+  "A": [
+   46,
+   64
+  ],
+  "B": [
+   34,
+   48
+  ]
+ },
+ "New selection": {
+  "per": {
+   "AMD/A": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "AMD/C": {
+    "A_pass": 3,
+    "A_n": 8,
+    "B_pass": 2,
+    "B_n": 6,
+    "days": 8
+   },
+   "MSFT/A": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 5,
+    "B_n": 6,
+    "days": 11
+   },
+   "MSFT/C": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 3,
+    "B_n": 6,
+    "days": 8
+   },
+   "INTC/A": {
+    "A_pass": 6,
+    "A_n": 8,
+    "B_pass": 4,
+    "B_n": 6,
+    "days": 11
+   },
+   "INTC/C": {
+    "A_pass": 7,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 8
+   },
+   "NVDA/A": {
+    "A_pass": 4,
+    "A_n": 8,
+    "B_pass": 6,
+    "B_n": 6,
+    "days": 11
+   },
+   "NVDA/C": {
+    "A_pass": 2,
+    "A_n": 8,
+    "B_pass": 2,
+    "B_n": 6,
+    "days": 8
+   }
+  },
+  "fails": {
+   "M-OF-11": 6,
+   "M-OF-03": 6,
+   "M-OF-07": 5,
+   "M-OF-05": 4,
+   "M-OF-04": 4,
+   "M-BS-02": 3,
+   "M-OF-06": 3,
+   "M-TM-02": 2,
+   "M-BS-04": 2,
+   "M-BS-01": 1,
+   "M-BS-03": 1
+  },
+  "A": [
+   42,
+   64
+  ],
+  "B": [
+   33,
+   48
+  ]
+ }
+}

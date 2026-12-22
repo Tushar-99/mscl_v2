@@ -225,3 +225,25 @@ PY=/home/s24124/mscl_lob/.venv/bin/python; SRC=/home/s24124/mscl_lob/data/lobste
 $PY empirical_probe.py $SRC empirical_probe_2025-12-08.json AMD:2025-12-08 INTC:2025-12-08 NVDA:2025-12-08 MSFT:2025-12-08
 $PY hypothetical_fill_probe.py $SRC hypothetical_fill_2025-12-08.json 100 1500 AMD:2025-12-08 INTC:2025-12-08 NVDA:2025-12-08 MSFT:2025-12-08
 ```
+
+## Reproduce the confirmation study (pre-registered, 10 Dec 2026)
+
+Design and tests: `runs/confirm/PREREGISTRATION.md` (frozen before any result; SHA-256 in `runs/confirm/prereg.sha256`);
+everything added later is listed, with times, in `runs/confirm/NOTES_AFTER_FREEZE.md`. On n65, from a tree with
+`data/` and `.venv/` linked (`/wd/users/s24124/mscl_v2_conf`):
+
+```bash
+# new days: Nasdaq TotalView-ITCH sample files, parallel byte ranges (resumable)
+python scripts/data/fetch_ranges.py <DEST_DIR> <URL> [<URL> ...] --workers 64
+sbatch -c 8 --array=0-2 scripts/cluster/n65_confirm_ingest.sh                       # ingest, replay, flow tables
+# 20 new instruments x 2 eras: fits (M0, M1, M2, M3, BG) and closed-loop moments, then agent calibrations
+sbatch -c 12 --array=0-20 --export=ALL,KIND=prep scripts/cluster/n65_confirm.sh
+sbatch -c 16 --array=0-20 --export=ALL,KIND=cal,ERA=A,FOLD=0 scripts/cluster/n65_confirm.sh   # (and A 1, C 0, C 1)
+# later days: fits on the 8 era-C days, then closed-loop moments (incl. agents, both folds)
+sbatch -c 8 --array=0-24 --export=ALL,KIND=oot scripts/cluster/n65_confirm.sh
+sbatch -c 8 --array=0-24 --export=ALL,KIND=ootsims scripts/cluster/n65_confirm.sh
+python -m mscl_v2.exp.confirm analyze runs/confirm/results        # the pre-registered tables and tests
+python -m mscl_v2.exp.confirm_extra runs/confirm/sensitivity      # exploratory sensitivity
+# exploratory: other venues (BX, PSX) through the same engine
+sbatch -c 8 --array=0-15 scripts/cluster/n65_venues.sh && python -m mscl_v2.exp.venues runs/confirm/venues
+```
