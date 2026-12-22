@@ -559,6 +559,32 @@ pub struct ProbeParams {
     pub record_n: usize,
     #[serde(default)]
     pub dry: bool,
+    /// Square-root impact overlay of the live twin (none: the simulator's own impact only).
+    #[serde(default)]
+    pub impact: Option<ImpactOverlay>,
+}
+
+/// Square-root impact overlay of the live twin (`reports/live_twin.md`, step 5). The probe's own flow enters a
+/// propagator [bouchaud2004fluctuations; gatheral2010no]: I(t) = k Σ_i √(q_i Δt) (1 + (t − t_i)/τ0)^(−1/2), with q_i
+/// the shares executed in check interval i (length Δt = `check_s`) and k = Y σ / (2 √(τ0 V)), so that an execution of
+/// Q shares at a constant rate moves the price by Y σ √(Q/V) at its end (σ the day's volatility in price units, V the
+/// day's volume in shares; both estimated from the live session by the caller). The shift applies to every price the
+/// probe sees and trades at, which is a shift of the whole book as in the earlier simulator's layer: queues and the
+/// background flow are unchanged. With `refill` the volume a child takes from the best level without clearing it is
+/// put back at once at the same price by a latent-liquidity agent, so the background's queue reaction to the child
+/// does not add to the overlay. Calibrated, not validated: public data hold no metaorders.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ImpactOverlay {
+    pub y: f64,
+    pub sigma: f64,
+    pub vday: f64,
+    pub tau0_s: f64,
+    pub refill: bool,
+    /// Refill also the volume of children that cleared the level (put back at the cleared price, post-only): the
+    /// strategy's own trades then never move the book and the overlay alone carries the impact.
+    #[serde(default)]
+    pub refill_all: bool,
 }
 
 /// What one probe saw: mids on its grid (None while a side is empty), its execution, and the market volume traded
@@ -574,6 +600,9 @@ pub struct ProbeRecord {
     pub children: u64,
     pub mids: Vec<Option<f64>>,
     pub market_volume: Qty,
+    /// Overlay shift (price units, signed by the probe's side) at each mid record; volume put back by the refill.
+    pub shift: Vec<f64>,
+    pub refilled: Qty,
 }
 
 pub struct Probe {
@@ -582,6 +611,10 @@ pub struct Probe {
     t0: TsNs,
     started: bool,
     pub rec: Rc<RefCell<ProbeRecord>>,
+    /// Overlay: (time, √(q Δt)) per check interval with fills, shares filled since the last interval.
+    kern: Vec<(TsNs, f64)>,
+    pending: Qty,
+    refill: Option<Rc<RefCell<std::collections::VecDeque<(Side, Price, Qty)>>>>,
 }
 
 const P_START: u64 = 1;
@@ -591,7 +624,73 @@ const P_REC: u64 = 3;
 impl Probe {
     pub fn new(p: ProbeParams) -> Self {
         let rec = ProbeRecord { buy: p.buy, size: p.size, ..Default::default() };
-        Probe { p, orders: Orders::default(), t0: 0, started: false, rec: Rc::new(RefCell::new(rec)) }
+        Probe {
+            p,
+            orders: Orders::default(),
+            t0: 0,
+            started: false,
+            rec: Rc::new(RefCell::new(rec)),
+            kern: Vec::new(),
+            pending: 0,
+            refill: None,
+        }
+    }
+
+    /// Overlay shift at `now` in price units, signed by the side (+ for a buy).
+    pub fn shift(&self, now: TsNs) -> f64 {
+        let Some(o) = &self.p.impact else { return 0.0 };
+        let k = o.y * o.sigma / (2.0 * libm::sqrt(o.tau0_s * o.vday).max(1e-12));
+        let s: f64 = self
+            .kern
+            .iter()
+            .map(|&(t, w)| w / libm::sqrt(1.0 + ((now - t).max(0) as f64 / NS) / o.tau0_s))
+            .sum();
+        if self.p.buy {
+            k * s
+        } else {
+            -k * s
+        }
+    }
+
+    /// Close the current check interval of the overlay.
+    fn flush(&mut self, now: TsNs) {
+        if self.pending > 0 && self.p.impact.is_some() {
+            self.kern.push((now, libm::sqrt(self.pending as f64 * self.p.check_s)));
+        }
+        self.pending = 0;
+    }
+}
+
+/// Latent liquidity behind a probe with `ImpactOverlay::refill`: the volume a probe child took from the opposite best
+/// level is put back at the same price (post-only) when that level is still the best, i.e. the child did not clear it.
+pub struct Refill {
+    q: Rc<RefCell<std::collections::VecDeque<(Side, Price, Qty)>>>,
+    orders: Orders,
+    rec: Rc<RefCell<ProbeRecord>>,
+    all: bool,
+}
+
+impl Agent for Refill {
+    fn on_md(&mut self, cx: &mut Ctx, _m: &MdMsg) {
+        let items: Vec<(Side, Price, Qty)> = self.q.borrow_mut().drain(..).collect();
+        for (side, price, qty) in items {
+            let rest = side.opposite();
+            if let Some((px, _)) = cx.book().best(rest) {
+                // the level is still the best, or (refill_all) it was cleared: the best moved away from the probe
+                let cleared = match rest {
+                    Side::Sell => px > price,
+                    Side::Buy => px < price,
+                };
+                if px == price || (self.all && cleared) {
+                    let cl = cx.submit(OrderSpec::limit(rest, price, qty).post_only());
+                    self.orders.add(cl, rest, price, qty);
+                    self.rec.borrow_mut().refilled += qty;
+                }
+            }
+        }
+    }
+    fn on_report(&mut self, _cx: &mut Ctx, r: &ExecReport) {
+        self.orders.report(&r.r);
     }
 }
 
@@ -620,9 +719,11 @@ impl Agent for Probe {
             }
             P_REC => {
                 let m = mid(cx);
+                let sh = self.shift(cx.now());
                 let more = {
                     let mut r = self.rec.borrow_mut();
-                    r.mids.push(m);
+                    r.mids.push(m.map(|x| x + sh));
+                    r.shift.push(sh);
                     r.mids.len() < self.p.record_n
                 };
                 if more {
@@ -630,6 +731,7 @@ impl Agent for Probe {
                 }
             }
             _ => {
+                self.flush(cx.now());
                 let (executed, size) = {
                     let r = self.rec.borrow();
                     (r.executed, r.size)
@@ -654,12 +756,24 @@ impl Agent for Probe {
         }
     }
     fn on_report(&mut self, cx: &mut Ctx, r: &ExecReport) {
-        let Some((_, price, qty)) = self.orders.report(&r.r) else { return };
-        let mut rec = self.rec.borrow_mut();
-        rec.executed += qty;
-        rec.notional += price as f64 * qty as f64;
-        if rec.executed >= rec.size && rec.end.is_none() {
-            rec.end = Some(cx.now());
+        let Some((side, price, qty)) = self.orders.report(&r.r) else { return };
+        let sh = self.shift(cx.now());
+        self.pending += qty;
+        if let Some(q) = &self.refill {
+            q.borrow_mut().push_back((side, price, qty));
+        }
+        let done = {
+            let mut rec = self.rec.borrow_mut();
+            rec.executed += qty;
+            rec.notional += (price as f64 + sh) * qty as f64;
+            let done = rec.executed >= rec.size && rec.end.is_none();
+            if done {
+                rec.end = Some(cx.now());
+            }
+            done
+        };
+        if done {
+            self.flush(cx.now());
         }
     }
 }
@@ -736,13 +850,25 @@ pub fn install(cfg: &AgentsConfig, sim: &mut mscl_kernel::Sim) -> Result<Install
             );
         }
     }
+    let mut refills = Vec::new();
     for p in &cfg.probes {
-        let a = Probe::new(p.clone());
+        let mut a = Probe::new(p.clone());
         out.probes.push(a.rec.clone());
+        if p.impact.as_ref().is_some_and(|o| o.refill) {
+            let q = Rc::new(RefCell::new(std::collections::VecDeque::new()));
+            a.refill = Some(q.clone());
+            let all = p.impact.as_ref().is_some_and(|o| o.refill_all);
+            refills.push(Refill { q, orders: Orders::default(), rec: a.rec.clone(), all });
+        }
         sim.add_agent(
             Box::new(a),
             AgentCfg { latency: LatencyProfile::builtin("colo_typical")?, sub: Subscription::Mbo },
         );
+    }
+    // the latent liquidity last, so that no other agent's stream depends on it (a dry probe with the same overlay
+    // configuration installs the same agents)
+    for r in refills {
+        sim.add_agent(Box::new(r), AgentCfg { latency: LatencyProfile::builtin("colo_typical")?, sub: Subscription::Mbo });
     }
     Ok(out)
 }

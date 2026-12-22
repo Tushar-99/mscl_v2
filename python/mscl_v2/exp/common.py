@@ -23,8 +23,19 @@ HALF_DAYS = {"2025-11-28": "early close 13:00 (day after Thanksgiving); 13:00–
 # Development stocks (experimental_protocol.md: 2 small-tick, 2 large-tick; EV-04)
 DEV = ["AMD", "MSFT", "INTC", "NVDA"]
 
+# Confirmation study (runs/confirm/PREREGISTRATION.md). Out-of-time days: era-C calendar, never in a development
+# fold (screen_days and the folds read ERAS only); models for them are fitted on the full era-C development days.
+OOT_DAYS = ["2025-12-16", "2025-12-17", "2025-12-18"]
+# Out-of-instrument set: the ingested instruments never used in development.
+OOI = ["AAPL", "ADBE", "AMZN", "AVGO", "CMCSA", "COST", "CSCO", "EA", "FB", "META", "GOOG", "MU", "NFLX", "PEP", "PFE",
+       "PYPL", "QCOM", "SBUX", "T", "TSLA", "VZ"]
+# Tickers that name a different security in the other era (Facebook: FB until June 2022, META after).
+EXCLUDED = {("FB", "C"), ("META", "A")}
+
 
 def era_of(date: str) -> str:
+    if date in OOT_DAYS:
+        return "C"
     for e, days in ERAS.items():
         if date in days:
             return e

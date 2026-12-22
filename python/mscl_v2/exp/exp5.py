@@ -15,6 +15,10 @@ The simulator for a held-out day d of stock-era (S, E) is the one Stage 7 select
 A second arm, `bg`, runs the background alone (m3qdrx, unscaled, no agents; 8 seeds) on the same entries: Stage 7
 found it better on Tier A order-flow metrics (51 vs 38 / 64), so the comparison shows what the agents do to fills.
 
+Stage 8 increment 8 (M7 rerun): the environment overrides the selection. EXP5_SELECTION = a JSON file
+{"SYM/ERA": {"experiment", "model", "bounds", "tag"}} (stock-eras not in it keep the Stage 7 choice); EXP5_BG_MODEL =
+the params model of the `bg` arm (default m3qdrx).
+
     python -m mscl_v2.exp.exp5 prep SYM DATE ARM OUT_DIR     writes OUT_DIR/params.json, agents.json, config.json
     python -m mscl_v2.exp.exp5 tasks OUT.txt [--mb-per-shard 12]
     python -m mscl_v2.exp.exp5 analyze RAW_DIR OUT_JSON
@@ -37,20 +41,32 @@ ERAS = {
 }
 HALF_DAYS = {"2025-11-28"}
 DEV = ["AMD", "MSFT", "INTC", "NVDA"]
+# Confirmation study (runs/confirm/PREREGISTRATION.md §4, secondary): the out-of-time days, simulated with the era-C
+# configuration. EXP5_DAYS=oot selects them; EXP5_OOT_FOLD = which era-C agent fold to use (neither contains them).
+OOT_DAYS = ["2025-12-16", "2025-12-17", "2025-12-18"]
 
 
 def era_of(date: str) -> str:
+    if date in OOT_DAYS:
+        return "C"
     return next(e for e, d in ERAS.items() if date in d)
 
 
 def selected(sym: str, era: str) -> dict:
-    """The Stage 7 selection (reports/stage7_increment10.md §2)."""
+    """The Stage 7 selection (reports/stage7_increment10.md §2), or the stock-era's entry of EXP5_SELECTION."""
+    sel = os.environ.get("EXP5_SELECTION")
+    if sel:
+        override = json.loads(Path(sel).read_text()).get(f"{sym}/{era}")
+        if override:
+            return override
     if era == "A" or sym == "MSFT":
         return {"experiment": 13, "model": "m3qdrx", "bounds": "wide", "tag": "_m3qdrx_wide"}
     return {"experiment": 12, "model": "m3qdr", "bounds": "default", "tag": ""}
 
 
 def held_out_fold(era: str, date: str) -> int:
+    if date in OOT_DAYS:
+        return int(os.environ["EXP5_OOT_FOLD"])
     days = [d for d in ERAS[era] if d not in HALF_DAYS]
     f0 = days[0::2]
     # fold k calibrates on its own half and tests on the other: a day of days[0::2] is held out by fold 1
@@ -61,9 +77,10 @@ def prep(sym: str, date: str, arm: str, out: Path) -> dict:
     era = era_of(date)
     out.mkdir(parents=True, exist_ok=True)
     if arm == "bg":
-        p = DATA / "flow" / "params" / "m3qdrx" / sym / f"loo_{date}.json"
+        bg_model = os.environ.get("EXP5_BG_MODEL", "m3qdrx")
+        p = DATA / "flow" / "params" / bg_model / sym / f"loo_{date}.json"
         (out / "params.json").write_text(p.read_text())
-        cfg = {"arm": arm, "symbol": sym, "date": date, "era": era, "model": "m3qdrx", "params": str(p),
+        cfg = {"arm": arm, "symbol": sym, "date": date, "era": era, "model": bg_model, "params": str(p),
                "agents": None, "scale": None}
         (out / "config.json").write_text(json.dumps(cfg, indent=1))
         return cfg
@@ -77,7 +94,10 @@ def prep(sym: str, date: str, arm: str, out: Path) -> dict:
     fold = held_out_fold(era, date)
     cal_dir = ab.out_dir(sym, era, fold, "labc")
     c = json.loads((cal_dir / "calibration.json").read_text())
-    assert date in c["test_days"] and date not in c["calibration_days"], (date, cal_dir)
+    if date in OOT_DAYS:
+        assert date not in c["test_days"] and date not in c["calibration_days"], (date, cal_dir)
+    else:
+        assert date in c["test_days"] and date not in c["calibration_days"], (date, cal_dir)
     v = np.exp(ab._clip(np.array(c["x"])))
     p = json.loads(ab.params_path(sel["model"], sym, date).read_text())
     p["scale"] = [float(v[0]), float(v[1])]
@@ -105,6 +125,8 @@ def _close(x, y, rel: float = 1e-9) -> bool:
 
 
 def stock_days() -> list[tuple[str, str]]:
+    if os.environ.get("EXP5_DAYS") == "oot":
+        return [(s, d) for d in OOT_DAYS for s in DEV]
     return [(s, d) for e in ("A", "C") for d in ERAS[e] if d not in HALF_DAYS for s in DEV]
 
 

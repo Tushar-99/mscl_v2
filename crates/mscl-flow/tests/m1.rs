@@ -101,6 +101,10 @@ fn params() -> M1Params {
         burst: None,
         level_age: None,
         mkt_queue: None,
+        mkt_take: None,
+        pop_slide: false,
+        wide: None,
+        anchor: None,
     }
 }
 
@@ -1273,4 +1277,55 @@ fn m1_16_hit_queue_market_orders() {
     assert!((3.0..5.3).contains(&gain), "gain {gain}");
     let r3 = free_run(boost, 73, Who::Nobody, 1800);
     assert_eq!((r3.stats.children_thinned, r3.stats.events), (r2.stats.children_thinned, r2.stats.events), "deterministic");
+}
+
+/// M1-17 (M7, market-order size by the queue hit): validation; templates that take the whole queue clear the opposite
+/// best exactly (visible executed = displayed queue before, one level) on every market order; a template of half the
+/// queue above 200 shares executes round(q / 2) there and the whole queue below; deterministic.
+#[test]
+fn m1_17_market_order_size_by_queue_hit() {
+    let p = params();
+    let take = |e: Vec<u64>, cells: Vec<Vec<[f64; 3]>>| Some(MktTake { edges: e, tpl: [cells.clone(), cells] });
+    let mut bad = p.clone();
+    bad.mkt_take = take(vec![200], vec![vec![[1.0, 1.0, 0.0]]]);
+    assert!(bad.validate().is_err(), "one template list per bin");
+    bad.mkt_take = take(vec![200], vec![vec![[1.0, 1.0, 0.0]], vec![]]);
+    assert!(bad.validate().is_err(), "non-empty lists");
+    bad.mkt_take = take(vec![0], vec![vec![[1.0, 1.0, 0.0]]; 2]);
+    assert!(bad.validate().is_err(), "positive edges");
+    bad.mkt_take = take(vec![200], vec![vec![[-0.5, 1.0, 0.0]]; 2]);
+    assert!(bad.validate().is_err(), "non-negative templates");
+    // (queue before, visible executed, levels) of every market order against a non-empty opposite side
+    let hits = |r: &Run| -> Vec<(Qty, Qty, u32)> {
+        r.obs
+            .sink
+            .flow
+            .iter()
+            .filter(|x| x.kind == MKT && x.side != 0)
+            .map(|x| (if x.side > 0 { x.st.qa } else { x.st.qb }, x.vis_qty, x.levels))
+            .filter(|h| h.0 > 0)
+            .collect()
+    };
+    let mut all = p.clone();
+    all.mkt_take = take(vec![200], vec![vec![[1.0, 1.0, 0.0]]; 2]);
+    all.validate().unwrap();
+    let r1 = free_run(all, 79, Who::Nobody, 1800);
+    assert_eq!(r1.obs.counts.anomalies, 0);
+    let h1 = hits(&r1);
+    assert!(h1.len() > 200, "{} market orders", h1.len());
+    assert!(h1.iter().all(|&(q, x, l)| x == q && l == 1), "take-all clears exactly the displayed queue");
+    let mut half = p.clone();
+    half.mkt_take = take(vec![200], vec![vec![[1.0, 1.0, 0.0]], vec![[0.5, 1.0, 0.0]]]);
+    half.validate().unwrap();
+    let r2 = free_run(half.clone(), 79, Who::Nobody, 1800);
+    let h2 = hits(&r2);
+    let thick: Vec<_> = h2.iter().filter(|h| h.0 >= 200).collect();
+    assert!(thick.len() > 50, "{} thick hits", thick.len());
+    assert!(thick.iter().all(|&&(q, x, _)| x == (q as f64 * 0.5).round() as Qty), "half the queue above 200");
+    assert!(h2.iter().filter(|h| h.0 < 200).all(|&(q, x, _)| x == q), "whole queue below 200");
+    let r3 = free_run(half, 79, Who::Nobody, 1800);
+    assert_eq!(hits(&r3), h2, "deterministic");
+    let plain = free_run(p, 79, Who::Nobody, 1800);
+    let hp = hits(&plain);
+    eprintln!("m1_17: market orders plain {}, take-all {}, half {}", hp.len(), h1.len(), h2.len());
 }

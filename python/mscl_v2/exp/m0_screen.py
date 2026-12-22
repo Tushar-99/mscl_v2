@@ -26,7 +26,7 @@ from ..bench import metrics as M
 from ..bench import r2r
 from ..bench.tables import load_unit
 from ..calib import m0
-from .common import DATA, DEV, ERAS, era_of, load_pickle, real_stem, save_pickle
+from .common import DATA, DEV, ERAS, EXCLUDED, era_of, load_pickle, real_stem, save_pickle
 
 SEEDS = [1, 2]
 EDGE_COLS = ["kind", "side", "off", "level", "qa", "qb"]
@@ -50,6 +50,8 @@ def sim_stats_path(sym: str, date: str, seed: int) -> Path:
 
 
 def days_with_tables(sym: str, era: str) -> list[str]:
+    if (sym, era) in EXCLUDED:
+        return []
     return [d for d in ERAS[era] if Path(f"{real_stem(sym, d)}.flow.json").exists()]
 
 

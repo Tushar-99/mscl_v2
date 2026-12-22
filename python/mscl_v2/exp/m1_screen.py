@@ -34,12 +34,14 @@ from ..bench import metrics as M
 from ..bench import r2r
 from ..bench.tables import load_unit
 from ..calib import hawkes, m1
-from .common import DATA, DEV, ERAS, HALF_DAYS, era_of, load_pickle, real_stem, save_pickle
+from .common import DATA, DEV, ERAS, EXCLUDED, HALF_DAYS, era_of, load_pickle, real_stem, save_pickle
 from .m0_screen import SEEDS, edges_path
 from .m0_screen import params_path as m0_params_path
 
 MODELS = ("m0", "m1", "m2", "m3", "m2q", "m3q", "m2qd", "m3qd", "m3qr", "m3qdr", "abm_m3qdr", "abm_la", "abm_lab", "abm_labc",
-          "abm_labcd", "abm_m3qdr_m3qdrx_wide", "abm_labc_m3qdrx_wide")
+          "abm_labcd", "abm_m3qdr_m3qdrx_wide", "abm_labc_m3qdrx_wide",
+          # Stage 8 increment 8, Experiment 15: the selected configurations with the M7 market-order sizes
+          "abm_m3qdr_m3qdrxt_wide", "abm_labc_m3qdrxt_wide", "abm_m3qdr_m3qdrt", "abm_labc_m3qdrt")
 B_LL = 2000
 
 
@@ -82,6 +84,8 @@ def sim_stats_path(model: str, sym: str, date: str, seed: int) -> Path:
 
 
 def days_with_tables(sym: str, era: str) -> list[str]:
+    if (sym, era) in EXCLUDED:
+        return []
     return [d for d in screen_days(era) if Path(f"{real_stem(sym, d)}.flow.json").exists()]
 
 

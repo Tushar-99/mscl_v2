@@ -377,6 +377,167 @@ pub struct M1Params {
     /// M6: market-order intensity by the size of the queue it would hit (EV-25). Absent = none.
     #[serde(default)]
     pub mkt_queue: Option<MktQueue>,
+    /// M7: market-order size by the size of the queue it hits (EV-26). Absent = sizes from `mkt_size` and
+    /// `mkt_walk` (or `mkt_templates`).
+    #[serde(default)]
+    pub mkt_take: Option<MktTake>,
+    /// Population window that slides with wide spreads (EV-27). An add belongs to the population (and can excite) when
+    /// it is placed 1 … `max_dist` ticks from the opposite best. Placement itself is relative to the same-side best, so
+    /// beyond the offset support (spread > 1 − off_lo, where no offset is truncated any more) a fixed window drops
+    /// orders at the best once the spread passes `max_dist`: excitation stops and the book cannot refill. With this
+    /// flag the window is `max_dist` + max(0, spread − (1 − off_lo)). Narrower spreads: unchanged. Absent = fixed.
+    #[serde(default)]
+    pub pop_slide: bool,
+    /// Placement at spreads beyond the offset support (EV-28). Absent = the base law at every spread.
+    #[serde(default)]
+    pub wide: Option<WideLaw>,
+    /// Market-order intensity by the displacement of the mid from its past averages (EV-29). Absent = none.
+    #[serde(default)]
+    pub anchor: Option<Anchor>,
+    /// Live twin (`reports/live_twin.md`, step 5): a market order of an agent (a strategy placed in the simulator)
+    /// draws no market-order children; its limit-order children (the book's replenishment) are kept. The model's
+    /// market-order self-excitation reproduces the persistence of the real trade-sign series, which comes mostly from
+    /// traders splitting their own large orders [toth2015why]; a strategy schedules its own continuation, so its
+    /// trades must not also draw the background's. The random draws are the same either way (the children are
+    /// drawn and dropped). False = every public market order is a full parent (the paper's model).
+    #[serde(default)]
+    pub agent_mkt_no_mkt_kids: bool,
+    /// Live twin, stronger form: no event of an agent (its adds, cancels and market orders, and those of the latent
+    /// liquidity behind it) is an excitation parent at all; the background then sees the same sequence of parents as in
+    /// a run without the agent, apart from what the book itself does. The strategy reaches the background only through
+    /// the book. False = every public event is a parent (the paper's model).
+    #[serde(default)]
+    pub agent_no_parents: bool,
+}
+
+/// Memory of past prices in the market-order flow (EV-29). For each time scale `tau[k]` (s), x = mid − its exponential
+/// average (ticks; the average starts at the first mid). The whole intensity of a market order (baseline and
+/// excitation) is multiplied by Π_k `mult[k][b]`, b the bin of x: with n = `edges[k].len()`, b = n + 1 + #{e < x} for
+/// x ≥ 0 and n − #{e < −x} for x < 0 (2n + 2 bins); a sell uses the mirrored bin. Estimated from real days only; the
+/// excited part is simulated by thinning, as `MktQueue`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Anchor {
+    pub tau: Vec<f64>,
+    pub edges: Vec<Vec<f64>>,
+    pub mult: Vec<Vec<f64>>,
+}
+
+impl Anchor {
+    pub fn bin(&self, k: usize, x: f64) -> usize {
+        let e = &self.edges[k];
+        if x >= 0.0 {
+            e.len() + 1 + e.partition_point(|q| *q < x)
+        } else {
+            e.len() - e.partition_point(|q| *q < -x)
+        }
+    }
+
+    /// Multipliers [buy, sell] at displacements x.
+    pub fn at(&self, x: &[f64]) -> [f64; 2] {
+        let mut m = [1.0; 2];
+        for (k, x) in x.iter().enumerate() {
+            let (b, n) = (self.bin(k, *x), self.mult[k].len());
+            m[0] *= self.mult[k][b];
+            m[1] *= self.mult[k][n - 1 - b];
+        }
+        m
+    }
+
+    pub fn max(&self) -> f64 {
+        self.mult.iter().map(|m| m.iter().cloned().fold(1.0, f64::max)).product()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let n = self.tau.len();
+        if n == 0 || self.edges.len() != n || self.mult.len() != n || self.tau.iter().any(|t| !(t.is_finite() && *t > 0.0)) {
+            return Err("m1: anchor needs one edge and one multiplier vector per positive time scale".into());
+        }
+        for (e, m) in self.edges.iter().zip(&self.mult) {
+            if e.iter().any(|x| !(x.is_finite() && *x > 0.0)) || e.windows(2).any(|w| w[0] >= w[1]) {
+                return Err("m1: anchor.edges must be positive and strictly ascending".into());
+            }
+            check_rates("anchor.mult", m, 2 * e.len() + 2)?;
+            if m.iter().any(|x| *x <= 0.0) {
+                return Err("m1: anchor multipliers must be positive".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Placement of adds at a spread s > cap = 1 − `off_lo` (EV-28). The base offset law ends at `off_lo`, so above cap
+/// nothing depends on the spread and it diffuses. Real inside-spread adds are more frequent at wider spreads, and part
+/// of them improve the best by a fraction of the spread. Per side [bid, ask]: the odds of an inside add are the base
+/// odds × (s/cap)^`beta`, and with probability `stretch` an inside offset δ < 0 becomes δ·s/cap (rounded, never
+/// crossing); otherwise it keeps its ticks. Spreads ≤ cap: unchanged.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WideLaw {
+    pub stretch: [f64; 2],
+    pub beta: [f64; 2],
+}
+
+/// Reweight a uniform u so that the first `inn` of the mass `tot` has its odds multiplied by `g`.
+fn tilt(u: f64, inn: f64, tot: f64, g: f64) -> f64 {
+    let (a, b) = (inn * g, tot - inn);
+    if inn <= 0.0 || b <= 0.0 || a + b <= 0.0 {
+        return u;
+    }
+    let x = u * (a + b);
+    let m = if x < a { x / g } else { inn + (x - a) };
+    (m / tot).min(1.0 - f64::EPSILON)
+}
+
+/// Inside offset `d` < 0 drawn from the law at spread `cap`, stretched to a spread `s` > `cap`; else `d`.
+fn stretch(d: i32, s: i64, cap: i64) -> i32 {
+    if d >= 0 || s <= cap {
+        return d;
+    }
+    let x = (-(d as i64) * s + cap / 2) / cap;
+    -(x.min(s - 1)) as i32
+}
+
+/// Population test of an add at `d` ticks from the opposite best, the spread before it being `spread` ticks.
+fn in_population(d: i64, spread: Option<i64>, p: &M1Params) -> bool {
+    in_window(d, spread, p.max_dist as i64, 1 - p.off_lo as i64, p.pop_slide)
+}
+
+/// 1 ≤ d ≤ `max`, the upper end moved out by the part of the spread beyond `cap` if `on`.
+fn in_window(d: i64, spread: Option<i64>, max: i64, cap: i64, on: bool) -> bool {
+    let slide = if on { spread.map_or(0, |s| (s - cap).max(0)) } else { 0 };
+    d >= 1 && d <= max + slide
+}
+
+/// M7 (Stage 8 increment 8, EV-26): the size of a market order by the displayed queue it hits ("take what is left").
+/// `tpl[side][b]` (side 0 buy, 1 sell) holds real aggressor groups [r, levels, hidden] that hit a displayed queue of
+/// bin b at the opposite best (bins as `MktQueue`: [0, e₁), [e₁, e₂), …, [e_last, ∞) shares), r = visible executed /
+/// that queue. A draw becomes an IOC order of size round(r · current queue) + hidden (hidden only when levels = 0),
+/// limited to levels − 1 ticks through the opposite best, as the M2 templates. Real market orders take a larger share
+/// of a thinner queue and clear thin and mid-sized levels far more often than sizes drawn regardless of the queue
+/// (EV-25, EV-26). Takes precedence over `mkt_templates`; the random draws used are the same, so the arrival stream
+/// is unchanged.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MktTake {
+    pub edges: Vec<u64>,
+    pub tpl: [Vec<Vec<[f64; 3]>>; 2],
+}
+
+impl MktTake {
+    /// Bin of a displayed queue q (the number of edges ≤ q).
+    pub fn bin(&self, q: Qty) -> usize {
+        self.edges.partition_point(|e| *e <= q)
+    }
+}
+
+/// Size and walk of a market order from a template cell [r, levels, hidden] against a displayed queue `qo`: size
+/// round(r · qo) + hidden (hidden only when levels = 0), at least 1; limit levels − 1 ticks through the best.
+fn from_template(cell: &[[f64; 3]], qo: Qty, u: f64) -> (Qty, i64) {
+    let tpl = cell[((u * cell.len() as f64) as usize).min(cell.len() - 1)];
+    let (r, lev, hid) = (tpl[0], tpl[1] as i64, tpl[2] as u64);
+    let q = if lev == 0 { hid } else { (r * qo as f64).round() as u64 + hid };
+    (q.max(1), (lev - 1).max(0))
 }
 
 /// M6 (Stage 7 increment 9, EV-25): the whole intensity of a market order (baseline and excitation) is multiplied by
@@ -470,6 +631,14 @@ impl M1Params {
             check_rates("season.hadd", &self.season.hadd[s], sn)?;
             check_probs("off_probs", &self.off_probs[s])?;
             check_rates("hidden.rate", &self.hidden.rate[s..s + 1], 1)?;
+        }
+        if let Some(w) = &self.wide {
+            if w.stretch.iter().any(|x| !(0.0..=1.0).contains(x)) || w.beta.iter().any(|x| !x.is_finite()) {
+                return Err("m1: wide needs stretch in [0, 1] and finite beta".into());
+            }
+            if self.level_age.is_some() {
+                return Err("m1: wide and level_age cannot be combined".into());
+            }
         }
         if self.off_lo > 0 {
             return Err("m1: off_lo must be ≤ 0".into());
@@ -590,6 +759,9 @@ impl M1Params {
                 }
             }
         }
+        if let Some(a) = &self.anchor {
+            a.validate()?;
+        }
         if let Some(mq) = &self.mkt_queue {
             if mq.edges.is_empty() || mq.edges.windows(2).any(|w| w[0] >= w[1]) || mq.edges[0] == 0 {
                 return Err("m1: mkt_queue.edges must be non-empty, positive and strictly ascending".into());
@@ -662,6 +834,19 @@ impl M1Params {
                 }
                 if side.iter().flatten().any(|t| !(t[0].is_finite() && t[0] >= 0.0 && t[1] >= 0.0 && t[2] >= 0.0)) {
                     return Err("m1: mkt_templates must be finite and non-negative".into());
+                }
+            }
+        }
+        if let Some(mt) = &self.mkt_take {
+            if mt.edges.is_empty() || mt.edges.windows(2).any(|w| w[0] >= w[1]) || mt.edges[0] == 0 {
+                return Err("m1: mkt_take.edges must be non-empty, positive and strictly ascending".into());
+            }
+            for side in &mt.tpl {
+                if side.len() != mt.edges.len() + 1 || side.iter().any(|c| c.is_empty()) {
+                    return Err("m1: mkt_take needs one non-empty template list per queue bin and side".into());
+                }
+                if side.iter().flatten().any(|t| !(t.iter().all(|x| x.is_finite() && *x >= 0.0))) {
+                    return Err("m1: mkt_take templates must be finite and non-negative".into());
                 }
             }
         }
@@ -848,6 +1033,8 @@ pub struct M1 {
     cell_now: usize,
     /// M6: hit-queue multipliers [MKT buy, MKT sell] in the current state (set by `total`).
     mq_now: [f64; 2],
+    /// EV-29: exponential averages of the mid (ticks), the last mid and its time.
+    anc: Option<(Vec<f64>, f64, TsNs)>,
     n_par: u64,
     n_kid: u64,
     kid_heap: BinaryHeap<Reverse<(TsNs, u64, u8)>>,
@@ -919,7 +1106,11 @@ impl M1 {
                         (Some(mq), 2 | 3) => mq.max(k - 2),
                         _ => 1.0,
                     };
-                    r * m
+                    let a = match (&p.anchor, k) {
+                        (Some(a), 2 | 3) => a.max(),
+                        _ => 1.0,
+                    };
+                    r * m * a
                 })
                 .collect()
         });
@@ -982,6 +1173,7 @@ impl M1 {
             rho_max,
             cell_now: 0,
             mq_now: [1.0; 2],
+            anc: None,
             n_par: 0,
             n_kid: 0,
             kid_heap: BinaryHeap::new(),
@@ -1154,6 +1346,33 @@ impl M1 {
             self.mq_now = [mq.at(0, q(Side::Sell, ask)), mq.at(1, q(Side::Buy, bid))];
             self.w[2] *= self.mq_now[0];
             self.w[3] *= self.mq_now[1];
+        }
+        if let Some(a) = &self.p.anchor {
+            let mid = match (bid, ask) {
+                (Some(b), Some(o)) => Some((b + o) as f64 * 0.5 / self.tick(b) as f64),
+                _ => self.anc.as_ref().map(|x| x.1),
+            };
+            let mut m = [1.0; 2];
+            if let Some(mid) = mid {
+                let (avg, last, t0) = self.anc.get_or_insert_with(|| (vec![mid; a.tau.len()], mid, t));
+                let dt = (t - *t0) as f64 * 1e-9;
+                if dt > 0.0 {
+                    for (x, tau) in avg.iter_mut().zip(&a.tau) {
+                        *x += (*last - *x) * (1.0 - libm::exp(-dt / tau));
+                    }
+                    *t0 = t;
+                }
+                *last = mid;
+                let x: Vec<f64> = avg.iter().map(|y| mid - y).collect();
+                m = a.at(&x);
+            }
+            if self.p.mkt_queue.is_none() {
+                self.mq_now = [1.0; 2];
+            }
+            for i in 0..2 {
+                self.mq_now[i] *= m[i];
+                self.w[2 + i] *= m[i];
+            }
         }
         if self.p.level_age.is_some() {
             self.level_age(t, v);
@@ -1521,7 +1740,19 @@ impl M1 {
                 };
                 let n = cum.len();
                 let jz = (-lo) as usize;
-                let drawn = if g == 1.0 || own_disp.is_none() || jz < j0 || jz >= n {
+                // EV-28: (stretch probability, inside-odds factor, spread) at spreads beyond the offset support
+                let wide = match (&self.p.wide, own_disp, opp) {
+                    (Some(wl), Some(od), Some(o)) => {
+                        let s = (if side == Side::Buy { o - od } else { od - o }) / tk;
+                        let cap = 1 - lo as i64;
+                        (s > cap).then(|| (wl.stretch[k], libm::pow(s as f64 / cap as f64, wl.beta[k]), s))
+                    }
+                    _ => None,
+                };
+                let drawn = if let (Some((_, f, _)), true) = (wide, jz > 0 && jz < n) {
+                    // no offset is truncated here (j0 = 0); the level-age factor g does not apply
+                    sample_range(cum, 0, n - 1, tilt(u01(b[1]), cum[jz - 1], cum[n - 1], f))
+                } else if g == 1.0 || own_disp.is_none() || jz < j0 || jz >= n {
                     sample_range(cum, j0, n - 1, u01(b[1]))
                 } else {
                     // M4: offset 0 weighted by g
@@ -1540,7 +1771,12 @@ impl M1 {
                     self.stats.borrow_mut().trunc_empty += 1;
                     return;
                 };
-                let d = lo + j as i32;
+                let mut d = lo + j as i32;
+                if let (Some((w, _, s)), true) = (wide, d < 0) {
+                    if u01(b[3]) < w {
+                        d = stretch(d, s, 1 - lo as i64);
+                    }
+                }
                 let price = match side {
                     Side::Buy => ob - d as i64 * tk,
                     Side::Sell => ob + d as i64 * tk,
@@ -1569,6 +1805,12 @@ impl M1 {
                     return;
                 };
                 let (qty, kk) = match (&self.p.mkt_templates, own_disp) {
+                    _ if self.p.mkt_take.is_some() => {
+                        // M7: a real group that hit a queue of the same size bin, scaled to the current queue
+                        let mt = self.p.mkt_take.as_ref().unwrap();
+                        let qo = v.book.level(side.opposite(), o).map_or(0, |l| l.disp);
+                        from_template(&mt.tpl[k][mt.bin(qo)], qo, u01(b[1]))
+                    }
                     (Some(mt), Some(od)) => {
                         // M2: a real group of the same mark state, scaled to the current opposite queue
                         let s = match side {
@@ -1578,11 +1820,7 @@ impl M1 {
                         let qo = v.book.level(side.opposite(), o).map_or(0, |l| l.disp);
                         let z = spread_bin(Some(s), &self.p.spread_edges) * (self.p.queue_edges.len() + 1)
                             + self.p.queue_edges.partition_point(|e| *e <= qo);
-                        let cell = &mt[k][z];
-                        let tpl = cell[((u01(b[1]) * cell.len() as f64) as usize).min(cell.len() - 1)];
-                        let (r, lev, hid) = (tpl[0], tpl[1] as i64, tpl[2] as u64);
-                        let q = if lev == 0 { hid } else { (r * qo as f64).round() as u64 + hid };
-                        (q.max(1), (lev - 1).max(0))
+                        from_template(&mt[k][z], qo, u01(b[1]))
                     }
                     _ => (
                         self.p.mkt_size.values[sample(&self.mkt_size_cum, u01(b[1]))],
@@ -1738,8 +1976,7 @@ impl M1 {
                     }) as i32
                 });
                 let pop = opp.is_some_and(|o| {
-                    let d = (o - price).abs() / t;
-                    d >= 1 && d as usize <= self.p.max_dist
+                    in_population((o - price).abs() / t, own.map(|b| (o - b).abs() / t), &self.p)
                 });
                 let repl = self.last_del == Some((ts, side));
                 mirror.apply(m);
@@ -1789,6 +2026,11 @@ impl M1 {
 
     /// M3: a public feed event of parent type `par` at time t draws its children (branching representation).
     fn spawn(&mut self, par: usize, t: TsNs) {
+        self.spawn_k(par, t, false)
+    }
+
+    /// `spawn`; with `no_mkt` the market-order children (types 2, 3) are drawn and dropped.
+    fn spawn_k(&mut self, par: usize, t: TsNs, no_mkt: bool) {
         let Some(h) = &self.p.hawkes else { return };
         let cum = &self.hk_cum[par];
         let a = *cum.last().unwrap_or(&0.0);
@@ -1813,7 +2055,9 @@ impl M1 {
             let (c, m) = (j / nm, j % nm);
             let delay = -libm::log(u01(b[1])) / h.decays[m];
             if let Some(tf) = after(t, delay) {
-                self.kid_heap.push(Reverse((tf.max(t + 1), self.n_kid, c as u8)));
+                if !(no_mkt && c >= 2) {
+                    self.kid_heap.push(Reverse((tf.max(t + 1), self.n_kid, c as u8)));
+                }
             }
             self.n_kid += 1;
         }
@@ -2108,10 +2352,10 @@ impl Background for M1 {
                 self.kid_heap.pop();
                 let b = self.kmarks.block(cid);
                 let ci = c as usize;
-                let mq = self.p.mkt_queue.as_ref().filter(|_| ci >= 2);
-                if let Some(h) = self.p.hawkes.as_ref().filter(|h| !h.rho.is_empty() || mq.is_some()) {
+                let mq = (self.p.mkt_queue.is_some() || self.p.anchor.is_some()) && ci >= 2;
+                if let Some(h) = self.p.hawkes.as_ref().filter(|h| !h.rho.is_empty() || mq) {
                     let r = if h.rho.is_empty() { 1.0 } else { h.rho[ci][self.cell_now] };
-                    let m = mq.map_or(1.0, |_| self.mq_now[ci - 2]);
+                    let m = if mq { self.mq_now[ci - 2] } else { 1.0 };
                     let acc = r * m / self.rho_max[ci];
                     if u01(self.kmarks.block(cid | (1 << 62))[0]) >= acc {
                         self.stats.borrow_mut().children_thinned += 1;
@@ -2178,6 +2422,21 @@ impl Background for M1 {
                 m.as_ref().map_or((None, None), |b| (b.best(Side::Buy).map(|x| x.0), b.best(Side::Sell).map(|x| x.0)))
             };
             let q0 = quotes(&self.mirror);
+            // live twin: ids of agent orders accepted in this batch (their adds are no parents)
+            let agent_ids: rustc_hash::FxHashSet<OrderId> = if self.p.agent_no_parents {
+                evs.iter()
+                    .filter_map(|e| match e.ev {
+                        Event::Ack { id, owner } | Event::ReplaceAck { new_id: id, owner, .. }
+                            if owner != BACKGROUND_OWNER =>
+                        {
+                            Some(id)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                Default::default()
+            };
             for e in evs {
                 let Some(m) = mbo_of(&e.ev) else { continue };
                 match m {
@@ -2200,9 +2459,11 @@ impl Background for M1 {
                         // population: placed 1 … max_dist ticks from the opposite best before the add (as the observer)
                         let mirror = self.mirror.as_ref().expect("feed mirror");
                         let pop = mirror.best(side.opposite()).is_some_and(|(o, _)| {
-                            let d = (o - price).abs() / self.profile.tick_at(price.max(1));
-                            d >= 1 && d as usize <= self.p.max_dist
+                            let t = self.profile.tick_at(price.max(1));
+                            let s = mirror.best(side).map(|(b, _)| (o - b).abs() / t);
+                            in_population((o - price).abs() / t, s, &self.p)
                         });
+                        let pop = pop && !agent_ids.contains(&id);
                         self.vis_pop.insert(id, pop);
                         if pop && !self.quiet.remove(&id) {
                             self.spawn(side.idx(), e.ts);
@@ -2265,7 +2526,13 @@ impl Background for M1 {
             }
             if let Some((t, p)) = mkt {
                 if !quiet_batch {
-                    self.spawn(p, t);
+                    // live twin: an agent's market order (its aggressor fill has a non-background owner)
+                    let agent_aggr = evs.iter().any(|e| {
+                        matches!(e.ev, Event::Fill { owner, liq: Liquidity::Remove, .. } if owner != BACKGROUND_OWNER)
+                    });
+                    if !(self.p.agent_no_parents && agent_aggr) {
+                        self.spawn_k(p, t, self.p.agent_mkt_no_mkt_kids && agent_aggr);
+                    }
                 }
             }
             // EV-19: a batch that cleared one side's best level and left a gap of ≥ 2 ticks: a market order's
@@ -2305,5 +2572,67 @@ impl Background for M1 {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod pop_tests {
+    use super::*;
+
+    /// EV-27: the window is unchanged up to the offset support and keeps orders near the own best inside beyond it.
+    #[test]
+    fn stretch_scales_inside_offsets_only_beyond_the_support() {
+        for d in -49..=200 {
+            for s in 1..=50 {
+                assert_eq!(super::stretch(d, s, 50), d);
+            }
+        }
+        for s in 51..5000i64 {
+            assert_eq!(super::stretch(0, s, 50), 0);
+            assert_eq!(super::stretch(7, s, 50), 7);
+            let mut last = 0;
+            for d in 1..=49 {
+                let x = -super::stretch(-d, s, 50) as i64;
+                assert!(x > last && x < s, "d {d} s {s} x {x}");
+                last = x;
+            }
+        }
+        assert_eq!(super::stretch(-25, 1000, 50), -500);
+    }
+
+    #[test]
+    fn anchor_bins_mirror() {
+        let a = super::Anchor { tau: vec![60.0], edges: vec![vec![1.0, 5.0]], mult: vec![vec![3.0, 2.0, 1.0, 0.9, 1.5, 2.5]] };
+        a.validate().unwrap();
+        let b: Vec<usize> = [-9.0, -2.0, -0.5, 0.0, 1.5, 7.0].iter().map(|x| a.bin(0, *x)).collect();
+        assert_eq!(b, vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(a.at(&[-9.0]), [3.0, 2.5]);
+        assert_eq!(a.at(&[9.0]), [2.5, 3.0]);
+        assert_eq!(a.max(), 3.0);
+    }
+
+    #[test]
+    fn tilt_multiplies_the_inside_odds() {
+        let (inn, g, n) = (0.2, 3.0, 200_000);
+        let hit = (0..n).filter(|i| super::tilt((*i as f64 + 0.5) / n as f64, inn, 1.0, g) < inn).count();
+        let want = inn * g / (inn * g + 1.0 - inn);
+        assert!((hit as f64 / n as f64 - want).abs() < 1e-4);
+        for u in [0.0, 0.3, 0.999] {
+            assert!((super::tilt(u, inn, 1.0, 1.0) - u).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn population_window_slides_only_beyond_the_offset_support() {
+        let inside = |d: i64, s: i64, max: i64, cap: i64, on: bool| in_window(d, Some(s), max, cap, on);
+        for s in 1..=1000 {
+            for d in [0, 1, 50, 199, 200, 201, s, s + 1] {
+                if s <= 50 {
+                    assert_eq!(inside(d, s, 200, 50, true), inside(d, s, 200, 50, false), "s {s} d {d}");
+                }
+            }
+            assert!(inside(s, s, 200, 50, true), "a join at spread {s} must be in the population");
+        }
+        assert!(!inside(201, 201, 200, 50, false), "the fixed window drops a join beyond 200 ticks");
     }
 }

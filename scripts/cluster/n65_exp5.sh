@@ -11,6 +11,9 @@
 # `runs/stage8_inc7/tasks.txt` (both arms, 8 seeds for every entry).
 # Increment 7 no-order control: BIN=bin/exp5_noorder RAW=runs/stage8_inc7/noorder EXTRA="--no-order --h 10 --h-deep 10",
 # TASKS = the bg lines of `runs/stage8_inc7/tasks.txt` (`runs/stage8_inc7/tasks_noorder.txt`).
+# Stage 8 increment 8 (M7 rerun): W=/wd/users/s24124/mscl_v2_m7 BIN=bin/exp5_m7 RAW=runs/stage8_inc8/raw
+# EXP5_SELECTION=runs/stage8_inc8/selection.json EXP5_BG_MODEL=m3qdrxt, TASKS=runs/stage8_inc8/tasks.txt (same layout as
+# increment 6; main arm 256 seeds for the sub-design).
 #SBATCH --job-name=mscl2-exp5
 #SBATCH --time=23:59:00
 #SBATCH --partition=day,lowpr
