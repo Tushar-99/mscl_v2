@@ -636,9 +636,6 @@ impl M1Params {
             if w.stretch.iter().any(|x| !(0.0..=1.0).contains(x)) || w.beta.iter().any(|x| !x.is_finite()) {
                 return Err("m1: wide needs stretch in [0, 1] and finite beta".into());
             }
-            if self.level_age.is_some() {
-                return Err("m1: wide and level_age cannot be combined".into());
-            }
         }
         if self.off_lo > 0 {
             return Err("m1: off_lo must be ≤ 0".into());
@@ -1377,7 +1374,8 @@ impl M1 {
         if self.p.level_age.is_some() {
             self.level_age(t, v);
             for side in [Side::Buy, Side::Sell] {
-                let g = self.join_mult(side, t);
+                // under the wide-spread law (EV-28) the level-age factor does not apply (as in the draw)
+                let g = if self.wide_on(side, v) { 1.0 } else { self.join_mult(side, t) };
                 if g != 1.0 {
                     let p0 = self.p_join(side, v);
                     self.w[side.idx()] *= 1.0 + p0 * (g - 1.0);
@@ -1489,6 +1487,19 @@ impl M1 {
             return 0;
         }
         observe::la_bin(t - self.lt0[side.idx()])
+    }
+
+    /// EV-28 in force for a side's ADD law: both bests displayed and the spread beyond the offset support.
+    fn wide_on(&self, side: Side, v: &BgView) -> bool {
+        if self.p.wide.is_none() {
+            return false;
+        }
+        let (Some(od), Some(o)) = (v.book.best_displayed(side), v.book.best_displayed(side.opposite())) else {
+            return false;
+        };
+        let tk = self.tick(od);
+        let s = (if side == Side::Buy { o - od } else { od - o }) / tk;
+        s > 1 - self.p.off_lo as i64
     }
 
     /// M4: the join multiplier g of a side at `t` (1 without level-age parameters or with the side empty).

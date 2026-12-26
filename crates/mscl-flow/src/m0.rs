@@ -151,6 +151,13 @@ pub(crate) fn sample(cum: &[f64], u: f64) -> usize {
 }
 
 impl M0 {
+    /// Replace the random streams (same roles as in `new`) before the first wake: a generator warmed once and
+    /// reseeded equals one built with these streams and warmed the same way (fork drivers; `M1::reseed`).
+    pub fn reseed(&mut self, arrivals: Stream, marks: Stream) {
+        assert!(self.k == 0, "reseed before the first wake");
+        (self.arrivals, self.marks) = (arrivals, marks);
+    }
+
     pub fn new(p: M0Params, arrivals: Stream, marks: Stream) -> Result<Self, String> {
         p.validate()?;
         let add_total = [p.add_rate[0].iter().sum(), p.add_rate[1].iter().sum()];

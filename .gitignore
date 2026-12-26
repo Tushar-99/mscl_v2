@@ -16,3 +16,13 @@ __pycache__/
 # compiled Python extension (maturin develop) and test caches
 *.so
 .pytest_cache/
+
+# model checkpoints (hundreds of MB each; kept on disk, locations in RESEARCH_HANDOVER.md §10.5)
+*.pt
+# bulk per-stock-day outputs of the ranking programme (summaries and eval files are kept)
+/runs/rank2/fresh/tfx/
+/runs/rank2/tfx/dev8/
+/runs/rank2/hyb/dev_out/
+/runs/rank2/hyb/dev8_out/
+/runs/rank2/hyb2/dev_out/
+/runs/**/logs/

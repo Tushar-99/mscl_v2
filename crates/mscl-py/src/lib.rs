@@ -11,6 +11,7 @@
 
 mod account;
 mod agent;
+mod ext;
 mod objects;
 
 use agent::{sub_str, BookView, Context, PyAgent};
@@ -193,6 +194,25 @@ pub struct Simulation {
     flow_stats: Vec<Box<dyn Fn() -> serde_json::Value>>,
     agents: Option<mscl_agents::Installed>,
     bbo: Option<Rc<RefCell<BboRecorder>>>,
+    /// One per flow background: reseeds it from a new run key (fork drivers, `reseed`).
+    reseeders: Vec<Box<dyn Fn(&mscl_kernel::rng::Key)>>,
+    /// External background (`add_external_background`), shared with the driver.
+    ext: Option<Rc<RefCell<ext::ExtShared>>>,
+}
+
+/// A background shared with the binding so that a forked copy can reseed it.
+struct SharedBg<T: mscl_kernel::Background>(Rc<RefCell<T>>);
+
+impl<T: mscl_kernel::Background> mscl_kernel::Background for SharedBg<T> {
+    fn next_wake(&mut self, now: TsNs, v: &mscl_kernel::BgView) -> Option<TsNs> {
+        self.0.borrow_mut().next_wake(now, v)
+    }
+    fn wake(&mut self, t: TsNs, v: &mscl_kernel::BgView, ids: &mut mscl_kernel::IdAlloc, out: &mut Vec<Inbound>) {
+        self.0.borrow_mut().wake(t, v, ids, out)
+    }
+    fn on_events(&mut self, evs: &[Envelope]) {
+        self.0.borrow_mut().on_events(evs)
+    }
 }
 
 impl Simulation {
@@ -248,6 +268,22 @@ impl Simulation {
             self.sim.set_recorder(Box::new(Fanout(recs)));
         }
         self.sim.start();
+        // a warm start records the public best quotes at the start time, so that a run forked after a warm pass
+        // (whose recorder never saw the warm phase) has the arrival quotes too; a no-op for a fresh run, whose
+        // recorder saw the same quotes during the warm phase
+        if let (Some(b), true) = (&self.bbo, self.warm) {
+            let book = self.sim.publisher().book();
+            let now = (book.best(Side::Buy), book.best(Side::Sell));
+            let mut b = b.borrow_mut();
+            if now != b.last || b.ts.is_empty() {
+                b.last = now;
+                b.ts.push(self.sim.now());
+                b.bid.push(now.0.map(|x| x.0));
+                b.ask.push(now.1.map(|x| x.0));
+                b.bid_qty.push(now.0.map_or(0, |x| x.1));
+                b.ask_qty.push(now.1.map_or(0, |x| x.1));
+            }
+        }
         self.take_err()
     }
 
@@ -399,6 +435,8 @@ impl Simulation {
             flow_stats: Vec::new(),
             agents: None,
             bbo: record_bbo.then(|| Rc::new(RefCell::new(BboRecorder::default()))),
+            reseeders: Vec::new(),
+            ext: None,
         })
     }
 
@@ -502,7 +540,12 @@ impl Simulation {
                 let g = M0::new(p, k.stream(streams::LA_ARRIVALS, c), k.stream(streams::LA_MARKS, 5 * c))
                     .map_err(value_err)?;
                 let s = g.stats.clone();
-                (Box::new(g), Box::new(move || serde_json::to_value(&*s.borrow()).unwrap()))
+                let g = Rc::new(RefCell::new(g));
+                let h = g.clone();
+                self.reseeders.push(Box::new(move |k| {
+                    h.borrow_mut().reseed(k.stream(streams::LA_ARRIVALS, c), k.stream(streams::LA_MARKS, 5 * c))
+                }));
+                (Box::new(SharedBg(g)), Box::new(move || serde_json::to_value(&*s.borrow()).unwrap()))
             }
             "m1" | "m2" | "m3" => {
                 let p: M1Params = serde_json::from_str(&text).map_err(value_err)?;
@@ -522,7 +565,13 @@ impl Simulation {
                     M1::new(p, self.profile.clone(), k.stream(streams::LA_ARRIVALS, c), m(0), m(1), m(2), [m(3), m(4)])
                         .map_err(value_err)?;
                 let s = g.stats.clone();
-                (Box::new(g), Box::new(move || serde_json::to_value(&*s.borrow()).unwrap()))
+                let g = Rc::new(RefCell::new(g));
+                let h = g.clone();
+                self.reseeders.push(Box::new(move |k| {
+                    let m = |j: u64| k.stream(streams::LA_MARKS, 5 * c + j);
+                    h.borrow_mut().reseed(k.stream(streams::LA_ARRIVALS, c), m(0), m(1), m(2), [m(3), m(4)])
+                }));
+                (Box::new(SharedBg(g)), Box::new(move || serde_json::to_value(&*s.borrow()).unwrap()))
             }
             m => return Err(value_err(format!("unknown background model {m:?} (m0, m1, m2, m3)"))),
         };
@@ -648,6 +697,47 @@ impl Simulation {
         Ok(())
     }
 
+    /// Fork drivers (as EXP-5, `mscl_kernel::Sim::warm_advance`): apply every replay item with time < `t_ns` silently
+    /// and keep the warm phase open, with market data published so that a copy that starts later has a complete
+    /// book. The replay must have been added without `warm_until_ns`. Call with increasing times; fork the process
+    /// (`os.fork`) at each entry time and, in the copy, call `fork_start`.
+    fn warm_advance(&mut self, t_ns: i64) -> PyResult<()> {
+        self.before_start()?;
+        if self.warm {
+            return Err(PyRuntimeError::new_err("warm_advance needs a replay added without warm_until_ns"));
+        }
+        self.sim.set_publish();
+        self.sim.warm_advance(t_ns);
+        Ok(())
+    }
+
+    /// In a forked copy, before any strategy: start the run at `t_ns` (the warm start) with the random key
+    /// (`seed`, `run`), the simulation's and every flow background's streams replaced as if the simulation had been
+    /// created with that key. `end_replays=True` stops the real stream at `t_ns` (closed loop, M4); False keeps it
+    /// (replay with injection, M2). Equal to a fresh run warm-started at `t_ns` (`python/tests/test_fork.py`).
+    #[pyo3(signature = (t_ns, seed, run, end_replays))]
+    fn fork_start(&mut self, t_ns: i64, seed: u64, run: u64, end_replays: bool) -> PyResult<()> {
+        self.before_start()?;
+        if self.sim.n_agents() > 0 {
+            return Err(PyRuntimeError::new_err("fork_start must come before any strategy or agent"));
+        }
+        if end_replays {
+            self.sim.end_replays();
+        }
+        self.sim.set_warm_start(t_ns);
+        self.warm = true;
+        self.sim.reseed(seed, run);
+        let k = mscl_kernel::rng::Key::new(seed, run);
+        for r in &self.reseeders {
+            r(&k);
+        }
+        self.seed = seed;
+        self.run = run;
+        self.components.push(json!({"kind": "fork_start", "t_ns": t_ns, "seed": seed, "run": run,
+                                    "end_replays": end_replays}));
+        Ok(())
+    }
+
     /// Exogenous messages at fixed times: a list of {"ts": ns, "msg": {...}} (the `mscl-run` JSONL schema) or its
     /// JSON text. Session commands, LULD bands, test orders. Order ids must be below `first_order_id`.
     fn add_script(&mut self, py: Python<'_>, msgs: &Bound<'_, PyAny>) -> PyResult<usize> {
@@ -661,6 +751,132 @@ impl Simulation {
         self.components.push(json!({"kind": "script", "messages": n}));
         self.sim.add_script(v);
         Ok(n)
+    }
+
+    /// External background (`ext.rs`): order flow drawn by a generator outside the simulator (the neural baselines)
+    /// and applied one event at a time with `ext_advance`. `size_edges`: lower edges of the generator's size buckets
+    /// (a cancel of the same bucket removes the whole order). Driver-only, like `bbo_series`.
+    fn add_external_background(&mut self, size_edges: Vec<u64>) -> PyResult<usize> {
+        self.before_start()?;
+        if self.ext.is_some() {
+            return Err(value_err("one external background per simulation"));
+        }
+        let sh = Rc::new(RefCell::new(ext::ExtShared::default()));
+        let i = self.sim.add_background(Box::new(ext::ExtBg::new(sh.clone(), size_edges)));
+        self.ext = Some(sh);
+        self.components.push(json!({"kind": "external_background", "note": "events drawn by an external generator"}));
+        Ok(i)
+    }
+
+    /// Run until the drawn event (time `t`, type `ty` 0-5 = add, cancel, market order x buy, sell; ticks `off_lo`,
+    /// `off_hi`; `size`) is applied, or another owner's event reaches the book first, or `t_cap` is reached.
+    /// Returns (status, applied, tokens): status 0 = the event fired (applied = it changed the book), 1 = interrupted
+    /// by other owners' events (their tokens; the draw is discarded), 2 = `t_cap` reached first (the draw is kept).
+    /// Tokens: (time, type, ticks from the same-side best before the event, size).
+    #[pyo3(signature = (t, ty, off_lo, off_hi, size, t_cap))]
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn ext_advance(
+        &mut self,
+        py: Python<'_>,
+        t: i64,
+        ty: u8,
+        off_lo: i64,
+        off_hi: i64,
+        size: u64,
+        t_cap: i64,
+    ) -> PyResult<(u8, bool, Vec<(i64, u8, i64, u64)>)> {
+        self.healthy()?;
+        if self.finished {
+            return Err(PyRuntimeError::new_err("the simulation has finished"));
+        }
+        let Some(sh) = self.ext.clone() else {
+            return Err(PyRuntimeError::new_err("no external background"));
+        };
+        self.start_if_needed()?;
+        {
+            let mut s = sh.borrow_mut();
+            s.pending = Some(ext::ExtEv { t: t.max(self.sim.now()), ty, off_lo, off_hi, size });
+            s.fired = None;
+            s.foreign.clear();
+        }
+        self.sim.reschedule_backgrounds();
+        let mut n: u64 = 0;
+        loop {
+            match self.sim.peek_time() {
+                Some(x) if x <= t_cap => {
+                    self.sim.step();
+                    self.take_err()?;
+                }
+                _ => {
+                    self.sim.advance_to(t_cap);
+                    return Ok((2, false, Vec::new()));
+                }
+            }
+            let mut s = sh.borrow_mut();
+            if let Some(ok) = s.fired.take() {
+                let toks = std::mem::take(&mut s.foreign);
+                return Ok((0, ok, toks));
+            }
+            if !s.foreign.is_empty() {
+                s.pending = None;
+                let toks = std::mem::take(&mut s.foreign);
+                drop(s);
+                self.sim.reschedule_backgrounds();
+                return Ok((1, false, toks));
+            }
+            n += 1;
+            if n & 0xFFFF == 0 {
+                py.check_signals()?;
+            }
+        }
+    }
+
+    /// Book state for the generator's features: (bid, ask, displayed size at each best, displayed size within 5
+    /// ticks of each best), prices 0 when a side is empty. Driver-only.
+    fn ext_state(&self) -> (i64, i64, u64, u64, u64, u64) {
+        let b = self.sim.engine().book();
+        let mut out = [0i64; 2];
+        let mut q1 = [0u64; 2];
+        let mut q5 = [0u64; 2];
+        for s in [Side::Buy, Side::Sell] {
+            let Some(p) = b.best_displayed(s) else { continue };
+            out[s.idx()] = p;
+            let tick = self.profile.tick_at(p);
+            for (px, l) in b.levels_from_best(s) {
+                let k = match s {
+                    Side::Buy => (p - *px) / tick.max(1),
+                    Side::Sell => (*px - p) / tick.max(1),
+                };
+                if k >= 5 {
+                    break;
+                }
+                if k == 0 {
+                    q1[s.idx()] = l.disp;
+                }
+                q5[s.idx()] += l.disp;
+            }
+        }
+        (out[0], out[1], q1[0], q1[1], q5[0], q5[1])
+    }
+
+    /// Displayed resting orders, per side from the best outward and in time priority within a level:
+    /// (side 0 = buy / 1 = sell, price, displayed qty). For building a generator's run from a replayed book.
+    /// Driver-only.
+    fn book_orders(&self) -> Vec<(u8, i64, u64)> {
+        let b = self.sim.engine().book();
+        let mut v = Vec::new();
+        for s in [Side::Buy, Side::Sell] {
+            for (px, _) in b.levels_from_best(s) {
+                for c in [PriorityClass::EloDisplayed, PriorityClass::Displayed] {
+                    for n in b.queue_nodes(s, *px, c) {
+                        if n.disp > 0 {
+                            v.push((s.idx() as u8, *px, n.disp));
+                        }
+                    }
+                }
+            }
+        }
+        v
     }
 
     /// Process every event with time <= t_ns (strategies' `on_start` runs at the first call).

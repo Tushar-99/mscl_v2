@@ -327,8 +327,9 @@ def test_p10_api_surface_exposes_no_engine_state():
         "account", "add_background_agents", "add_flow_background", "add_itch_replay", "add_noise_background",
         "add_script", "add_strategy", "add_test_agent", "agents_summary", "audit_account", "audit_expected",
         "background_stats", "bbo_series", "config", "engine_order_id", "fills",
-        "finish", "log_hash", "manifest", "now_ns", "orders", "out_dir", "public_order_id", "run", "run_for", "run_until",
-        "seed", "stats", "strategy_log", "trade_series"}
+        "finish", "fork_start", "log_hash", "manifest", "now_ns", "orders", "out_dir", "public_order_id", "run",
+        "run_for", "run_until", "seed", "stats", "strategy_log", "trade_series", "warm_advance"}
+    # fork_start / warm_advance (fork drivers, Dec 2026) act only before the run starts and return nothing
     assert public(m.Context) == {"book", "cancel", "log", "mass_cancel", "modify_qty_down", "now_ns", "order",
                                  "orders", "owner", "position", "replace", "risk", "rng", "set_timer", "submit"}
     assert public(m.BookView) == {"best", "digest", "feed_seq", "last_trade", "levels", "mid", "orders_at",

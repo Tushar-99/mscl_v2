@@ -1010,6 +1010,11 @@ impl Sim {
         self.agents.len()
     }
 
+    /// Ask every background for its next wake-up now (a driver changed a component's state from outside).
+    pub fn reschedule_backgrounds(&mut self) {
+        self.reschedule_bg();
+    }
+
     pub fn peek_time(&self) -> Option<TsNs> {
         self.q.peek().map(|it| it.key.t)
     }
