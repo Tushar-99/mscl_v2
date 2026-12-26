@@ -16,7 +16,7 @@ and crosses what is left. Cost is the implementation shortfall in basis points o
 \textbf{Runs.} 104 entry times per stock-day, 8 in each of 13 time-of-day strata between 09:45 and 15:43, drawn from a
 generator seeded by stock and day, the same in every arm. The \emph{real} arm replays the actual day with the
 strategy's order injected into the recorded queues. Each simulated arm starts from the real book at the entry time
-(a fork of one warm pass over the day) and runs with the strategy inside it, two seeds, with common random numbers
+(a fork of one warm pass over the day) and runs with the strategy inside it, with four seeds in the first test and two in the second, and common random numbers
 across tactics and sides. Latency and market data are those of a co-located participant with top-of-book data.
 
 \textbf{Metrics.} For each stock and period (unit) we average the cost of each tactic over the entries. Per unit and

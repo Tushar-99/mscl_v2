@@ -64,10 +64,11 @@ imply decision realism.
 **Where the paper is weakest:** the decision test, which carries the user's aim (execution-strategy design). The
 largest gains for a next round are there (Sections 8 and 9).
 
-**A correction found while writing this handover.** The paper's ranking-design paragraph
-(`paper/sections/ranking.tex`, "Runs") says every simulated arm ran with **two seeds**. That is true of the second
+**A correction made while writing this handover (26 Dec).** The paper's ranking-design paragraph
+(`paper/sections/ranking.tex`, "Runs") said every simulated arm ran with **two seeds**. That is true of the second
 test, but the first test's output files show **seeds 1–4**, as its protocol specifies
-(`reports/ranking_protocol.md` §4). The paper text needs a one-line correction. The results are not affected.
+(`reports/ranking_protocol.md` §4). The sentence now says four seeds in the first test and two in the second, and
+Appendix F says "as in the second test". The results are not affected.
 
 ---
 
@@ -990,7 +991,7 @@ Under design 1 the transformer alone had PDE 0.58. Runs: design 1 with two runs,
 * A fill-attribution analysis normalised the simulation by the real queue ahead. Fixed to each run's own.
 * The passive-bias fix protocol said 39 stock-eras where there are 40, and the code grouped FB/META as two tickers.
   Not changed; the verdict is the same either way.
-* **Open:** the paper says two seeds for both ranking tests; the first used four (Section 0).
+* The paper said two seeds for both ranking tests; the first used four. Corrected on 26 Dec (Section 0).
 
 **Baseline pipeline faults.**
 * ABIDES crashed when two runs ended in the same second (shared log-directory name). 42 of 608 runs were repeated.
