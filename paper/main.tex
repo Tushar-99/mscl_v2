@@ -5,12 +5,12 @@
 \usepackage[round,authoryear]{natbib}
 \usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
 \captionsetup{font=small,labelfont=bf}\setlist{nosep}
-\usepackage{tikz}\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{needspace}\usepackage{tikz}\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
 \definecolor{oursA}{HTML}{EEF5FD}\definecolor{oursB}{HTML}{257DE0}\definecolor{inkA}{HTML}{F5F6F8}\definecolor{inkB}{HTML}{4F5964}\definecolor{inkC}{HTML}{8A939D}
 \newcommand{\TBD}[1]{\textcolor{red}{[#1]}}
 \newcommand{\J}{J}
 \input{numbers}
-\title{Shock the Market, Not the Statistics:\\ An Order-Level Simulator of Nasdaq Limit Order Books,\\ Confirmed on Sealed Stocks}
+\title{Shock the Market, Not the Statistics:\\ Sealed Tests of an Order-Level Limit Order Book Simulator,\\ from Book Realism to Execution Decisions}
 \author{Tushar\\ \small Indian Institute of Technology Kharagpur}
 \date{\small December 2026}
 \begin{document}\maketitle
@@ -22,6 +22,7 @@
 \input{sections/evaluation}
 \input{sections/results}
 \input{sections/impact}
+\input{sections/ranking}
 \input{sections/limits}
 \bibliographystyle{plainnat}
 {\small\bibliography{refs}}

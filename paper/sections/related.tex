@@ -1,23 +1,54 @@
 \section{Related work}\label{sec:related}
-\textbf{Statistical order flow.} Zero-intelligence and Poisson models give tractable books \citep{smith2003statistical,cont2010stochastic}. The
-queue-reactive model makes intensities depend on queue sizes \citep{huang2015simulating}; later work adds order sizes and event types
-\citep{bodor2024novel} and neural intensities \citep{bodor2025deep}. Hawkes processes describe clustering
-\citep{large2007measuring,bacry2015hawkes}, and state-dependent Hawkes processes join the two
-\citep{morariupatrichi2022state,wu2019queue}. \citet{jain2024review} review simulation models of the book.
-Our order flow belongs to this family. It differs in three respects: it is simulated order by order, through an exchange-grade matching engine, so
-that queue position is real; cancellation is a hazard of individual orders; and the model is judged only in closed loop, on days it has not seen.
-We also compare it with a state-dependent Hawkes model of our own build that shares its excitation and its order-level cancellation by age (Section~\ref{sec:strong}).
+\citet{gould2013limit}, \citet{abergel2016limit} and \citet{bouchaud2018trades} survey limit order books;
+\citet{jain2024review} review their simulation. We place our work against four lines of research.
 
-\textbf{Agent-based markets.} ABIDES \citep{byrd2020abides,amrouni2021abides} simulates heterogeneous traders around an exogenous
-fundamental value. \citet{vyetrenko2020get} list realism metrics. Calibration remains hard \citep{platt2020comparison}. We give the
-published reference configuration, a random search and a CMA-ES search \citep{hansen2016cma} over twelve parameters the same tests as our model.
+\textbf{Statistical order flow.} Zero-intelligence and Poisson models give tractable books
+\citep{smith2003statistical,cont2010stochastic}. The queue-reactive model makes intensities depend on queue sizes
+\citep{huang2015simulating}; later work adds order sizes and event types \citep{bodor2024novel} and neural intensities
+\citep{bodor2025deep}. Hawkes processes describe the clustering of events \citep{large2007measuring,bacry2015hawkes},
+and state-dependent Hawkes processes join the two \citep{morariupatrichi2022state,wu2019queue}. Our order flow belongs
+to this family. It differs in three respects. It is simulated order by order through an exchange-grade matching engine,
+so queue position is real. Cancellation is a hazard of individual orders. And the model is judged only in closed loop,
+on days it has not seen. We also compare it with a state-dependent Hawkes model of our own build that shares its
+excitation and its cancellation by order age (Section~\ref{sec:strong}).
 
-\textbf{Neural generators.} Recurrent, adversarial, state-space and diffusion models generate order flow
-\citep{hultin2023generative,coletta2022learning,coletta2023conditional,nagy2023generative,berti2025trades,li2025mars}.
-LOB-Bench \citep{nagy2025lobbench} scores them on distributional distances. We test a recurrent generator and a transformer \citep{vaswani2017attention} pretrained on 120 million events of other stocks,
-the closest we can build to these models at the order level of our book.
+\textbf{Agent-based and learned markets.} ABIDES \citep{byrd2020abides,amrouni2021abides} simulates heterogeneous
+traders around an exogenous fundamental value. Calibrating such models is hard
+\citep{grazzini2017bayesian,lamperti2018agent,platt2020comparison}. We give ABIDES the same tests as our model in three
+forms: the published reference configuration, a random search, and a CMA-ES search \citep{hansen2016cma} over twelve
+parameters. Recurrent, adversarial, state-space and diffusion models learn order flow from data
+\citep{coletta2021towards,coletta2022learning,coletta2023conditional,hultin2023generative,nagy2023generative,berti2025trades,li2025mars}.
+We test a recurrent generator and a transformer \citep{vaswani2017attention} pretrained on 120 million events of other
+stocks. The transformer drives our matching engine and receives the strategy's orders, so it is the closest we can build
+to these models at the order level of our book.
 
-\textbf{Market impact.} Impact of a metaorder grows roughly as the square root of its size \citep{almgren2005direct,toth2011anomalous} and partly
-decays \citep{zarinelli2015beyond,bacry2015market}. \citet{noble2026bridging} add a memory of signed flow to a queue-reactive model to
-obtain concave impact. \citet{nigmatulin2026impact} measure impact in five neural generators and find it too
-large and without relaxation. We measure the same quantity with paired runs and reach a similar negative result for our model (Section~\ref{sec:impact}).
+\textbf{How simulators are validated.} Agent-based models in economics are validated by matching stylised facts
+\citep{cont2001empirical,fagiolo2019validation}. For order books, \citet{vyetrenko2020get} list realism metrics, and
+LOB-Bench \citep{nagy2025lobbench} scores generative models by distances between the distributions of simulated and
+real messages. \citet{nigmatulin2026impact} add a benchmark of the market impact that emerges in such models. These
+studies measure similarity to data. Three things are usually missing. One is a scale: how far another real day of the
+same stock would be. Another is data unseen while the models were built and chosen: choosing among models on the test
+data is data snooping \citep{white2000reality}, and in finance it inflates back-tested performance
+\citep{bailey2014deflated}. The third is a test of the decisions the simulator is meant to support. We supply all
+three: an error scaled by the variation between real days, tests frozen before the data of the test stocks were read,
+and a ranking test of execution tactics.
+
+\textbf{Simulators for execution decisions.} Optimal execution trades impact against risk
+\citep{almgren2001optimal,obizhaeva2013optimal,cartea2015algorithmic,gueant2016financial}. At the scale of one child
+order the decision is where and how long to rest \citep{cont2017optimal,lehalle2017limit}, and it turns on the
+probability of a fill. That probability has been estimated from data with econometric survival models
+\citep{lo2002econometric,cho2000probability} and with deep networks \citep{maglaras2022deep,arroyo2024deep}. Queue
+position has been valued as well \citep{moallemi2017model}. Reinforcement-learning environments for trading
+\citep{amrouni2021abides,frey2023jaxlob,jerome2023mbtgym,mascioli2024financial} inherit the fills of the simulator or
+replay beneath them.
+\citet{balch2019evaluate} contrast evaluation by market replay with interactive simulation. We ask a question none of
+these answers: whether a simulator orders execution tactics as the real queues do. The real side of the comparison
+comes from replays of the strategy's order in the recorded queues. The test exposes a fill bias common to every
+parametric simulator we built.
+
+\textbf{Market impact.} The impact of a metaorder grows roughly as the square root of its size
+\citep{almgren2005direct,toth2011anomalous} and partly decays \citep{zarinelli2015beyond,bacry2015market}.
+\citet{noble2026bridging} add a memory of signed flow to a queue-reactive model to obtain concave impact.
+\citet{nigmatulin2026impact} measure impact in five neural generators and find it too large and without relaxation. We
+measure the same quantity with paired runs and reach a similar negative result for our model
+(Section~\ref{sec:impact}).

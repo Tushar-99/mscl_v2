@@ -1,6 +1,20 @@
-An order-level simulator built from public data can run alone for a trading day and stay, on most stocks, about as close to the real day as another real day is. On stocks that no one had looked at, it beat the statistical, neural and agent-based models in every pre-registered test, by factors of 4 to 16. Three stronger baselines added afterwards, a Hawkes queue-reactive model, a transformer pretrained on 120 million events and an agent-based market tuned by an evolution strategy, narrowed the margin to factors of 2.3 to 12.6 but did not close it.
-Reaching this took a failure: the first confirmation showed that on wide-spread books the simulated spread ran away, and the repair, estimated on real orders only, removed twelve of thirteen runaways on the sealed stocks. One remains, where spreads exceed what the estimators can see, and we report it as a failed criterion.
+We tested an order-level simulator of Nasdaq books twice, each time with the tests frozen before the test data were
+read. On the realism test the answer is yes. On stocks no one had looked at, a simulated day is about as close to the
+real day as another real day is, and every baseline we could build, statistical, neural or agent-based, errs 2.3 to 16
+times as much. Reaching this took a failure. The first confirmation showed that on wide-spread books the simulated
+spread ran away. The repair, estimated on real orders only, removed twelve of thirteen runaways on the sealed stocks.
+One remains, where spreads exceed what the estimators can see, and we report it as a failed criterion.
 
-What such a simulator is good for follows from what it gets right and wrong. Queue dynamics, fills over seconds and the first minute of the price response are close to real; it can test passive strategies and short-horizon execution that a replay cannot.
-The slow response of prices is wrong: the simulated market keeps every price move that flow causes. Public order flow contains no trace of the slow traders thought to undo such moves, so a simulator that wants them must import them from impact data, and can then no longer be tested on impact.
-Making that trade-off explicit, rather than hiding it in a calibration, is the next step.
+On the decision test the answer is no, and this is the more useful lesson. The most realistic book did not give the
+best ranking of execution tactics: it ties the queue-reactive models, and no simulator ranks tactics as well as other
+real days of the same stock. Every parametric simulator makes resting orders 1--3\,bp too cheap, so a policy tuned in
+any of them will rest too much. A transformer over order events avoids that bias, which shows that the information is
+in public order flow. Two ways of putting it into our engine reduced the bias, by up to 61\,\%, but ranked the tactics
+worse (Appendix~\ref{sec:hybrid}). For users of simulators the practical consequences are two. A simulator should be judged
+on the decisions it will support, not only on its book. And passive-versus-aggressive choices made in simulation should
+be checked against replays in the real queues.
+
+A second limit concerns impact. Large orders move the simulated price too far and for good. Public order flow contains no trace of
+the slow traders thought to undo such moves, so a simulator that wants them must import them from impact data, and can
+then no longer be tested on impact. An engine that gets both resting costs and the ranking of tactics right is the
+clearest next step.

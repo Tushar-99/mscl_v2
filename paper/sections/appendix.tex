@@ -48,6 +48,53 @@ ended in the same second crashed, losing 42 of 608 agent-based test runs. Every 
 that exceed 9\,GB; they were stopped and only their test step was run. Their unusable configurations are the same 33 as in every other stock-era. All three were decided before the sealed analysis ran. Our model was not changed.
 \textbf{Not pre-registered.} The sensitivity to the choice of statistics, the response to ordinary flow by horizon, and the ablations on development stocks are exploratory.
 
+\section{Hybrid engines (development only)}\label{sec:hybrid}
+This appendix gives the attempts summarised at the end of Section~\ref{sec:ranking}. All numbers are from development
+stocks; none is confirmatory.
+
+
+\textbf{Why.} On the second test's stocks, from now on development data, our simulator fills resting orders fully far
+more often than the market (join for 30\,s: 0.56 of orders against 0.36 real; rest one tick behind for 120\,s: 0.67
+against 0.33) at about the real cost given a fill, while the transformer's fill shares are close to real. So we built
+one engine that takes each part from the model that gets it right: our order-flow model places and cancels limit
+orders (its market orders switched off), and the transformer supplies the market orders, drawn from their
+cause-specific hazard given the event history, the strategy's own orders included. It has no fill or cost parameter.
+
+\textbf{One setting.} In the first runs the two generators fed each other: given the hybrid's history the transformer
+put the chance that the next event is a market order at 0.10 (real share 0.02), and each market order excites our
+model's flow, which gives the transformer more draws. A drawn market order is therefore kept with one probability $a$,
+the same for every stock, chosen on 8 development stocks to match the real market-order rate in two-minute runs
+without a strategy. The written grid ended at $a=0.3$, which gives only 42\,\% of the real rate; it was extended before
+any ranking result, and $a=0.5$ gives 88\,\% (interquartile range 71--118\,\%).
+
+\textbf{Rule and result.} A rule written before any result decided whether the hybrid goes to a test on 16 new stocks,
+named and frozen beforehand: its PDE below ours on at least 6 of the 8 development stocks, its mean $\rho$ not below
+ours by more than 0.02, and at most 1\,\% of runs crashing. On 152 development stock-days (158\,080 runs, none
+crashed) the hybrid lowered PDE from 1.37 to 0.87\,bp, on all 8 stocks, and cut the resting bias by 61\,\%
+(resting tactics 0.3--1.1\,bp too cheap, against 1.3--2.8 for ours). But it ordered the tactics worse: $\rho$ 0.82
+against 0.885 (Hawkes queue-reactive 0.90, above the hybrid on all 8 stocks), regret 0.16 against 0.09. Its PDE also
+stayed above the transformer's (0.58). By the rule the hybrid was not adopted, no test was run, and the 16 stocks
+remain unseen. Moving resting costs towards the transformer's moved the ranking towards the transformer's as well.
+
+\textbf{A second design.} We then tried one more design, written before its code or results and judged by the same
+rule on the same stock-days: the transformer also supplies cancellations at the same-side best, and our model's
+cancellations at the best are switched off, so that the model that decides when a resting order is hit also decides
+how fast the queue ahead of it shrinks. Its two thinning probabilities, chosen by the same kind of order-flow rule,
+keep half of the drawn market orders and all drawn cancellations (market orders 1.07 of the real rate, cancellations at
+the best 0.78). It did worse than the first design: PDE 1.04\,bp (below ours on 7 of 8 stocks), resting bias cut by
+35\,\% instead of 61\,\%, and $\rho$ 0.81, again 0.07 below ours. It was not adopted either. Who cancels at the best
+is thus not what costs the ranking, and none of the engines we built is best at both.
+
+\textbf{More runs.} Both designs were judged with two runs per entry, as in the main test, and at that sample the
+first design's tactic order is noisy: with one run per entry its $\rho$ is 0.78 or 0.72 depending on the seed (ours
+0.88 or 0.87), and per stock the orders from the two seeds agree at Spearman 0.81 (ours 0.97). We therefore wrote a
+third rule before any new run: the first design unchanged, the same thresholds, but eight runs per entry for both it
+and our simulator on the same stock-days (632\,320 hybrid runs, none crashed). With eight runs the hybrid's $\rho$
+rose to 0.85 while ours stayed at 0.88, so half of the gap was noise. The rest, $-0.031$ (95\,\% interval $-0.070$
+to $+0.007$; hybrid better on 2 of 8 stocks), still exceeds the allowed 0.02. PDE was 0.72 against 1.28\,bp (lower
+on 7 of 8 stocks) and the resting bias was cut by 58\,\%. The hybrid was again not adopted and the 16 stocks remain
+unseen. This was a third look at the same development stock-days, chosen after the first two.
+
 \section{Development results}\label{app:dev}
 \begin{figure}[h]\centering\includegraphics[width=\linewidth]{figures/jstock_dev}\caption{Error of every development stock-era, as Figure~\ref{fig:jstock}.}\label{fig:jstockdev}\end{figure}
 \begin{figure}[h]\centering\includegraphics[width=.72\linewidth]{figures/bystat_dev}\caption{Distance from the real day by statistic on the development stocks, as Figure~\ref{fig:bystat}.}\label{fig:bystatdev}\end{figure}

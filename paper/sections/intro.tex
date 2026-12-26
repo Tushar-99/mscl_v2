@@ -1,34 +1,76 @@
 \section{Introduction}\label{sec:intro}
-A trading strategy changes the market it trades in. A replay of historical data cannot show this: the recorded book does not react, and the strategy's own
-orders have no place in the recorded queues. A simulator must therefore generate the market, and it must do so one order at a time, because the profit of a passive strategy
-depends on its position in a queue.
+A trading strategy changes the market it trades in. A replay of recorded data cannot show this: the recorded book does
+not react, and the strategy's own orders have no place in the recorded queues \citep{balch2019evaluate}. Execution
+algorithms and the reinforcement-learning agents now trained for the same job
+\citep{amrouni2021abides,frey2023jaxlob,jerome2023mbtgym} are therefore tuned and stress-tested in simulated markets.
+Such a simulator has to generate the market one order at a time, because the cost of a passive order depends on its
+place in a queue.
 
-Simulators of this kind are usually judged on the similarity of their output to data in a few aggregate statistics, often on the data that were used to build them, and often without saying how
-much two real days of the same stock differ from each other. The question matters in practice. A simulator that is wrong in a way its user does not know is worse than none.
+A simulator is useful only if it is right about what its user decides. How it is usually judged does not establish
+this. Simulators are compared with data in a few aggregate statistics \citep{vyetrenko2020get,nagy2025lobbench}, often
+on the data that were used to build them, and seldom with a statement of how much two real days of the same stock
+differ from each other. They are almost never asked whether they lead to the decisions the real market would. A
+simulator that is wrong in a way its user does not know is worse than none, and model choices made on the evaluation
+data are the simulation analogue of a back-test overfitted by data snooping \citep{white2000reality,bailey2014deflated}.
 
-We ask three questions.
-\begin{description}[leftmargin=1.2em]
-\item[Q1. Realism.] Can one order-flow recipe, with no choice made per stock, run alone for a trading day and stay as close to a real day as real days are to each other?
-\item[Q2. Comparison.] Is it closer than the models in use: Poisson, queue-reactive, agent-based and neural?
-\item[Q3. Reaction.] Does it react to a large order as a market does?
-\end{description}
+\textbf{This paper.} We build an order-level simulator of Nasdaq limit order books from public full-depth data
+(Section~\ref{sec:model}) and subject it to two tests, each frozen in writing before its test data were read and run
+once.
+\begin{enumerate}[leftmargin=1.4em]
+\item \emph{Realism test} (Section~\ref{sec:results}). Does one order-flow recipe, with no choice made per stock, run
+alone for a trading day and stay as close to the real day as real days are to each other? Is it closer than the models
+in use? The scale is set by the variation between real days, so that ``realistic'' has a number.
+\item \emph{Decision test} (Section~\ref{sec:ranking}). Does the simulator rank ten ways of executing a child order as
+the market does? The real ranking comes from replaying the strategy's order in the recorded queues of the same moments.
+\end{enumerate}
 
-\textbf{Approach.} We build an order-level simulator of Nasdaq books from public full-depth data. Its order flow combines queue-dependent rates, a cancellation hazard for every single
-order, excitation from ten microseconds to one second, and market orders sized by the queue they meet. Nothing is fitted to the test statistics. We first confirmed the model on 20
-new stocks, and the confirmation exposed a failure: on some books with wide spreads, the simulated spread grew without limit. We found two causes, repaired them by
-likelihood on real orders, and confirmed the repaired model again on 24 further stocks whose data were not read until the tests were frozen.
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/teaser}
+\caption{The two findings on the same 32 fresh stocks, each model trained on the same days. (a)~Book realism: error of
+a simulated day against the real day ($J$, Section~\ref{sec:eval}; dot: median over 64 stock-eras, bar:
+interquartile range); another real day of the same stock scores 2. (b)~Decision realism: agreement between the
+simulated and the real ranking of ten execution tactics (Spearman $\rho$; mean over stocks, 95\,\% bootstrap
+interval); dashed: the ranking from other real days of the same stock. Our simulator has by far the most realistic book
+but ranks the tactics no better than the queue-reactive models.}\label{fig:teaser}
+\end{figure}
 
-\textbf{Answers.} \emph{Q1:} mostly. On the sealed stocks the median simulated day is about as far from the real day as another real day ($J=2.49$ against 2), and in 17 of 48 stock-eras it is at least as close. Errors are larger in 2025--26, where the
-model produces too few orders, and on books whose spread exceeds 200 ticks the simulated spread still runs away; this happened on one sealed stock and broke the pre-registered stability criterion.
-\emph{Q2:} yes. The error of queue-reactive and Poisson models is 4 to 5 times ours, and that of the neural and the agent-based market 11 to 16 times, on 23 or all of the stocks tested. Three stronger baselines added after the sealed run (a Hawkes queue-reactive model, a pretrained transformer, and ABIDES tuned by an evolution strategy) lower the factor to 2.3, 2.4 and 12.6, and are still beaten on 23 or all of the stocks.
-\emph{Q3:} only for small orders. The first minute of the price response to ordinary flow is right; after that the simulated response does not decay, and large orders move the price too much and for good.
+\Needspace{5\baselineskip}
+\paragraph{Findings.}
+\begin{itemize}[leftmargin=1.2em]
+\item \emph{The book is realistic.} On 24 sealed stocks, whose data were extracted only after the tests had been
+frozen, the median simulated day is about as far from the real day as another real day ($J=2.49$ against 2). In 17 of
+48 stock-eras it is at least as close. All five pre-registered comparisons favour our model. The queue-reactive and
+Poisson models err 4 to 5 times as much, and a recurrent generator and an agent-based market (ABIDES, best of 128
+configurations) 11 to 16 times. Three stronger baselines, built after the sealed run and each frozen before
+its own runs, narrow the gap without closing it: a Hawkes queue-reactive model that shares our excitation errs 2.3
+times as much, a transformer pretrained on 120 million events 2.4 times, and ABIDES tuned by an evolution strategy 12.6
+times.
+\item \emph{A realistic book does not give realistic decisions} (Figure~\ref{fig:teaser}). On 32 further stocks, our
+simulator has the most realistic book on every stock, yet it ranks the ten tactics no better than the queue-reactive
+models ($\rho$ 0.88, against 0.90 and 0.87), and better than a transformer that drives the same engine and sees the
+strategy's orders (0.76). Every parametric simulator, ours included, makes resting orders 1--3\,bp too cheap, so a
+policy tuned in it will rest too much. The transformer is free of this bias but orders near-tied tactics worse. No
+simulator ranks the tactics as well as other real days of the same stock (0.94).
+\item \emph{Where it fails.} A pre-registered stability criterion failed. On one sealed stock whose real spread often
+exceeds 200 ticks, the simulated spread runs away. The response of the price is right for small flow over the first
+minute, but the impact of large orders is too strong and too permanent. Public order flow shows no lasting pull back to
+past prices, so the usual explanation, latent liquidity, cannot be learned from the book.
+\end{itemize}
 
-\textbf{Contributions.}
-\begin{enumerate}
-\item \emph{An order-flow model that stays realistic when it runs alone} (Section~\ref{sec:model}), and its diagnosis on wide-spread books: the placement of orders inside the spread must scale with the spread.
-\item \emph{A comparison on equal terms} (Section~\ref{sec:results}) with Poisson, queue-reactive, agent-based (searched over 128 configurations per stock and period) and neural
-baselines: same data, same days, same statistics, and a scale set by the variation between real days. After the sealed run we added three stronger baselines, each frozen before its own runs (Section~\ref{sec:strong}).
-\item \emph{A pre-registered confirmation} on stocks that no one had looked at, run once, including what did not work.
-\item \emph{A measured limit} (Section~\ref{sec:impact}): impact is too linear and too permanent. We show that public order flow contains no long-lived pull back
-to past prices, so the usual explanation, latent liquidity, cannot be learned from these data.
+\Needspace{5\baselineskip}
+\paragraph{Contributions.}
+\begin{enumerate}[leftmargin=1.4em]
+\item \emph{A sealed evaluation of a market simulator} (Sections~\ref{sec:eval} and~\ref{sec:results}). The model,
+its baselines and five tests were frozen before the data of 24 stocks were read, then run once. The scale of the error
+is the variation between real days of the same stock. What did not work is reported with what did.
+\item \emph{An order-level simulator that stays realistic when it runs alone} (Section~\ref{sec:model}). It combines
+queue-dependent rates, a cancellation hazard for every order, excitation from ten microseconds to one second, and market
+orders sized by the queue they meet, and runs through an exchange-grade matching engine. We also diagnose why such
+models run away on wide-spread books: placement inside the spread must scale with the spread.
+\item \emph{A decision test for simulators, and what it shows} (Section~\ref{sec:ranking}). Simulators are scored on
+how they rank execution tactics against replays in the real queues. Book realism and decision realism come apart.
+The bias that separates them, resting orders that look too cheap, is shared by every parametric model and absent from
+a learned model of the event stream. So the missing information is in public order flow.
+\item \emph{A measured limit} (Section~\ref{sec:impact}). Impact is too linear and too permanent, and the data show
+why it cannot be repaired from the book alone.
 \end{enumerate}

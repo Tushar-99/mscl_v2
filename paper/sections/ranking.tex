@@ -1,0 +1,171 @@
+\section{Does the simulator rank execution tactics like the market?}\label{sec:ranking}
+Book statistics are the means, not the end. A simulator is used to choose between ways of trading, so the question that
+matters to its user is whether it orders those choices as the market does. A model can match the book on every
+statistic of Section~\ref{sec:results} and still mislead here, because the cost of a passive order depends on what
+happens to that order in the queue, which no book statistic measures. We test this directly, twice: once on the 24
+sealed stocks with the arms of Section~\ref{sec:results}, and once on 32 stocks that were never used for anything,
+against the strongest baselines we could build.
+
+\subsection{Design}
+\textbf{Tactics.} One child order of 100 shares, on both sides, executed by one of ten tactics: cross the spread at
+once; rest at the best and reprice (cross after 10, 30 or 120\,s); rest at the entry best without repricing (30 or
+120\,s); rest one tick behind the best (30 or 120\,s); rest one tick inside the spread (30\,s); rest at the best but
+cross at once when the top-of-book imbalance turns against the order (30\,s). At its deadline every tactic cancels
+and crosses what is left. Cost is the implementation shortfall in basis points of the arrival mid.
+
+\textbf{Runs.} 104 entry times per stock-day, 8 in each of 13 time-of-day strata between 09:45 and 15:43, drawn from a
+generator seeded by stock and day, the same in every arm. The \emph{real} arm replays the actual day with the
+strategy's order injected into the recorded queues. Each simulated arm starts from the real book at the entry time
+(a fork of one warm pass over the day) and runs with the strategy inside it, two seeds, with common random numbers
+across tactics and sides. Latency and market data are those of a co-located participant with top-of-book data.
+
+\textbf{Metrics.} For each stock and period (unit) we average the cost of each tactic over the entries. Per unit and
+arm: the Spearman correlation $\rho$ of the ten simulated costs with the real ones; the pairwise difference error
+(PDE), the root mean square over the 45 tactic pairs of the error in the cost \emph{difference}, in bp, so that a
+level shift common to all tactics does not count; and the regret of the tactic the simulator would pick, scaled so that
+0 is the real best and 1 a random pick. A stock is the mean of its two units; summaries are means over stocks with a
+percentile bootstrap over stocks. Comparisons use per-stock differences, a bootstrap interval and a one-sided Wilcoxon
+signed-rank test, Holm-adjusted over the baselines within each metric.
+
+\textbf{Decision rule.} The claim ``ours orders the tactics like the market, better than each baseline'' holds only
+if (P1) mean $\rho$ has a 95\,\% interval above 0, (P2) $\rho$ and (P3) PDE are better than each baseline's with Holm
+$p<0.05$ and an interval of the difference that excludes 0, and (P4) mean regret has an interval below 0.5. The rule,
+the arms, the stocks and the code were frozen in writing before the data of the test stocks were extracted.
+
+\subsection{First test: the sealed stocks}
+The 24 sealed stocks were run once (456 stock-days, 47\,424 entries) with the arms of Section~\ref{sec:results}, each
+fitted on all training days. Table~\ref{tab:rank1} gives the result.
+
+\begin{table}[t]\centering\small
+\caption{First ranking test, 24 sealed stocks. Means over stocks with 95\,\% bootstrap intervals. Lower is better for
+PDE and regret.}\label{tab:rank1}
+\begin{tabular}{lcccc}\toprule
+ & Ours & Hawkes QR & QR & Poisson\\\midrule
+$\rho$ & 0.81 [0.74, 0.86] & 0.85 [0.81, 0.88] & 0.84 [0.81, 0.87] & 0.66 [0.60, 0.71]\\
+PDE (bp) & 0.93 [0.70, 1.18] & 0.78 [0.64, 0.94] & 0.99 [0.81, 1.20] & 2.64 [1.95, 3.32]\\
+Regret & 0.32 [0.24, 0.41] & 0.41 [0.34, 0.47] & 0.19 [0.12, 0.28] & 0.40 [0.33, 0.47]\\
+Clear pairs right & 0.90 & 0.92 & 0.92 & 0.80\\\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{The claim is not supported.} Our simulator orders the tactics much as the market does ($\rho=0.81$, P1 passes)
+and rarely picks a bad one (regret 0.32, P4 passes), and it beats the Poisson simulator on $\rho$ (+0.14, 19 of 24
+stocks, Holm $p=0.006$) and PDE (+1.70\,bp, 24 of 24, $p<0.001$). It does not beat the two queue-reactive models: its
+$\rho$ is 0.04 lower than either (intervals include 0), and its PDE is worse than the Hawkes queue-reactive model's
+($-0.15$\,bp, $[-0.26,-0.05]$) and not credibly better than the queue-reactive model's ($+0.06$, $[-0.03, 0.14]$).
+P2 and P3 therefore fail. The loss is concentrated on 13 large-tick stock-periods, whose spread is almost always one
+tick: there real tactic costs are close together, our model gets the sizes of the differences closest (PDE 0.23 vs
+0.43 and 0.48\,bp) but orders the near-ties worst ($\rho$ 0.62 vs 0.72 and 0.79). On the other 35 stock-periods the
+three models tie on $\rho$ (0.88, 0.89, 0.85).
+
+\textbf{All simulators make resting orders too cheap.} Crossing costs 3.25\,bp in reality and every queue-reactive arm
+gets it within 0.05\,bp. Resting tactics cost 2.1--3.1\,bp in reality and our simulator charges 0.9--2.0\,bp less for
+those that rest 30\,s or longer; the other simulators share the bias. Most of the PDE comes from it: the real gap
+between crossing and resting 30\,s at the best is 0.6\,bp, ours makes it 2.0\,bp. A policy tuned in any of these
+simulators will lean too passive. Entry by entry, simulated and real costs correlate at 0.94 for crossing but only
+0.24 (ours), 0.35 (both queue-reactive models) and 0.05 (Poisson) for resting tactics: the simulators rank the
+tactics on average, not the moments at which resting is costly.
+
+\textbf{Another real day is better still.} Ranking the tactics of half of each unit's days from the real replays of
+the other half gives $\rho=0.88$, PDE 0.21\,bp and regret 0.09; our simulator on the same halves gives 0.79, 0.94\,bp
+and 0.35. As a ranking tool for tactics a practitioner can replay, history is the stronger reference; the simulator's
+value lies where history cannot go (new tactics that change the queue, larger orders, stress), which this test does
+not measure.
+
+\textbf{A targeted repair did not help overall.} A pre-registered fix aimed at the bias (refill of emptied levels and a
+slower flow memory, fitted on order flow only) was confirmed on 20 further stocks to remove 44\,\% of the error in the
+cross-minus-rest gap (0.61 to 0.34\,bp), but it lowered rank agreement (0.75 to 0.68, lower on 19 of 21 tickers) and
+made the book less realistic ($J$ 3.13 to 3.90). It was not adopted.
+
+\subsection{Second test: fresh stocks and strong baselines}
+\textbf{Model under test.} Before the second test we allowed one change to our model, chosen on the development stocks
+by a rule written before any candidate was run: it had to lower PDE on most development units, keep $\rho$, and keep
+the book realism $J$ within 2\,\%. The change adopted is order-flow only and uses no fill or cost data: the rate at
+which new orders join a price level depends on the age of that level, in eight bins from 1\,ms to 10\,s, because in
+real order flow joins at a new best are concentrated in its first milliseconds. The eight multipliers are fitted by
+two damped steps of indirect inference on joins per second of exposure in simulations of the training days.
+On the development stocks it lowered PDE from 0.519 to 0.494\,bp (6 of 7 units), raised mean $\rho$ from 0.579 to
+0.591 and changed $J$ by $+1$\,\%; the resting bias shrank by about 7\,\%. The effect is small and the rule was met,
+so this model is ``ours'' in the second test; the unchanged paper model is run beside it.
+
+\textbf{Baselines.} Each arm is trained on the same days: the days of each period are split into two fixed folds,
+every arm is estimated on one fold and tested on the other. (i) A decoder-only transformer over order events
+(87\,M parameters), pretrained on 24 other stocks and fine-tuned per stock, period and fold, which drives the same
+matching engine as every other arm and receives the strategy's own orders as tokens, so it can react to them; (ii) the
+Hawkes queue-reactive model, the strongest stochastic model of the first test; (iii) queue-reactive; (iv) Poisson.
+Another real day (the real ranking from the other fold's days) is reported as the practitioner's reference.
+
+\textbf{Stocks.} 32 Nasdaq stocks chosen by name before any of their data were read, none used in development, in
+the sealed test or in pretraining the transformer; all 32 have clean data on all 19 days. Periods whose median real
+spread exceeds 200 ticks are reported apart.
+
+\textbf{Second hypothesis.} Because the transformer arm had looked strong on the development stocks, we also
+pre-registered H2: the transformer orders the tactics better than each parametric arm, tested by the same rule.
+
+\textbf{Result.} All 608 stock-days (63\,232 entries) entered the analysis; no run crashed and no stock-period had a
+median spread above 200 ticks. Table~\ref{tab:rank2} and Figure~\ref{fig:rank2} give the result.
+
+\begin{table}[t]\centering\small
+\caption{Second ranking test, 32 fresh stocks, every arm fitted on the same half of the days. Top: means over stocks
+with 95\,\% bootstrap intervals. Bottom: ours minus each baseline per stock (positive: ours better), stocks where
+ours is strictly better, Holm-adjusted one-sided Wilcoxon $p$.}\label{tab:rank2}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccc}\toprule
+ & Ours & Transformer & Hawkes QR & QR & Poisson\\\midrule
+$\rho$ & 0.88 [0.85, 0.91] & 0.76 [0.70, 0.82] & 0.90 [0.87, 0.92] & 0.87 [0.85, 0.89] & 0.67 [0.59, 0.73]\\
+PDE (bp) & 1.24 [1.01, 1.47] & 0.74 [0.61, 0.87] & 1.07 [0.93, 1.23] & 1.41 [1.21, 1.62] & 5.73 [4.39, 7.10]\\
+Regret & 0.24 [0.16, 0.32] & 0.19 [0.10, 0.29] & 0.37 [0.31, 0.44] & 0.09 [0.03, 0.17] & 0.51 [0.42, 0.61]\\
+Book error $J$ (median) & 2.43 & -- & 6.30 & 11.14 & 10.92\\\midrule
+$\Delta\rho$ & & $+0.12$, 25/32, .001 & $-0.02$, 11/32, .96 & $+0.01$, 21/32, .17 & $+0.21$, 32/32, $<$.001\\
+$\Delta$PDE & & $-0.49$, 7/32, 1.0 & $-0.16$, 7/32, 1.0 & $+0.17$, 27/32, $<$.001 & $+4.50$, 32/32, $<$.001\\\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/rank2_metrics}\\[2pt]
+\includegraphics[width=0.78\linewidth]{figures/rank2_bias}
+\caption{Second ranking test, 32 fresh stocks. Top: rank agreement, error in cost differences and regret per arm
+(means over stocks, 95\,\% intervals); dashed: another real day of the same stock. Bottom: simulated minus real cost
+by tactic (stock-clustered 95\,\% intervals); left of zero, the tactic looks too cheap. Poisson's improve-inside
+tactic, $+10$\,bp, is drawn at the edge.}\label{fig:rank2}
+\end{figure}
+
+\textbf{The claim is not supported again, and H2 holds only for the sizes of the differences.} P1 ($\rho=0.88$) and P4
+(regret 0.24) pass. Our simulator orders the tactics better than the transformer ($+0.12$, $[0.06, 0.19]$) and Poisson,
+and ties the two queue-reactive models ($-0.02$, $[-0.05, 0.00]$ and $+0.01$, $[-0.02, 0.03]$): P2 fails. Its PDE is
+better than that of the queue-reactive model ($+0.17$\,bp, $[0.10, 0.23]$) and Poisson, but worse than that of the
+Hawkes queue-reactive model ($-0.16$, $[-0.26, -0.07]$) and the transformer ($-0.49$, $[-0.68, -0.31]$): P3 fails.
+The transformer has the lowest PDE of all arms, better than each parametric arm on 25 to 32 of 32 stocks (Holm
+$p<0.001$), but it orders the tactics worse than ours and both queue-reactive models; H2 holds for PDE and fails for
+$\rho$. The same outcomes hold with leave-one-day-out fits for the parametric arms and with the unchanged paper model in
+place of ours. The adopted change lowers PDE by 0.03\,bp ($[0.01, 0.05]$, 26 of 32 stocks) and leaves $\rho$ unchanged.
+
+\textbf{The passive-fill bias is shared by every parametric model and absent from the learned one.} Ours makes resting
+tactics 1.0--2.6\,bp too cheap (real cost 3.1--4.7\,bp; crossing within 0.04\,bp); the Hawkes queue-reactive model is
+0.9--2.4\,bp low, queue-reactive 1.0--3.0 and Poisson 0.6--2.9. The transformer is within $-0.05$ to $+0.56$\,bp on
+every tactic. This explains its low PDE. Its errors are not a common shift, though, so they reorder near-tied tactics:
+when the spread at entry is one tick its $\rho$ is 0.17, against 0.56--0.57 for ours and both queue-reactive models.
+About 1\,\% of its runs hit the event cap fixed in the protocol; the entries they touch (17\,\%) lower its $\rho$, and
+without them its $\rho$ is 0.84 and no longer below ours by a significant margin, while its PDE stays the lowest.
+
+\textbf{Book realism does not imply decision realism.} On the same 32 stocks our simulator has the most realistic book
+of every model run on them: the Hawkes queue-reactive model errs 2.8 times as much as ours ($[2.3, 4.8]$), queue-reactive
+4.4 times and Poisson 4.7 times, worse on all 32 stocks; on the development stocks the transformer erred 2.4 times as
+much. Yet the Hawkes queue-reactive model ranks the tactics as well and sizes their cost gaps better, and the
+transformer, whose book is worse, sizes the gaps best. Thirteen book statistics do not determine what happens to one
+resting order in its queue. A learned model of the event stream, trained on order events alone, gets resting costs
+right, so the information is in public order flow; none of the parametric models tested extracts it. Another real day
+of the same stock still beats every simulator ($\rho=0.94$, PDE 0.26\,bp, regret 0.03; ours on the same halves 0.85,
+1.26\,bp, 0.27).
+
+\subsection{Can one engine get both?}
+The transformer gets resting costs right and our engine gets the ranking right, so we tried to combine them, on
+development stocks only, under an adoption rule written before any result: PDE below ours on at least 6 of 8 stocks,
+mean $\rho$ at most 0.02 below ours, and at most 1\,\% of runs crashing. Only an adopted design would have been tested,
+on 16 new stocks named in advance. In the first design the transformer supplies the market orders inside our engine;
+in the second it also supplies the cancellations at the best. Both cut the resting bias (by 61\,\% and 35\,\%) and
+lowered PDE (from 1.37 to 0.87 and 1.04\,bp), but both ranked the tactics worse ($\rho$ 0.82 and 0.81, against 0.885).
+With eight runs per entry instead of two, the first design came closer ($\rho$ 0.85 against 0.88; PDE 0.72 against
+1.28\,bp) but still failed the rule. None was adopted, and the 16 stocks remain unseen. Appendix~\ref{sec:hybrid} gives
+the designs and the results. One engine that gets both resting costs and the ranking right remains open.
