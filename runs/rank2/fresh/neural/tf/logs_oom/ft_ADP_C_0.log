@@ -1,0 +1,35 @@
+ADP C 0 step 0 val nll 5.6449 [2.181 0.754 1.62  1.09 ]
+Traceback (most recent call last):
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 341, in <module>
+    finetune(a[2], a[3], int(a[4]))
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 212, in finetune
+    keep, hist, best = fit(m, tr, va, int(os.environ.get("FT_STEPS", "4000")), 5e-5, 64, dev, f"{sym} {era} {fold}", 100, 6, warm=50, cosine=False, eval0=True)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 143, in fit
+    l = nll(m, p, x, y)
+        ^^^^^^^^^^^^^^^
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 95, in nll
+    c = m(prev, x)
+        ^^^^^^^^^^
+  File "/home/s24124/mscl_lob/baselines/envs/torchb/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1751, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/s24124/mscl_lob/baselines/envs/torchb/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1762, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 79, in forward
+    z = b(z, bias)
+        ^^^^^^^^^^
+  File "/home/s24124/mscl_lob/baselines/envs/torchb/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1751, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/s24124/mscl_lob/baselines/envs/torchb/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1762, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 48, in forward
+    return z + s.mlp(z)
+               ^^^^^^^^
+  File "/home/s24124/mscl_v2/python/mscl_v2/baselines/neural_tf.py", line 41, in mlp
+    return s.w2(F.silu(s.w1(u)) * s.w3(u))
+                ~~~~~~~~~~~~~~~~^~~~~~~~~
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 128.00 MiB. GPU 0 has a total capacity of 44.25 GiB of which 15.69 MiB is free. Process 4027237 has 30.37 GiB memory in use. Process 2533330 has 58.06 MiB memory in use. Process 2532940 has 17.05 GiB memory in use. Process 2533348 has 17.05 GiB memory in use. Including non-PyTorch memory, this process has 10.06 GiB memory in use. Of the allocated memory 9.82 GiB is allocated by PyTorch, and 17.98 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)

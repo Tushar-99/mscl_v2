@@ -1,0 +1,25 @@
+AMD A
+   m3qdrktv_nb      J   1.47  addB:-0.2 addA:-0.2 canB:-0.3 canA:-0.2 mktB:+0.2 mktS:+0.1 L1b:+0.1 L1a:+0.0 sprd:+0.3 C1:-0.6 C10:-1.4 midchg:+0.3 rv:-0.7
+   m3qdrktv_ja      J   1.53  addB:-0.3 addA:-0.3 canB:-0.4 canA:-0.3 mktB:+0.1 mktS:+0.1 L1b:-0.0 L1a:-0.1 sprd:+0.2 C1:-0.6 C10:-1.4 midchg:+0.3 rv:-0.7
+AMD C
+   m3qdrktv_nb      J   9.54  addB:-3.4 addA:-5.1 canB:-3.7 canA:-5.5 mktB:+1.9 mktS:+1.8 L1b:+1.4 L1a:+1.3 sprd:-0.8 C1:-0.8 C10:-1.0 midchg:+1.9 rv:-2.8
+   m3qdrktv_ja      J   9.51  addB:-3.4 addA:-5.0 canB:-3.6 canA:-5.4 mktB:+1.9 mktS:+1.9 L1b:+1.4 L1a:+1.3 sprd:-0.8 C1:-0.8 C10:-1.0 midchg:+2.3 rv:-2.9
+INTC A
+   m3qdrktv_nb      J   1.43  addB:-0.3 addA:-0.4 canB:-0.4 canA:-0.4 mktB:-0.4 mktS:-0.4 L1b:+0.3 L1a:+0.3 sprd:+1.2 C1:-0.6 C10:-0.2 midchg:-0.2 rv:-0.9
+   m3qdrktv_ja      J   1.49  addB:-0.4 addA:-0.5 canB:-0.5 canA:-0.5 mktB:-0.5 mktS:-0.4 L1b:+0.1 L1a:+0.1 sprd:+1.2 C1:-0.7 C10:-0.0 midchg:-0.2 rv:-0.7
+INTC C
+   m3qdrktv_nb      J   1.81  addB:+0.1 addA:+0.0 canB:+0.1 canA:+0.0 mktB:+0.5 mktS:+0.4 L1b:-0.2 L1a:-0.2 sprd:+1.4 C1:-1.1 C10:-0.6 midchg:+0.8 rv:-0.9
+   m3qdrktv_ja      J   1.87  addB:+0.0 addA:+0.0 canB:+0.0 canA:-0.0 mktB:+0.5 mktS:+0.4 L1b:-0.3 L1a:-0.3 sprd:+1.4 C1:-1.1 C10:-0.7 midchg:+0.9 rv:-1.0
+MSFT A
+   m3qdrktv_nb      J   1.51  addB:-0.2 addA:-0.3 canB:-0.3 canA:-0.4 mktB:+0.2 mktS:+0.2 L1b:+0.2 L1a:+0.0 sprd:-0.1 C1:-0.4 C10:-1.3 midchg:+0.1 rv:-1.5
+   m3qdrktv_ja      J   1.49  addB:-0.4 addA:-0.5 canB:-0.5 canA:-0.6 mktB:+0.2 mktS:+0.2 L1b:-0.2 L1a:-0.4 sprd:-0.1 C1:-0.4 C10:-1.2 midchg:+0.2 rv:-1.3
+MSFT C
+   m3qdrktv_nb      J   3.25  addB:-0.8 addA:-0.9 canB:-1.0 canA:-1.1 mktB:+1.6 mktS:+1.7 L1b:+0.4 L1a:+1.1 sprd:-1.6 C1:-1.1 C10:-0.7 midchg:+1.6 rv:-2.8
+   m3qdrktv_ja      J   3.29  addB:-0.9 addA:-1.0 canB:-1.0 canA:-1.1 mktB:+1.6 mktS:+1.7 L1b:-0.1 L1a:-1.2 sprd:-1.7 C1:-1.0 C10:-0.6 midchg:+1.9 rv:-2.8
+NVDA A
+   m3qdrktv_nb      J   2.30  addB:+0.1 addA:+0.2 canB:+0.1 canA:+0.1 mktB:+1.1 mktS:+1.1 L1b:+0.8 L1a:+0.7 sprd:-0.5 C1:-0.9 C10:-0.6 midchg:+1.1 rv:-2.5
+   m3qdrktv_ja      J   2.24  addB:+0.1 addA:+0.2 canB:+0.1 canA:+0.1 mktB:+1.1 mktS:+1.1 L1b:+0.2 L1a:+0.2 sprd:-0.5 C1:-1.0 C10:-0.6 midchg:+1.4 rv:-2.4
+NVDA C
+   m3qdrktv_nb      J   3.69  addB:-1.4 addA:-1.5 canB:-1.4 canA:-1.6 mktB:-0.2 mktS:-0.2 L1b:+0.6 L1a:+0.6 sprd:+0.9 C1:-0.8 C10:-1.6 midchg:+0.6 rv:-4.2
+   m3qdrktv_ja      J   3.83  addB:-1.5 addA:-1.6 canB:-1.5 canA:-1.7 mktB:-0.2 mktS:-0.3 L1b:+0.4 L1a:+0.4 sprd:+0.9 C1:-0.9 C10:-1.7 midchg:+0.8 rv:-4.3
+mean J {'m3qdrktv_nb': 3.125, 'm3qdrktv_ja': 3.155}

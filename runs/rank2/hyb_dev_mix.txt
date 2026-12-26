@@ -1,0 +1,5 @@
+mix25 {'rho': 0.846, 'pde': 0.678, 'regret': 0.093} {'P1': True, 'P4': True, 'P2_by_baseline': {'tfx': True, 'hqr': False, 'qr': False, 'pois': True}, 'P2': False, 'P3_by_baseline': {'tfx': True, 'hqr': True, 'qr': True, 'pois': True}, 'P3': True, 'all': False}
+mix50 {'rho': 0.888, 'pde': 0.764, 'regret': 0.103} {'P1': True, 'P4': True, 'P2_by_baseline': {'tfx': True, 'hqr': False, 'qr': False, 'pois': True}, 'P2': False, 'P3_by_baseline': {'tfx': False, 'hqr': True, 'qr': True, 'pois': True}, 'P3': False, 'all': False}
+mix75 {'rho': 0.899, 'pde': 0.97, 'regret': 0.166} {'P1': True, 'P4': True, 'P2_by_baseline': {'tfx': True, 'hqr': False, 'qr': False, 'pois': True}, 'P2': False, 'P3_by_baseline': {'tfx': False, 'hqr': True, 'qr': True, 'pois': True}, 'P3': False, 'all': False}
+gate {'rho': 0.811, 'pde': 0.721, 'regret': 0.118} {'P1': True, 'P4': True, 'P2_by_baseline': {'tfx': True, 'hqr': False, 'qr': False, 'pois': True}, 'P2': False, 'P3_by_baseline': {'tfx': True, 'hqr': True, 'qr': True, 'pois': True}, 'P3': True, 'all': False}
+rc 0

@@ -1,0 +1,5 @@
+stock-days 152 hybrid rows 632320 crashed 0 capped 45 | base rows (seeds 3-8) 474240 crashed 0 | entries kept 3952 of 15808
+rho 8 seeds: ours 0.852  base 0.883 | 2 seeds: ours 0.820  base 0.885
+pde 8 seeds: ours 0.723  base 1.276 | 2 seeds: ours 0.868  base 1.369
+regret 8 seeds: ours 0.007  base 0.084 | 2 seeds: ours 0.155  base 0.087
+adoption {'a_pde_wins_vs_base': 7, 'a_pass': True, 'b_rho_minus_base': -0.031060606060606122, 'b_pass': False, 'c_crash_share': 0.0, 'c_pass': True, 'adopt': False}

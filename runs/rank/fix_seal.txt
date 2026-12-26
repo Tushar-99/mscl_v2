@@ -1,0 +1,13 @@
+entries 47424 / 47424 units 48 stocks 24
+gap ours       +1.139 [+0.790, +1.504]  |gap| 1.154
+gap ours_sr    +0.693 [+0.438, +0.957]  |gap| 0.755
+gap hqr        +0.909 [+0.682, +1.134]  |gap| 0.909
+gap qr         +1.241 [+1.006, +1.492]  |gap| 1.241
+gap pois       +0.320 [+0.068, +0.541]  |gap| 0.497
+F1_gap +0.400 [+0.259, +0.557] wins 19/24 pHolm 8.17e-06 pass True
+F2_pde +0.258 [+0.170, +0.357] wins 21/24 pHolm 6.56e-06 pass True
+confirmed True share of gap removed 0.39173081676325516
+rho ours 0.807 [0.743, 0.861] ours_sr 0.649 [0.552, 0.734] hqr 0.847 [0.810, 0.878] qr 0.844 [0.811, 0.871] pois 0.663 [0.602, 0.710]
+pde ours 0.932 [0.702, 1.178] ours_sr 0.674 [0.523, 0.835] hqr 0.781 [0.635, 0.936] qr 0.992 [0.806, 1.198] pois 2.636 [1.948, 3.316]
+regret ours 0.321 [0.241, 0.406] ours_sr 0.421 [0.347, 0.490] hqr 0.406 [0.344, 0.472] qr 0.194 [0.119, 0.277] pois 0.398 [0.328, 0.467]
+rule (new model in place of ours) {'P1': True, 'P4': True, 'P2_by_baseline': {'hqr': False, 'qr': False, 'pois': False}, 'P2': False, 'P3_by_baseline': {'hqr': True, 'qr': True, 'pois': True}, 'P3': True, 'all': False}

@@ -1,0 +1,7 @@
+stock-days 152 rows 158080 crashed 0 capped 9
+rho ours 0.820  base 0.885  tfx 0.808  hqr 0.903  qr 0.865  pois 0.697
+pde ours 0.868  base 1.369  tfx 0.582  hqr 1.094  qr 1.334  pois 4.794
+regret ours 0.155  base 0.087  tfx 0.205  hqr 0.268  qr 0.031  pois 0.491
+adoption {'a_pde_wins_vs_base': 8, 'a_pass': True, 'b_rho_minus_base': -0.06439393939393945, 'b_pass': False, 'c_crash_share': 0.0, 'c_pass': True, 'adopt': False}
+P1-P4 with the hybrid as ours {'P1': True, 'P4': True, 'P2_by_baseline': {'base': False, 'tfx': False, 'hqr': False, 'qr': False, 'pois': False}, 'P2': False, 'P3_by_baseline': {'base': True, 'tfx': False, 'hqr': True, 'qr': True, 'pois': True}, 'P3': False, 'all': False}
+exit 0

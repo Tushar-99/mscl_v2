@@ -1,0 +1,5 @@
+ours {'median_J': 2.4282379608878246, 'units': 64}
+paper {'median_J': 2.794886156306084, 'units': 64, 'ratio_to_ours': {'median': 0.9890571919132842, 'lo': 0.9650747691497632, 'hi': 1.0085594301722776, 'stocks': 32, 'worse_than_ours': 12}}
+hqr {'median_J': 6.299689129243864, 'units': 64, 'ratio_to_ours': {'median': 2.832295330314272, 'lo': 2.337369950664945, 'hi': 4.77388987548255, 'stocks': 32, 'worse_than_ours': 32}}
+qr {'median_J': 11.14299505528357, 'units': 64, 'ratio_to_ours': {'median': 4.394387486329139, 'lo': 4.03689174961369, 'hi': 5.0412016996472255, 'stocks': 32, 'worse_than_ours': 32}}
+pois {'median_J': 10.922351901947792, 'units': 64, 'ratio_to_ours': {'median': 4.70292287487238, 'lo': 3.147342138590749, 'hi': 5.585645059734781, 'stocks': 32, 'worse_than_ours': 32}}

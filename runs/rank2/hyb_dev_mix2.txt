@@ -1,0 +1,2 @@
+fmix {'rho': 0.876, 'pde': 0.776, 'regret': 0.133} {'P1': True, 'P4': True, 'P2_by_baseline': {'tfx': True, 'hqr': False, 'qr': False, 'pois': True}, 'P2': False, 'P3_by_baseline': {'tfx': False, 'hqr': True, 'qr': True, 'pois': True}, 'P3': False, 'all': False}
+fgate {'rho': 0.811, 'pde': 0.721, 'regret': 0.118} {'P1': True, 'P4': True, 'P2_by_baseline': {'tfx': True, 'hqr': False, 'qr': False, 'pois': True}, 'P2': False, 'P3_by_baseline': {'tfx': True, 'hqr': True, 'qr': True, 'pois': True}, 'P3': True, 'all': False}

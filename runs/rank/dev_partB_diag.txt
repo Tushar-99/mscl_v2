@@ -1,0 +1,39 @@
+common windows 48
+
+AMD_C  windows 24
+  paper      ours: rho +0.41 pde 3.32 regret 1.95  hqr: rho -0.31 pde 2.16 regret 0.91
+  nokids     ours: rho +0.41 pde 2.24 regret 1.95  hqr: rho -0.37 pde 2.13 regret 0.91
+  noparents  ours: rho +0.41 pde 2.20 regret 1.95  hqr: rho -0.40 pde 2.56 regret 2.00
+  strategy        real    paper  nokids  nopare
+  immediate        3.20   +3.36   +2.46   +2.65
+  twap_6           3.55   -0.81   +0.31   -0.20
+  twap_30          1.87   +4.89   +0.93   +1.33
+  twap_180         1.81   +4.92   +3.02   +0.73
+  ac_3             1.61   +3.18   +0.99   +1.23
+  pov_3            1.75   +4.56   +2.78   +1.78
+  passive_end      3.47   -2.81   -2.81   -2.99
+  hyb_join         1.02   +0.81   +0.81   +0.39
+  hyb_tight        0.90   +1.21   +1.21   +1.22
+  hyb_behind      -0.02   +1.48   +1.48   +1.64
+  hyb_improve      1.56   +3.22   +3.19   +3.45
+  hyb_imb          1.04   +1.22   +0.93   +1.28
+  hyb_ac           1.24   +0.01   +0.01   -0.07
+
+INTC_A  windows 24
+  paper      ours: rho -0.08 pde 1.60 regret 1.11  hqr: rho +0.49 pde 1.27 regret 0.28
+  nokids     ours: rho -0.27 pde 1.12 regret 1.11  hqr: rho +0.44 pde 0.68 regret 0.28
+  noparents  ours: rho -0.63 pde 1.25 regret 1.40  hqr: rho +0.36 pde 0.51 regret 0.28
+  strategy        real    paper  nokids  nopare
+  immediate        1.70   +0.11   +0.12   +0.11
+  twap_6           1.10   +0.66   +1.06   +0.22
+  twap_30          1.03   +3.29   +0.44   -1.15
+  twap_180         1.04   +4.08   +2.00   +0.22
+  ac_3             1.05   +1.35   +1.32   +0.50
+  pov_3            1.02   +2.31   +0.62   +0.74
+  passive_end      0.77   +2.53   +2.54   +1.61
+  hyb_join         0.57   +2.01   +2.01   +1.82
+  hyb_tight        0.54   +1.57   +1.57   +1.84
+  hyb_behind       0.92   +0.29   +0.36   +1.24
+  hyb_improve      0.56   +1.67   +1.67   +1.78
+  hyb_imb          0.50   +2.38   +2.17   +1.42
+  hyb_ac           0.60   +2.07   +2.07   +0.91

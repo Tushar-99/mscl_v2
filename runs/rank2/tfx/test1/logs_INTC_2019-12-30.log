@@ -1,0 +1,15 @@
+INTC 2019-12-30 steps 2000 events 511486 interrupts 1000 tokens 1514 skipped 3793 rows 160 active 256 left 7904 43s
+INTC 2019-12-30 steps 4000 events 1023132 interrupts 1591 tokens 2459 skipped 8021 rows 317 active 256 left 7747 82s
+INTC 2019-12-30 steps 6000 events 1534870 interrupts 2046 tokens 3176 skipped 12852 rows 460 active 256 left 7604 122s
+INTC 2019-12-30 steps 8000 events 2046586 interrupts 2589 tokens 4003 skipped 17513 rows 635 active 256 left 7429 162s
+INTC 2019-12-30 steps 10000 events 2558359 interrupts 3119 tokens 4760 skipped 21665 rows 850 active 256 left 7214 202s
+INTC 2019-12-30 steps 12000 events 3070055 interrupts 3721 tokens 5666 skipped 25050 rows 1058 active 256 left 7006 243s
+INTC 2019-12-30 steps 14000 events 3581719 interrupts 4351 tokens 6632 skipped 28064 rows 1250 active 256 left 6814 283s
+INTC 2019-12-30 steps 16000 events 4093448 interrupts 4983 tokens 7535 skipped 30624 rows 1480 active 256 left 6584 324s
+INTC 2019-12-30 steps 18000 events 4605134 interrupts 5652 tokens 8519 skipped 33102 rows 1696 active 256 left 6368 365s
+INTC 2019-12-30 steps 20000 events 5116838 interrupts 6328 tokens 9491 skipped 35332 rows 1923 active 256 left 6141 406s
+INTC 2019-12-30 steps 22000 events 5628596 interrupts 6957 tokens 10361 skipped 37773 rows 2163 active 256 left 5901 447s
+INTC 2019-12-30 steps 24000 events 6140321 interrupts 7754 tokens 11433 skipped 39711 rows 2455 active 256 left 5609 489s
+INTC 2019-12-30 steps 26000 events 6652008 interrupts 8444 tokens 12436 skipped 42011 rows 2682 active 256 left 5382 530s
+INTC 2019-12-30 steps 28000 events 7163717 interrupts 9232 tokens 13515 skipped 44229 rows 2972 active 256 left 5092 571s
+INTC 2019-12-30 steps 30000 events 7675482 interrupts 10068 tokens 14586 skipped 46332 rows 3282 active 256 left 4782 613s

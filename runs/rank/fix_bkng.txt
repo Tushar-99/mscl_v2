@@ -1,0 +1,13 @@
+entries 1976 / 1976 units 2 stocks 1
+gap ours       +2.659 [+2.659, +2.659]  |gap| 2.659
+gap ours_sr    +1.319 [+1.319, +1.319]  |gap| 1.319
+gap hqr        +0.790 [+0.790, +0.790]  |gap| 0.790
+gap qr         +1.481 [+1.481, +1.481]  |gap| 1.481
+gap pois       -1.706 [-1.706, -1.706]  |gap| 1.706
+F1_gap +1.340 [+1.340, +1.340] wins 1/1 pHolm 1 pass False
+F2_pde +1.045 [+1.045, +1.045] wins 1/1 pHolm 1 pass False
+confirmed False share of gap removed 0.5038787567692478
+rho ours 0.842 [0.842, 0.842] ours_sr 0.782 [0.782, 0.782] hqr 0.903 [0.903, 0.903] qr 0.897 [0.897, 0.897] pois -0.279 [-0.279, -0.279]
+pde ours 2.422 [2.422, 2.422] ours_sr 1.377 [1.377, 1.377] hqr 1.166 [1.166, 1.166] qr 1.725 [1.725, 1.725] pois 2.605 [2.605, 2.605]
+regret ours 0.222 [0.222, 0.222] ours_sr 0.696 [0.696, 0.696] hqr 0.474 [0.474, 0.474] qr 0.000 [0.000, 0.000] pois 0.582 [0.582, 0.582]
+rule (new model in place of ours) {'P1': True, 'P4': False, 'P2_by_baseline': {'hqr': False, 'qr': False, 'pois': False}, 'P2': False, 'P3_by_baseline': {'hqr': False, 'qr': False, 'pois': False}, 'P3': False, 'all': False}

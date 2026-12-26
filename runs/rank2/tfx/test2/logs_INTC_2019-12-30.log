@@ -1,0 +1,6 @@
+INTC 2019-12-30 steps 2000 events 511486 interrupts 1000 tokens 1514 skipped 3793 rows 160 active 256 left 7904 22s
+INTC 2019-12-30 steps 4000 events 1023132 interrupts 1591 tokens 2459 skipped 8021 rows 317 active 256 left 7747 41s
+INTC 2019-12-30 steps 6000 events 1534870 interrupts 2046 tokens 3176 skipped 12852 rows 460 active 256 left 7604 60s
+INTC 2019-12-30 steps 8000 events 2046586 interrupts 2589 tokens 4003 skipped 17513 rows 635 active 256 left 7429 80s
+INTC 2019-12-30 steps 10000 events 2558359 interrupts 3119 tokens 4760 skipped 21665 rows 850 active 256 left 7214 100s
+INTC 2019-12-30 steps 12000 events 3070055 interrupts 3721 tokens 5666 skipped 25050 rows 1058 active 256 left 7006 120s

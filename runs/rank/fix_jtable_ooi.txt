@@ -1,0 +1,121 @@
+AAPL A
+   m3qdrktv         J   1.93  addB:-0.5 addA:-0.3 canB:-0.5 canA:-0.3 mktB:-0.1 mktS:+0.2 L1b:+0.4 L1a:+0.3 sprd:+0.2 C1:-0.8 C10:-1.0 midchg:+0.6 rv:-2.7
+   m3qdrktv_s_r     J   1.68  addB:+0.0 addA:+0.2 canB:-0.1 canA:+0.1 mktB:+0.7 mktS:+0.9 L1b:+0.5 L1a:+0.5 sprd:-0.6 C1:-0.8 C10:-0.9 midchg:+0.3 rv:-1.9
+AAPL C
+   m3qdrktv         J   4.71  addB:-2.0 addA:-2.5 canB:-2.1 canA:-2.6 mktB:-0.0 mktS:-0.0 L1b:+0.4 L1a:+0.4 sprd:+2.7 C1:-2.1 C10:-1.9 midchg:+0.8 rv:-3.0
+   m3qdrktv_s_r     J   3.53  addB:-1.3 addA:-1.7 canB:-1.5 canA:-1.9 mktB:+1.1 mktS:+1.6 L1b:+0.6 L1a:+0.6 sprd:-1.3 C1:-2.8 C10:-1.9 midchg:+0.8 rv:-1.4
+ADBE A
+   m3qdrktv         J   2.68  addB:-0.0 addA:-0.1 canB:-0.1 canA:-0.2 mktB:+1.6 mktS:+1.5 L1b:+1.0 L1a:+0.7 sprd:-1.1 C1:-2.0 C10:+0.3 midchg:+1.5 rv:-2.6
+   m3qdrktv_s_r     J   5.11  addB:+1.3 addA:+1.4 canB:+1.1 canA:+1.2 mktB:+3.1 mktS:+3.0 L1b:+1.7 L1a:+1.6 sprd:-2.1 C1:-2.4 C10:+0.5 midchg:+1.4 rv:-3.1
+ADBE C
+   m3qdrktv         J   2.73  addB:-1.1 addA:-1.6 canB:-1.3 canA:-1.9 mktB:+1.1 mktS:+1.0 L1b:+0.2 L1a:+0.4 sprd:-0.8 C1:-1.7 C10:-1.0 midchg:+1.5 rv:-1.1
+   m3qdrktv_s_r     J   3.49  addB:+0.1 addA:-0.2 canB:-0.1 canA:-0.6 mktB:+2.2 mktS:+2.4 L1b:+0.5 L1a:+1.3 sprd:-2.3 C1:-2.3 C10:-1.1 midchg:+2.3 rv:-1.1
+AMZN A
+   m3qdrktv         J   3.68  addB:-0.9 addA:-0.9 canB:-0.9 canA:-0.9 mktB:+1.3 mktS:+1.3 L1b:+1.7 L1a:+0.8 sprd:-1.2 C1:-2.9 C10:-1.6 midchg:+1.4 rv:-2.8
+   m3qdrktv_s_r     J   7.70  addB:+1.1 addA:+1.0 canB:+1.0 canA:+0.8 mktB:+3.7 mktS:+4.1 L1b:+2.0 L1a:+1.3 sprd:-2.3 C1:-3.6 C10:-1.6 midchg:+2.9 rv:-3.8
+AMZN C
+   m3qdrktv         J   4.02  addB:-2.0 addA:-1.9 canB:-2.0 canA:-1.9 mktB:+0.2 mktS:+0.2 L1b:+1.0 L1a:+0.8 sprd:+1.0 C1:-0.6 C10:-1.3 midchg:+0.6 rv:-4.2
+   m3qdrktv_s_r     J   2.96  addB:-1.5 addA:-1.5 canB:-1.6 canA:-1.6 mktB:+1.0 mktS:+0.8 L1b:+1.1 L1a:+0.9 sprd:-0.6 C1:-1.1 C10:-1.2 midchg:+0.5 rv:-2.7
+AVGO A
+   m3qdrktv         J   1.98  addB:-0.6 addA:-0.7 canB:-0.7 canA:-0.8 mktB:+0.8 mktS:+1.0 L1b:+0.6 L1a:+0.4 sprd:-0.7 C1:-1.5 C10:-0.3 midchg:+1.4 rv:-1.5
+   m3qdrktv_s_r     J   5.43  addB:+2.1 addA:+2.1 canB:+1.9 canA:+1.9 mktB:+2.6 mktS:+3.1 L1b:+0.9 L1a:+1.3 sprd:-3.1 C1:-1.9 C10:+0.0 midchg:+1.9 rv:-2.3
+AVGO C
+   m3qdrktv         J   2.84  addB:-0.8 addA:-0.9 canB:-1.0 canA:-1.3 mktB:+1.6 mktS:+1.5 L1b:+0.7 L1a:-0.2 sprd:-0.8 C1:-1.8 C10:-1.4 midchg:+1.5 rv:-1.4
+   m3qdrktv_s_r     J   4.75  addB:+0.8 addA:+0.8 canB:+0.5 canA:+0.3 mktB:+2.7 mktS:+2.8 L1b:+2.7 L1a:+1.0 sprd:-1.7 C1:-2.7 C10:-1.8 midchg:+2.0 rv:-0.9
+CMCSA A
+   m3qdrktv         J   1.14  addB:-0.2 addA:-0.3 canB:-0.3 canA:-0.4 mktB:-0.3 mktS:-0.2 L1b:+0.3 L1a:+0.2 sprd:+0.5 C1:-0.5 C10:+0.1 midchg:-0.7 rv:-0.2
+   m3qdrktv_s_r     J   1.32  addB:-0.5 addA:-0.6 canB:-0.5 canA:-0.6 mktB:-0.6 mktS:-0.4 L1b:+0.1 L1a:-0.0 sprd:+0.9 C1:-0.3 C10:-0.3 midchg:-0.6 rv:-0.1
+CMCSA C
+   m3qdrktv         J   2.05  addB:-1.1 addA:-1.6 canB:-1.1 canA:-1.7 mktB:-0.5 mktS:-0.7 L1b:+0.4 L1a:+0.4 sprd:+1.7 C1:-0.2 C10:+0.0 midchg:-0.8 rv:+0.3
+   m3qdrktv_s_r     J   2.65  addB:-1.5 addA:-1.8 canB:-1.5 canA:-2.0 mktB:-0.6 mktS:-0.8 L1b:+0.3 L1a:+0.2 sprd:+2.0 C1:-0.1 C10:+0.8 midchg:-0.8 rv:+0.4
+COST A
+   m3qdrktv         J   1.93  addB:-0.7 addA:-0.8 canB:-0.8 canA:-0.8 mktB:+0.6 mktS:+0.7 L1b:+0.4 L1a:+0.5 sprd:-0.2 C1:-1.1 C10:+0.1 midchg:+1.2 rv:-2.1
+   m3qdrktv_s_r     J   6.12  addB:+1.5 addA:+1.8 canB:+1.3 canA:+1.6 mktB:+2.9 mktS:+3.3 L1b:+2.7 L1a:+2.6 sprd:-3.7 C1:-1.2 C10:+0.5 midchg:+1.7 rv:-2.1
+COST C
+   m3qdrktv         J   7.24  addB:-2.8 addA:-4.5 canB:-2.6 canA:-4.9 mktB:+0.2 mktS:+0.3 L1b:+1.2 L1a:+0.9 sprd:+0.3 C1:-3.2 C10:-1.9 midchg:+1.8 rv:-0.8
+   m3qdrktv_s_r     J   5.99  addB:+0.7 addA:+0.7 canB:+0.3 canA:+0.1 mktB:+2.7 mktS:+2.7 L1b:+2.1 L1a:+1.7 sprd:-1.8 C1:-3.7 C10:-1.8 midchg:+4.1 rv:-1.5
+CSCO A
+   m3qdrktv         J   1.58  addB:-0.4 addA:-0.4 canB:-0.4 canA:-0.4 mktB:-0.4 mktS:-0.3 L1b:+0.4 L1a:+0.5 sprd:+0.9 C1:-1.0 C10:-0.0 midchg:-1.0 rv:-1.2
+   m3qdrktv_s_r     J   1.60  addB:-0.5 addA:-0.6 canB:-0.5 canA:-0.6 mktB:-0.4 mktS:-0.5 L1b:+0.2 L1a:+0.2 sprd:+1.4 C1:-0.9 C10:-0.4 midchg:-0.8 rv:-1.2
+CSCO C
+   m3qdrktv         J   1.83  addB:-0.5 addA:-0.6 canB:-0.6 canA:-0.7 mktB:+0.1 mktS:+0.0 L1b:+0.0 L1a:+0.1 sprd:+1.2 C1:-1.8 C10:-0.6 midchg:+0.8 rv:-0.8
+   m3qdrktv_s_r     J   1.51  addB:-0.5 addA:-0.6 canB:-0.5 canA:-0.6 mktB:+0.2 mktS:+0.1 L1b:+0.0 L1a:+0.1 sprd:+0.2 C1:-1.3 C10:-0.3 midchg:+0.5 rv:-0.6
+EA A
+   m3qdrktv         J   1.68  addB:-0.4 addA:-0.3 canB:-0.5 canA:-0.4 mktB:+0.4 mktS:+0.4 L1b:+0.7 L1a:+1.6 sprd:+0.8 C1:-1.0 C10:+0.5 midchg:+1.2 rv:-1.0
+   m3qdrktv_s_r     J   3.54  addB:+1.7 addA:+1.3 canB:+1.5 canA:+1.1 mktB:+1.9 mktS:+2.2 L1b:+1.8 L1a:+1.8 sprd:-2.3 C1:-1.2 C10:+0.9 midchg:+1.3 rv:-0.7
+EA C
+   m3qdrktv         J   3.92  addB:-2.5 addA:-2.4 canB:-2.7 canA:-2.5 mktB:-0.4 mktS:-0.3 L1b:+0.5 L1a:+0.2 sprd:+1.5 C1:-1.4 C10:-1.5 midchg:+1.7 rv:-0.0
+   m3qdrktv_s_r     J   3.14  addB:-2.3 addA:-2.2 canB:-2.5 canA:-2.4 mktB:-0.0 mktS:-0.0 L1b:+0.5 L1a:+0.2 sprd:-0.1 C1:-1.2 C10:-1.1 midchg:+1.0 rv:+0.2
+FB A
+   m3qdrktv         J   2.04  addB:-0.4 addA:-0.3 canB:-0.5 canA:-0.3 mktB:+0.6 mktS:+0.8 L1b:+1.3 L1a:+1.1 sprd:-0.0 C1:-1.1 C10:-0.7 midchg:+1.0 rv:-2.3
+   m3qdrktv_s_r     J   3.30  addB:+1.3 addA:+1.2 canB:+1.2 canA:+1.0 mktB:+1.5 mktS:+1.7 L1b:+1.4 L1a:+2.4 sprd:-1.7 C1:-1.9 C10:-0.6 midchg:+0.8 rv:-1.8
+META C
+   m3qdrktv         J   8.38  addB:-2.2 addA:-2.1 canB:-2.4 canA:-2.2 mktB:+4.6 mktS:+3.6 L1b:+0.5 L1a:+1.0 sprd:-2.3 C1:-2.0 C10:-2.2 midchg:+3.5 rv:-3.5
+   m3qdrktv_s_r     J  16.09  addB:+0.5 addA:+0.4 canB:-0.0 canA:+0.0 mktB:+8.5 mktS:+6.8 L1b:+0.6 L1a:+1.1 sprd:-4.4 C1:-3.2 C10:-2.4 midchg:+5.8 rv:-2.4
+GOOG A
+   m3qdrktv         J   1.92  addB:-0.8 addA:-0.9 canB:-0.8 canA:-0.9 mktB:-0.1 mktS:+0.1 L1b:+0.2 L1a:+0.7 sprd:+1.9 C1:-1.0 C10:-0.2 midchg:+0.7 rv:+1.1
+   m3qdrktv_s_r     J   4.36  addB:+0.5 addA:+0.3 canB:+0.5 canA:+0.3 mktB:+3.5 mktS:+3.8 L1b:+0.8 L1a:+1.5 sprd:-2.9 C1:-1.1 C10:+0.0 midchg:+1.2 rv:-1.1
+GOOG C
+   m3qdrktv         J   5.31  addB:-2.4 addA:-2.1 canB:-2.5 canA:-2.2 mktB:+1.8 mktS:+1.9 L1b:+1.3 L1a:+1.4 sprd:-1.4 C1:-0.4 C10:-1.7 midchg:+0.0 rv:-4.2
+   m3qdrktv_s_r     J   5.48  addB:-2.1 addA:-1.8 canB:-2.2 canA:-2.0 mktB:+2.0 mktS:+2.1 L1b:+1.4 L1a:+1.5 sprd:-2.0 C1:-1.6 C10:-2.2 midchg:-0.2 rv:-4.1
+MU A
+   m3qdrktv         J   1.51  addB:-0.5 addA:-0.9 canB:-0.6 canA:-1.0 mktB:-0.2 mktS:-0.2 L1b:+0.4 L1a:+0.4 sprd:+0.7 C1:-0.5 C10:-0.8 midchg:-0.2 rv:-1.1
+   m3qdrktv_s_r     J   1.61  addB:-0.7 addA:-1.3 canB:-0.8 canA:-1.4 mktB:-0.3 mktS:-0.3 L1b:+0.3 L1a:+0.3 sprd:+0.9 C1:-0.5 C10:-0.3 midchg:-0.1 rv:-0.8
+MU C
+   m3qdrktv         J   2.51  addB:-0.4 addA:-0.3 canB:-0.4 canA:-0.4 mktB:+0.8 mktS:+0.8 L1b:+0.5 L1a:-0.2 sprd:-0.5 C1:-1.3 C10:-1.3 midchg:+1.1 rv:-2.1
+   m3qdrktv_s_r     J   3.98  addB:+1.0 addA:+0.9 canB:+0.8 canA:+0.8 mktB:+2.2 mktS:+2.2 L1b:+0.9 L1a:+0.1 sprd:-1.1 C1:-2.4 C10:-1.6 midchg:+2.3 rv:-1.3
+NFLX A
+   m3qdrktv         J   2.23  addB:+0.3 addA:+0.2 canB:+0.2 canA:+0.1 mktB:+1.2 mktS:+1.4 L1b:+0.6 L1a:+0.4 sprd:-0.9 C1:-1.7 C10:-1.0 midchg:+1.8 rv:-1.7
+   m3qdrktv_s_r     J   4.94  addB:+1.7 addA:+1.8 canB:+1.6 canA:+1.7 mktB:+2.4 mktS:+2.9 L1b:+1.0 L1a:+0.6 sprd:-2.7 C1:-2.2 C10:-1.1 midchg:+2.5 rv:-1.9
+NFLX C
+   m3qdrktv         J   2.62  addB:-1.7 addA:-1.6 canB:-1.8 canA:-1.7 mktB:-0.3 mktS:-0.2 L1b:+0.5 L1a:+0.4 sprd:+1.0 C1:-0.5 C10:-0.9 midchg:+0.3 rv:-2.0
+   m3qdrktv_s_r     J   3.54  addB:-2.3 addA:-2.1 canB:-2.4 canA:-2.1 mktB:-0.6 mktS:-0.5 L1b:+0.3 L1a:+0.2 sprd:+1.2 C1:-0.6 C10:-0.9 midchg:-0.0 rv:-2.6
+PEP A
+   m3qdrktv         J   1.41  addB:-0.2 addA:-0.1 canB:-0.2 canA:-0.2 mktB:+0.3 mktS:+0.3 L1b:+0.3 L1a:+0.5 sprd:+0.6 C1:-0.4 C10:-0.6 midchg:+0.9 rv:-1.6
+   m3qdrktv_s_r     J   1.92  addB:+0.8 addA:+0.9 canB:+0.7 canA:+0.9 mktB:+1.2 mktS:+1.4 L1b:+1.0 L1a:+1.2 sprd:-1.2 C1:-0.4 C10:-0.2 midchg:+0.4 rv:-0.8
+PEP C
+   m3qdrktv         J   3.05  addB:-1.5 addA:-1.8 canB:-1.6 canA:-2.0 mktB:+0.0 mktS:-0.0 L1b:+1.0 L1a:+1.0 sprd:+0.3 C1:-0.8 C10:-1.6 midchg:+0.8 rv:-2.9
+   m3qdrktv_s_r     J   2.51  addB:-1.0 addA:-1.3 canB:-1.2 canA:-1.5 mktB:+0.6 mktS:+0.5 L1b:+1.1 L1a:+1.1 sprd:-1.3 C1:-1.0 C10:-1.4 midchg:+0.7 rv:-2.2
+PFE A
+   m3qdrktv         J   1.59  addB:-0.5 addA:-0.4 canB:-0.5 canA:-0.5 mktB:+0.0 mktS:+0.0 L1b:-0.0 L1a:+0.3 sprd:+1.6 C1:-0.7 C10:-0.8 midchg:-0.5 rv:-0.4
+   m3qdrktv_s_r     J   2.07  addB:-0.8 addA:-0.7 canB:-0.9 canA:-0.8 mktB:-0.1 mktS:-0.1 L1b:-0.6 L1a:-0.3 sprd:+2.7 C1:-0.6 C10:-0.3 midchg:-0.4 rv:-0.1
+PFE C
+   m3qdrktv         J   2.97  addB:-1.3 addA:-1.5 canB:-1.3 canA:-1.5 mktB:-0.9 mktS:-0.8 L1b:+1.2 L1a:+1.0 sprd:+1.0 C1:-0.0 C10:-0.3 midchg:-2.9 rv:-1.2
+   m3qdrktv_s_r     J   3.06  addB:-1.6 addA:-1.8 canB:-1.6 canA:-1.8 mktB:-1.0 mktS:-0.8 L1b:+1.0 L1a:+0.9 sprd:+1.4 C1:+0.0 C10:-0.1 midchg:-2.7 rv:-1.0
+PYPL A
+   m3qdrktv         J   1.57  addB:-0.5 addA:-0.4 canB:-0.6 canA:-0.5 mktB:+0.4 mktS:+0.5 L1b:+0.5 L1a:+0.5 sprd:-0.1 C1:-0.7 C10:-0.5 midchg:+0.6 rv:-1.4
+   m3qdrktv_s_r     J   1.69  addB:+0.6 addA:+0.6 canB:+0.4 canA:+0.5 mktB:+1.3 mktS:+1.2 L1b:+0.6 L1a:+0.6 sprd:-0.8 C1:-0.8 C10:-0.1 midchg:+0.4 rv:-0.8
+PYPL C
+   m3qdrktv         J   8.97  addB:-4.1 addA:-4.0 canB:-4.1 canA:-4.0 mktB:-2.2 mktS:-3.6 L1b:+0.1 L1a:-0.1 sprd:+1.0 C1:-0.5 C10:-1.1 midchg:+0.6 rv:-3.7
+   m3qdrktv_s_r     J  12.32  addB:-4.8 addA:-4.7 canB:-4.7 canA:-4.6 mktB:-3.4 mktS:-5.2 L1b:-0.1 L1a:-0.3 sprd:+1.6 C1:-0.3 C10:-0.4 midchg:+0.3 rv:-3.6
+QCOM A
+   m3qdrktv         J   1.38  addB:-0.5 addA:-0.4 canB:-0.6 canA:-0.5 mktB:-0.3 mktS:-0.1 L1b:+0.2 L1a:+0.2 sprd:+0.6 C1:-0.4 C10:-0.1 midchg:+0.8 rv:-0.3
+   m3qdrktv_s_r     J   1.26  addB:+0.0 addA:+0.1 canB:-0.1 canA:+0.0 mktB:+0.3 mktS:+0.4 L1b:+0.4 L1a:+0.5 sprd:-0.7 C1:-0.3 C10:+0.4 midchg:+0.1 rv:+0.0
+QCOM C
+   m3qdrktv         J   3.33  addB:-2.0 addA:-1.6 canB:-2.5 canA:-1.9 mktB:+0.9 mktS:+1.1 L1b:+0.3 L1a:+0.6 sprd:-0.7 C1:-0.9 C10:-2.5 midchg:+1.1 rv:-0.3
+   m3qdrktv_s_r     J   3.01  addB:-0.3 addA:-0.2 canB:-0.9 canA:-0.6 mktB:+1.6 mktS:+2.0 L1b:+0.8 L1a:+1.1 sprd:-1.3 C1:-1.8 C10:-2.5 midchg:+1.4 rv:-0.4
+SBUX A
+   m3qdrktv         J   1.22  addB:+0.1 addA:+0.0 canB:-0.0 canA:-0.0 mktB:+0.3 mktS:+0.3 L1b:+0.3 L1a:+0.3 sprd:-0.3 C1:-0.4 C10:-0.3 midchg:+0.2 rv:-0.9
+   m3qdrktv_s_r     J   1.15  addB:+0.1 addA:+0.0 canB:-0.0 canA:-0.0 mktB:+0.3 mktS:+0.3 L1b:+0.3 L1a:+0.3 sprd:-0.3 C1:-0.3 C10:-0.5 midchg:+0.3 rv:-0.8
+SBUX C
+   m3qdrktv         J  10.74  addB:-4.0 addA:-4.8 canB:-4.1 canA:-4.9 mktB:-3.1 mktS:-1.9 L1b:+0.4 L1a:+0.7 sprd:+2.8 C1:-0.9 C10:-1.0 midchg:+1.6 rv:-4.3
+   m3qdrktv_s_r     J   5.68  addB:-2.6 addA:-3.2 canB:-2.8 canA:-3.5 mktB:+0.7 mktS:+0.2 L1b:+0.6 L1a:+0.9 sprd:-0.7 C1:-0.9 C10:-0.7 midchg:+1.4 rv:-3.8
+T A
+   m3qdrktv         J   1.70  addB:-0.4 addA:-0.4 canB:-0.4 canA:-0.4 mktB:-0.2 mktS:-0.3 L1b:+1.0 L1a:+0.7 sprd:+0.4 C1:-1.1 C10:-1.0 midchg:-1.0 rv:-1.6
+   m3qdrktv_s_r     J   1.68  addB:-0.5 addA:-0.6 canB:-0.5 canA:-0.5 mktB:-0.3 mktS:-0.4 L1b:+0.8 L1a:+0.6 sprd:+0.6 C1:-0.8 C10:-0.4 midchg:-1.0 rv:-1.4
+T C
+   m3qdrktv         J   3.00  addB:-1.2 addA:-1.8 canB:-1.3 canA:-1.9 mktB:-0.8 mktS:-0.2 L1b:+0.9 L1a:+0.8 sprd:+1.4 C1:-0.4 C10:-1.8 midchg:-1.2 rv:+0.5
+   m3qdrktv_s_r     J   2.94  addB:-1.3 addA:-2.0 canB:-1.3 canA:-2.1 mktB:-0.7 mktS:-0.3 L1b:+0.8 L1a:+0.7 sprd:+1.7 C1:+0.4 C10:-1.3 midchg:-1.1 rv:+0.7
+TSLA A
+   m3qdrktv         J   2.33  addB:-0.5 addA:-0.6 canB:-0.6 canA:-0.7 mktB:+0.7 mktS:+0.7 L1b:+0.4 L1a:+0.2 sprd:-0.5 C1:-1.2 C10:-0.7 midchg:+1.2 rv:-1.5
+   m3qdrktv_s_r     J   4.26  addB:+1.5 addA:+1.6 canB:+1.3 canA:+1.5 mktB:+2.1 mktS:+2.1 L1b:+0.4 L1a:+0.2 sprd:-1.4 C1:-2.0 C10:-0.8 midchg:+2.3 rv:-1.9
+TSLA C
+   m3qdrktv         J   6.46  addB:-3.2 addA:-3.8 canB:-3.6 canA:-4.1 mktB:+1.4 mktS:+2.2 L1b:+1.2 L1a:+1.2 sprd:+0.2 C1:-0.8 C10:-1.2 midchg:+1.1 rv:-1.4
+   m3qdrktv_s_r     J   5.63  addB:-1.7 addA:-2.1 canB:-2.3 canA:-2.6 mktB:+3.2 mktS:+4.1 L1b:+1.4 L1a:+1.5 sprd:-1.5 C1:-1.6 C10:-1.4 midchg:+1.1 rv:-0.6
+VZ A
+   m3qdrktv         J   1.25  addB:-0.0 addA:-0.0 canB:-0.1 canA:-0.1 mktB:+0.2 mktS:+0.1 L1b:-0.3 L1a:-0.2 sprd:+1.0 C1:-0.3 C10:-0.2 midchg:+0.1 rv:-0.3
+   m3qdrktv_s_r     J   1.21  addB:-0.0 addA:-0.1 canB:-0.1 canA:-0.1 mktB:+0.1 mktS:+0.1 L1b:-0.3 L1a:-0.2 sprd:+1.0 C1:-0.3 C10:+0.0 midchg:+0.1 rv:-0.3
+VZ C
+   m3qdrktv         J   1.84  addB:-0.9 addA:-0.8 canB:-1.0 canA:-0.9 mktB:-0.3 mktS:-0.5 L1b:+0.7 L1a:+0.5 sprd:+1.0 C1:-0.2 C10:-0.6 midchg:-0.4 rv:-0.5
+   m3qdrktv_s_r     J   1.79  addB:-1.0 addA:-0.9 canB:-1.1 canA:-1.0 mktB:-0.4 mktS:-0.5 L1b:+0.6 L1a:+0.4 sprd:+1.0 C1:-0.1 C10:-0.4 midchg:-0.4 rv:-0.4
+mean J {'m3qdrktv': 3.132, 'm3qdrktv_s_r': 3.899}
